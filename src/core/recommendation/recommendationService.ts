@@ -113,6 +113,7 @@ interface Loaded {
   /** The sites with a forecast. */
   siteIds: ReadonlySet<string>;
   unloaded: Unloaded | undefined;
+  rateLimitReason: string | undefined;
 }
 
 /** Which forecast to load: the main one or a single day, and the day it must cover. */
@@ -161,7 +162,7 @@ function assemble(
   sites: readonly Site[],
   loaded: ReadonlyMap<string, Usable>,
   source: Source,
-): Omit<Loaded, "fallback" | "unloaded"> | undefined {
+): Omit<Loaded, "fallback" | "unloaded" | "rateLimitReason"> | undefined {
   // In site order, however they loaded: the first covering forecast decides the day.
   const parts = sites.flatMap((site) => loaded.get(site.id) ?? []);
   const forecasts = parts.flatMap((p) => p.forecasts);
@@ -263,7 +264,9 @@ async function loadForecasts(
       if (onProgress !== undefined && loaded.size > 0) {
         const partial = assemble(sites, loaded, source);
         const loading = rest.map(({ site }) => site.id);
-        if (partial !== undefined) onProgress({ ...partial, fallback: undefined, unloaded: undefined }, loading);
+        if (partial !== undefined) {
+          onProgress({ ...partial, fallback: undefined, unloaded: undefined, rateLimitReason: undefined }, loading);
+        }
       }
       try {
         await fetchBatch(rest.slice(0, size), deps, now, source, loaded, saves);
@@ -277,6 +280,7 @@ async function loadForecasts(
 
   let fallback: FetchFailureKind | undefined;
   let unloaded: Unloaded | undefined;
+  let rateLimitReason: string | undefined;
   if (failure !== undefined) {
     const { error, rest } = failure;
     const kind = fetchFailureKind(error);
@@ -295,10 +299,8 @@ async function loadForecasts(
     if (!(error instanceof RateLimitHoldError)) {
       console.warn("Forecast fetch failed, using what loaded", error);
     }
-    if (unloadedIds.length > 0) {
-      const reason = kind === "rateLimited" && error instanceof OpenMeteoError ? error.detail : undefined;
-      unloaded = { siteIds: unloadedIds, kind, reason };
-    }
+    if (kind === "rateLimited" && error instanceof OpenMeteoError) rateLimitReason = error.detail;
+    if (unloadedIds.length > 0) unloaded = { siteIds: unloadedIds, kind };
   }
   snapshot.commit({ saves, used, now });
 
@@ -306,7 +308,7 @@ async function loadForecasts(
   if (assembled === undefined) {
     throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
   }
-  return { ...assembled, fallback, unloaded };
+  return { ...assembled, fallback, unloaded, rateLimitReason };
 }
 
 /** Where the requested day comes from. Throws `DayOutOfRangeError` for a day that can't be asked for. */
@@ -353,7 +355,7 @@ export async function getRecommendations(
   }
 
   const openIds = new Set(open.map((s) => s.id));
-  const resultFor = ({ forecasts, day, fetchedAt, fallback, siteIds, unloaded }: Loaded): RecommendationResult => {
+  const resultFor = ({ forecasts, day, fetchedAt, fallback, siteIds, unloaded, rateLimitReason }: Loaded): RecommendationResult => {
     const byLaunch = new Map(forecasts.map((f) => [f.launchID, f] as const));
     // An open site without a forecast, unloaded or still to fetch, has no row.
     const recs = sites
@@ -367,7 +369,7 @@ export async function getRecommendations(
         return recommendSite(site, evaluations);
       });
     const dayOver = day === today && defaultDay(forecasts, now) !== today;
-    return { model, day, today, dayOver, fetchedAt, fallback, unloaded, sites: rankSites(recs) };
+    return { model, day, today, dayOver, fetchedAt, fallback, unloaded, rateLimitReason, sites: rankSites(recs) };
   };
 
   const progress =

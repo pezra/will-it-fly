@@ -922,7 +922,8 @@ describe("getRecommendations in batches", () => {
     expect(stub.sent).toEqual(singles(BOULDER, GLENWOOD));
     expect(stub.urls).toHaveLength(6);
     expect(idsOf(result.sites)).toEqual([BOULDER, COPPER, launchless.id].sort());
-    expect(result.unloaded).toEqual({ siteIds: [GLENWOOD, BUTTE], kind: "rateLimited", reason: MINUTELY });
+    expect(result.unloaded).toEqual({ siteIds: [GLENWOOD, BUTTE], kind: "rateLimited" });
+    expect(result.rateLimitReason).toBe(MINUTELY);
     expect(result.fallback).toBeUndefined();
     expect(result.fetchedAt).toBe(NOW);
     expect(onProgress).toHaveBeenCalledTimes(1);
@@ -943,9 +944,29 @@ describe("getRecommendations in batches", () => {
     expect(glenwood.launches[0]?.daylight.length ?? 0).toBeGreaterThan(0);
     expect(result.fallback).toBe("rateLimited");
     expect(result.fetchedAt).toBe(NOW - 3 * 60 * MIN_MS);
-    expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "rateLimited", reason: MINUTELY });
+    expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "rateLimited" });
+    expect(result.rateLimitReason).toBe(MINUTELY);
     // The stale entry is left as it was.
     expect(cachedAt(cache, GLENWOOD)).toBe(NOW - 3 * 60 * MIN_MS);
+  });
+
+  it("a429WhoseSitesAllFallBackStillCarriesItsReason", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const daily = "Daily API request limit exceeded. Please try again tomorrow.";
+    const cache = newCache();
+    seed(cache, NOW - 3 * 60 * MIN_MS, [GLENWOOD, BUTTE]);
+    const stub = batchTransport(singles(...nearestFirst), (n) =>
+      n === 2 ? { status: 429, body: JSON.stringify({ error: true, reason: daily }) } : undefined,
+    );
+    const result = await getRecommendations(request({ siteIds: nearestFirst }), {
+      ...deps(stub, cache),
+      batchSize: 1,
+    });
+    expect(idsOf(result.sites)).toEqual([BOULDER, BUTTE, GLENWOOD].sort());
+    expect(result.fallback).toBe("rateLimited");
+    expect(result.unloaded).toBeUndefined();
+    // The hook reads the scope from it, so a daily limit isn't auto-retried.
+    expect(result.rateLimitReason).toBe(daily);
   });
 
   it("a503OnBatch2IsAServerFailureWithNoReason", async () => {
@@ -960,7 +981,7 @@ describe("getRecommendations in batches", () => {
     expect(idsOf(result.sites)).toEqual([BOULDER, GLENWOOD].sort());
     expect(result.fallback).toBe("server");
     expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "server" });
-    expect(result.unloaded?.reason).toBeUndefined();
+    expect(result.rateLimitReason).toBeUndefined();
   });
 
   it("a429OnBatch1WithNothingLoadedRejectsWithThe429", async () => {
@@ -993,7 +1014,8 @@ describe("getRecommendations in batches", () => {
     expect(progress).toEqual([[[BOULDER], [GLENWOOD, BUTTE]]]);
     expect(idsOf(result.sites)).toEqual([BOULDER]);
     expect(result.fetchedAt).toBe(NOW - 10 * MIN_MS);
-    expect(result.unloaded).toEqual({ siteIds: [GLENWOOD, BUTTE], kind: "rateLimited", reason: MINUTELY });
+    expect(result.unloaded).toEqual({ siteIds: [GLENWOOD, BUTTE], kind: "rateLimited" });
+    expect(result.rateLimitReason).toBe(MINUTELY);
   });
 
   it("cacheOnlyFetchesNothingAndUsesFreshThenStaleEntries", async () => {
@@ -1012,7 +1034,7 @@ describe("getRecommendations in batches", () => {
     expect(idsOf(result.sites)).toEqual([BOULDER, GLENWOOD].sort());
     expect(result.fallback).toBe("rateLimited");
     expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "rateLimited" });
-    expect(result.unloaded?.reason).toBeUndefined();
+    expect(result.rateLimitReason).toBeUndefined();
   });
 
   it("cacheOnlyWithNothingCachedRejectsWithRateLimitHoldError", async () => {

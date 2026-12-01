@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { fetchFailureKind } from "../core/forecast/fetchFailure";
+import {
+  fetchFailureKind,
+  LoadAbortedError,
+  RateLimitHoldError,
+  rateLimitScope,
+  reasonScope,
+} from "../core/forecast/fetchFailure";
 import type { FetchFailureKind } from "../core/forecast/fetchFailure";
 import { createSiteForecastCache } from "../core/forecast/siteForecastCache";
 import { DayOutOfRangeError, getRecommendations } from "../core/recommendation/recommendationService";
@@ -32,10 +38,15 @@ export type RecommendationsState =
       /** The list's mode that was asked for, undefined for a site page's own load. */
       mode: SiteKind | undefined;
       result: RecommendationResult;
-      /** True while a Refresh is in flight. */
+      /** True while a Refresh is in flight, or while a load's later batches are. */
       refreshing: boolean;
       /** Set when a Refresh failed and the previous result is still shown. */
       refreshError?: string;
+      /**
+       * The open sites still to fetch, set while `result` is a load's progress (the sites that have
+       * landed so far). The final result, and any state after a drop or a failure, has none.
+       */
+      loading?: readonly string[];
     }
   | { status: "failed"; message: string };
 
@@ -49,9 +60,15 @@ export interface ForecastLoad {
   retry: () => void;
   /**
    * Until when Retry and Refresh are held after a rate limit, on the `performance.now()` clock: it
-   * runs under a debug `now` and doesn't jump when the device's clock is set.
+   * runs under a debug `now` and doesn't jump when the device's clock is set. While `autoRetry` is
+   * set, it is also when the load re-runs by itself.
    */
   retryAt: number | undefined;
+  /**
+   * True while a rate limit's retry is scheduled: the load re-runs by itself at `retryAt`, or once
+   * the page is visible again after it. The screens then say they're waiting, not that it failed.
+   */
+  autoRetry: boolean;
 }
 
 /** The load with the location from `useTravel`, as the pages use it. */
@@ -146,8 +163,40 @@ export function droppedState(
   if (prev.status !== "loaded") return prev;
   const loaded = loadedFor(prev, day, model, mode);
   if (loaded === undefined) return { status: "loading" };
-  const { refreshError: _dropped, ...rest } = loaded;
+  // The dropped load sends no more batches, so none of its sites are still loading.
+  const { refreshError: _dropped, loading: _gone, ...rest } = loaded;
   return { ...rest, refreshing: false };
+}
+
+/**
+ * The state after the latest load failed with `message`: a result already on screen stays, with
+ * the error and nothing still loading (the failure stopped the batches); otherwise the failure.
+ */
+export function failedState(prev: RecommendationsState, message: string): RecommendationsState {
+  if (prev.status !== "loaded") return { status: "failed", message };
+  const { loading: _stopped, ...rest } = prev;
+  return { ...rest, refreshing: false, refreshError: message };
+}
+
+/**
+ * Whether a load's `progress` (the sites that have landed so far, for `day` with `model` and
+ * `mode`) should replace `prev` on screen. It shouldn't when `prev` is a result for this day, model
+ * and mode with a site the progress lacks: a load never shrinks the list. So a Refresh, or a load
+ * after the cache expired (whose first batches are the ones being refetched), keeps the old list
+ * until the final result, while a first load, or a widened radius whose cached sites come first,
+ * fills in batch by batch.
+ */
+export function progressApplies(
+  prev: RecommendationsState,
+  progress: RecommendationResult,
+  day: DayKey | undefined,
+  model: ModelName,
+  mode: SiteKind | undefined,
+): boolean {
+  const shown = loadedFor(prev, day, model, mode);
+  if (shown === undefined) return true;
+  const landed = new Set(progress.sites.map((rec) => rec.site.id));
+  return shown.result.sites.every((rec) => landed.has(rec.site.id));
 }
 
 /**
@@ -184,32 +233,104 @@ export function visibleState(
     : state;
 }
 
-/** How a load settled: a result, with the cause if it fell back to the cache, or a failure's kind. */
-export type LoadOutcome =
-  | { ok: true; fallback: FetchFailureKind | undefined }
-  | { ok: false; kind: FetchFailureKind };
-
-/** How long Retry and Refresh stay held after a rate limit. */
-export const RATE_LIMIT_HOLD_MS = 90_000;
+/**
+ * Which rate limit was hit: `"long"` for an hourly, daily or monthly one, which a retry a minute
+ * later won't clear, else `"minute"`.
+ */
+export type RateLimitScope = "minute" | "long";
 
 /**
- * The end of the hold after a load that settled as `outcome` at `now`, given the hold `prev`. A rate
- * limit (as a failure or as the cause of a fallback) starts one; any other failure or fallback ends
- * it, so a later server error enables Retry at once; a clean success leaves it as it was.
+ * How a load settled. A result says why it fell back to the cache, if it did, and why some sites
+ * are unloaded, if any are. A failure has its kind. Either has, for a rate limit, its scope
+ * (`reasonScope` of Open-Meteo's reason, or `rateLimitScope`). `cacheOnly` is set for a load that
+ * asked only the cache, as during a hold.
  */
-export function nextRetryAt(outcome: LoadOutcome, now: number, prev: number | undefined): number | undefined {
-  const kind = outcome.ok ? outcome.fallback : outcome.kind;
-  if (kind === undefined) return prev;
-  return kind === "rateLimited" ? now + RATE_LIMIT_HOLD_MS : undefined;
+export type LoadOutcome =
+  | {
+      ok: true;
+      fallback: FetchFailureKind | undefined;
+      unloaded: { kind: FetchFailureKind } | undefined;
+      scope: RateLimitScope | undefined;
+      cacheOnly: boolean;
+    }
+  | { ok: false; kind: FetchFailureKind; scope: RateLimitScope | undefined; cacheOnly: boolean };
+
+/**
+ * How long Retry and Refresh stay held after a rate limit, and how long until the auto-retry.
+ * Open-Meteo's minutely limit is per minute, so a little over a minute lets it clear.
+ */
+export const RATE_LIMIT_HOLD_MS = 70_000;
+
+/**
+ * How many rate limits in a row are retried by themselves. Any more is probably not the minutely
+ * limit, whatever the reason said, and the user decides when to try again.
+ */
+export const MAX_AUTO_RETRIES = 3;
+
+/**
+ * The hold after a rate limit, on the `performance.now()` clock. Until `until`, every load asks
+ * only the cache, and Retry and Refresh are held. `attempts` counts the rate-limited loads in a
+ * row, and `scope` is the latest one's. It outlives `until`: it's replaced or ended only when the
+ * next load that isn't cache-only settles, so its count carries to that load.
+ */
+export interface Hold {
+  until: number;
+  attempts: number;
+  scope: RateLimitScope;
+}
+
+/**
+ * True when `hold` re-runs the load by itself once it ends: a minutely limit, at most
+ * `MAX_AUTO_RETRIES` times in a row. An hourly, daily or monthly limit won't clear in a minute,
+ * so it waits for the user.
+ */
+export function autoRetries(hold: Hold | undefined): boolean {
+  return hold !== undefined && hold.scope === "minute" && hold.attempts <= MAX_AUTO_RETRIES;
+}
+
+/** True when `hold` auto-retries and has ended by `now`, so its retry should run. */
+export function autoRetryDue(hold: Hold | undefined, now: number): boolean {
+  return hold !== undefined && autoRetries(hold) && now >= hold.until;
+}
+
+/** True while `hold` is on at `now`: loads ask only the cache, and Retry and Refresh are held. */
+export function isHeldAt(hold: Hold | undefined, now: number): boolean {
+  return hold !== undefined && now < hold.until;
+}
+
+/** True when `outcome` met a rate limit: as its failure, as why sites are unloaded, or as a fallback's cause. */
+function rateLimited(outcome: LoadOutcome): boolean {
+  if (!outcome.ok) return outcome.kind === "rateLimited";
+  return outcome.fallback === "rateLimited" || outcome.unloaded?.kind === "rateLimited";
+}
+
+/**
+ * The hold after a load that settled as `outcome` at `now`, given the hold `prev`.
+ * - A cache-only load leaves `prev` exactly as it was. It ran during the hold and sent nothing, so
+ *   its unloaded sites are the hold itself, not a new rate limit: counting them would push the
+ *   retry back, use up attempts, and could turn a daily limit's hold into a minutely one that
+ *   auto-retries. And its success (a model switch served from the cache) mustn't end the hold.
+ * - Any other load that met a rate limit starts a new hold of `RATE_LIMIT_HOLD_MS`, one more in a
+ *   row than `prev`, with this one's scope (minutely when Open-Meteo gave no reason).
+ * - Any other outcome ends the hold, a clean success included, which resets the count; a server
+ *   error enables Retry at once. Only a load after the hold ended gets here.
+ */
+export function nextHold(outcome: LoadOutcome, now: number, prev: Hold | undefined): Hold | undefined {
+  if (outcome.cacheOnly) return prev;
+  if (!rateLimited(outcome)) return undefined;
+  const scope = outcome.scope ?? "minute";
+  return { until: now + RATE_LIMIT_HOLD_MS, attempts: (prev?.attempts ?? 0) + 1, scope };
 }
 
 /**
  * What to do with a finished load: show it, retry now, or retry when the page is next visible.
  * A network failure is retried once, since a request frozen with the page or a dropped connection
- * usually works the second time. A network fallback is retried only if the page was hidden during
- * the load, as the freeze is then the likely cause; one seen while visible is a real outage, and
- * the cached result is the best there is. A retry's outcome is always shown, so there is never a
- * second one.
+ * usually works the second time. So is a partial result whose unloaded sites failed that way (a
+ * batch timed out), as the cache makes the re-run fetch only those. A network fallback is retried
+ * only if the page was hidden during the load, as the freeze is then the likely cause; one seen
+ * while visible is a real outage, and the cached result is the best there is. A retry's outcome
+ * is always shown, so there is never a second one. A rate limit is never retried here: the hold's
+ * timer does that. Nor is a cache-only load, which sent nothing to retry.
  */
 export function afterLoad(o: {
   outcome: LoadOutcome;
@@ -218,24 +339,40 @@ export function afterLoad(o: {
   hiddenDuring: boolean;
   hiddenNow: boolean;
 }): "show" | "retry" | "retryWhenVisible" {
-  if (o.isRetry) return "show";
+  if (o.isRetry || o.outcome.cacheOnly) return "show";
   const { outcome } = o;
-  const retriable = outcome.ok ? outcome.fallback === "network" && o.hiddenDuring : outcome.kind === "network";
+  const retriable = outcome.ok
+    ? outcome.unloaded?.kind === "network" || (outcome.fallback === "network" && o.hiddenDuring)
+    : outcome.kind === "network";
   if (!retriable) return "show";
   return o.hiddenNow ? "retryWhenVisible" : "retry";
 }
 
 /**
- * What coming back to the page loads, given the retry remembered for when it is visible and the
- * loads in flight: the remembered retry if there is one (its load has settled, though a newer one
- * may be in flight), else a plain load if none is in flight, else nothing.
+ * A load to run when the page is next visible: a network failure's retry (`isRetry`, so its outcome
+ * is shown), or a rate limit's auto-retry that came due while hidden (not `isRetry`, so it still
+ * gets the one network retry, as a visible auto-retry does).
+ */
+export interface RetryOnVisible {
+  forceRefresh: boolean;
+  isRetry: boolean;
+}
+
+/**
+ * What coming back to the page loads, given the retry remembered for when it is visible, the loads
+ * in flight, and whether a rate limit's auto-retry is due and not yet used up:
+ * - the remembered retry if there is one (its load has settled, though a newer one may be in flight);
+ * - else the due auto-retry, even with a load in flight: that can only be a cache-only load, since
+ *   any other would have used the auto-retry up;
+ * - else a plain load if none is in flight, else nothing.
  */
 export function resumeAction(
-  retryOnVisible: { forceRefresh: boolean } | undefined,
+  retryOnVisible: RetryOnVisible | undefined,
   inFlight: number,
+  autoRetryDue: boolean,
 ): { load: true; forceRefresh: boolean; isRetry: boolean } | { load: false } {
-  if (retryOnVisible !== undefined) return { load: true, forceRefresh: retryOnVisible.forceRefresh, isRetry: true };
-  return inFlight === 0 ? { load: true, forceRefresh: false, isRetry: false } : { load: false };
+  if (retryOnVisible !== undefined) return { load: true, ...retryOnVisible };
+  return autoRetryDue || inFlight === 0 ? { load: true, forceRefresh: false, isRetry: false } : { load: false };
 }
 
 /**
@@ -250,6 +387,12 @@ export function resumeAction(
  *
  * `mode` is the route's, never the one a site page gets from the site's kind: that one changes
  * when the catalog arrives, which would restart the page's load.
+ *
+ * A load fetches in batches, and each batch's sites show as it lands (`loading` lists the rest),
+ * unless that would shrink the list on screen. A rate limit starts a hold (`Hold`, `nextHold`):
+ * until it ends, every load asks only the cache, and a minutely limit re-runs the load by itself
+ * when it ends (`autoRetry`), or once the page is visible again after that. Dropping a load aborts
+ * it, so it sends no further batch.
  */
 export function useRecommendations(
   debug: DebugParams,
@@ -259,7 +402,15 @@ export function useRecommendations(
   siteIds: readonly string[] | undefined,
 ): ForecastLoad {
   const [base, setBase] = useState<RecommendationsState>({ status: "loading" });
-  const [retryAt, setRetryAt] = useState<number | undefined>(undefined);
+  // The hold after a rate limit. The ref is what loads read, so one started in the same render as
+  // a settle sees it; `next()` sets both together, and nothing sets them during render.
+  const [hold, setHold] = useState<Hold | undefined>(undefined);
+  const holdRef = useRef<Hold | undefined>(undefined);
+  // Whether the hold's auto-retry is still to run. Set when a load creates a hold that auto-retries,
+  // and cleared when any load that isn't cache-only starts: that load is the retry, whatever
+  // started it (the timer, coming back to the page, a key change, Retry). So a late timer or a
+  // resume racing it can't send the first batch twice.
+  const autoRetryArmed = useRef(false);
   // Read by the reload effect to decide whether the loaded result already covers the ids.
   const current = useRef(base);
   current.current = base;
@@ -288,7 +439,9 @@ export function useRecommendations(
   // Loads in flight, so coming back to the page doesn't start a second one while one is running.
   const inFlight = useRef(0);
   // The retry of a load that settled while the page was hidden, run when it is next visible.
-  const retryOnVisible = useRef<{ forceRefresh: boolean } | undefined>(undefined);
+  const retryOnVisible = useRef<RetryOnVisible | undefined>(undefined);
+  // The latest load's, aborted when it is replaced or dropped so it sends no further batch.
+  const controller = useRef<AbortController | undefined>(undefined);
   // Created once. A page that starts hidden (opened in a background tab) has no `visibilitychange`
   // for that, so it is recorded here.
   const [tracker] = useState(() => {
@@ -302,6 +455,14 @@ export function useRecommendations(
       retryOnVisible.current = undefined;
       if (ids === undefined) return;
       const id = ++requestId.current;
+      controller.current?.abort();
+      const abort = new AbortController();
+      controller.current = abort;
+      // During a hold every load asks only the cache. Any other load is the hold's retry, or comes
+      // after it, so the auto-retry is used up. A cache-only load is never forced: the service
+      // would refetch nothing anyway, and Refresh is held.
+      const cacheOnly = isHeldAt(holdRef.current, performance.now());
+      if (!cacheOnly) autoRetryArmed.current = false;
       pending.current = { day, model, mode, ids };
       inFlight.current++;
       setBase((prev) => pendingState(prev, day, model, mode));
@@ -315,34 +476,65 @@ export function useRecommendations(
         const action = afterLoad({ outcome, isRetry, hiddenDuring, hiddenNow });
         // This render's `load` on purpose: the retry repeats the same day, model, mode and ids.
         if (action === "retry") load(forceRefresh, true);
-        else if (action === "retryWhenVisible") retryOnVisible.current = { forceRefresh };
-        if (action === "show") setRetryAt((prev) => nextRetryAt(outcome, performance.now(), prev));
+        else if (action === "retryWhenVisible") retryOnVisible.current = { forceRefresh, isRetry: true };
+        if (action === "show") {
+          const prev = holdRef.current;
+          const updated = nextHold(outcome, performance.now(), prev);
+          // Only a new hold arms: a cache-only load hands back the old one, used up or not.
+          if (updated !== prev && autoRetries(updated)) autoRetryArmed.current = true;
+          holdRef.current = updated;
+          setHold(updated);
+        }
         return action;
       };
-      getRecommendations({ forceRefresh, day, siteIds: ids, model }, deps).then(
+      // A batch landed: show what has loaded so far, unless that would shrink the list on screen.
+      const onProgress = (result: RecommendationResult, loading: readonly string[]) => {
+        if (id !== requestId.current) return;
+        setBase((prev) =>
+          progressApplies(prev, result, day, model, mode)
+            ? { status: "loaded", requested: day, mode, result, refreshing: true, loading }
+            : prev,
+        );
+      };
+      getRecommendations(
+        { forceRefresh: forceRefresh && !cacheOnly, day, siteIds: ids, model, cacheOnly },
+        { ...deps, signal: abort.signal },
+        onProgress,
+      ).then(
         (result) => {
           inFlight.current--;
           if (id !== requestId.current) return;
-          if (next({ ok: true, fallback: result.fallback }) !== "show") return;
+          const { fallback, unloaded, rateLimitReason } = result;
+          const outcome: LoadOutcome = {
+            ok: true,
+            fallback,
+            unloaded: unloaded && { kind: unloaded.kind },
+            scope: rateLimitReason === undefined ? undefined : reasonScope(rateLimitReason),
+            cacheOnly,
+          };
+          // A partial result isn't reported: the transport reported the batch's failed request.
+          if (next(outcome) !== "show") return;
           pending.current = undefined;
           setBase({ status: "loaded", requested: day, mode, result, refreshing: false });
         },
         (error: unknown) => {
           inFlight.current--;
-          if (id !== requestId.current) return;
-          if (next({ ok: false, kind: fetchFailureKind(error) }) !== "show") {
+          // An aborted load was dropped or replaced, so it is never the latest; checked anyway.
+          if (id !== requestId.current || error instanceof LoadAbortedError) return;
+          const kind = fetchFailureKind(error);
+          const outcome: LoadOutcome = { ok: false, kind, scope: rateLimitScope(error), cacheOnly };
+          if (next(outcome) !== "show") {
             console.warn("Could not load recommendations, retrying", error);
             return;
           }
           pending.current = undefined;
           console.error("Could not load recommendations", error);
-          // A day out of range comes from an old link, not a bug, and the page already says so.
-          if (!(error instanceof DayOutOfRangeError)) reportLoadFailure(error);
-          setBase((prev) =>
-            prev.status === "loaded"
-              ? { ...prev, refreshing: false, refreshError: loadFailureMessage(error) }
-              : { status: "failed", message: loadFailureMessage(error) },
-          );
+          // A day out of range comes from an old link, not a bug, and the page already says so. A
+          // held load with nothing cached sent nothing; the rate limit behind it was reported.
+          if (!(error instanceof DayOutOfRangeError) && !(error instanceof RateLimitHoldError)) {
+            reportLoadFailure(error);
+          }
+          setBase((prev) => failedState(prev, loadFailureMessage(error)));
         },
       );
     },
@@ -364,6 +556,9 @@ export function useRecommendations(
     }
     if (decision === "keep") return;
     ++requestId.current;
+    // Its later batches would only be ignored, and would spend the rate limit.
+    controller.current?.abort();
+    controller.current = undefined;
     pending.current = undefined;
     // The dropped load's retry, if it was waiting for the page to be visible, goes with it.
     retryOnVisible.current = undefined;
@@ -388,8 +583,11 @@ export function useRecommendations(
     const resume = () => {
       setTick((t) => t + 1);
       startTimer();
-      // Decided before loading, since `load` clears the remembered retry.
-      const action = resumeAction(retryOnVisible.current, inFlight.current);
+      // Decided before loading, since `load` clears the remembered retry. A due auto-retry runs
+      // here even if the timer's retry wasn't remembered (a drop while hidden clears it); the load
+      // uses it up, so the timer's late fire does nothing.
+      const due = autoRetryArmed.current && autoRetryDue(holdRef.current, performance.now());
+      const action = resumeAction(retryOnVisible.current, inFlight.current, due);
       if (action.load) load(action.forceRefresh, action.isRetry);
     };
     // The tracker hears each change before `resume` runs, so a retry started here doesn't count
@@ -418,7 +616,30 @@ export function useRecommendations(
     };
   }, [load]);
 
+  // The auto-retry: when a hold that auto-retries ends, the load re-runs, or, if the page is hidden
+  // then, it runs when the page is next visible (through the resume path above, as a fresh load).
+  // `load` is a dep so the retry is for the current day, model, mode and ids: a switch during the
+  // hold retries the switched one. A timer that fires early (they can) reschedules, and one that
+  // fires after another load used the retry up does nothing.
+  useEffect(() => {
+    if (hold === undefined || !autoRetries(hold)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fire = () => {
+      if (!autoRetryArmed.current) return;
+      const left = hold.until - performance.now();
+      if (left > 0) {
+        timer = setTimeout(fire, left);
+        return;
+      }
+      if (document.visibilityState === "hidden") retryOnVisible.current = { forceRefresh: false, isRetry: false };
+      else load(false);
+    };
+    timer = setTimeout(fire, Math.max(0, hold.until - performance.now()));
+    return () => clearTimeout(timer);
+  }, [hold, load]);
+
   // Held after a rate limit, so a button clicked in the last render before the hold ends does nothing.
+  const retryAt = hold?.until;
   const refresh = useCallback(() => {
     if (!isHeld(retryAt, performance.now())) load(true);
   }, [load, retryAt]);
@@ -426,5 +647,5 @@ export function useRecommendations(
     if (!isHeld(retryAt, performance.now())) load(false);
   }, [load, retryAt]);
   const state = useMemo(() => visibleState(base, day, model, mode), [base, day, model, mode]);
-  return { state, now, refresh, retry, retryAt };
+  return { state, now, refresh, retry, retryAt, autoRetry: autoRetries(hold) };
 }
