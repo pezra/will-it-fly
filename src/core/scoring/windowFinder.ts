@@ -1,6 +1,6 @@
 import type { DaylightDay } from "../forecast/models";
-import { DENVER, HOUR_MS, addDays, dayKeyIn, formatHourIn } from "../time";
-import type { DayKey } from "../time";
+import { HOUR_MS, addDays, dayKeyIn, formatHourIn } from "../time";
+import type { DayKey, TimeZone } from "../time";
 import { SCORING_DEFAULTS, runLengthWeight } from "./defaults";
 import type { ScoringDefaults } from "./defaults";
 import { sortedReasons } from "./hourEvaluator";
@@ -30,15 +30,18 @@ export interface FlyingWindow {
   cautions: Reason[];
 }
 
-/** Today's Denver day key, or tomorrow's when `now` is after today's sunset. */
-export function targetDay(now: number, sunsetToday: number): DayKey {
-  const today = dayKeyIn(now, DENVER);
+/** `today`, or tomorrow when `now` is after today's sunset. */
+export function targetDay(now: number, sunsetToday: number, today: DayKey): DayKey {
   return now > sunsetToday ? addDays(today, 1) : today;
 }
 
-/** The daylight entry for a day, matched by the Denver day key of its sunrise. */
-export function daylightDayFor(days: readonly DaylightDay[], key: DayKey): DaylightDay | undefined {
-  return days.find((d) => dayKeyIn(d.sunrise, DENVER) === key);
+/** The daylight entry for a day, matched by the day key of its sunrise in `zone`. */
+export function daylightDayFor(
+  days: readonly DaylightDay[],
+  key: DayKey,
+  zone: TimeZone,
+): DaylightDay | undefined {
+  return days.find((d) => dayKeyIn(d.sunrise, zone) === key);
 }
 
 /**
@@ -55,9 +58,9 @@ export function daylightHours<T extends { time: number }>(
     .sort((a, b) => a.time - b.time);
 }
 
-/** "HH:00–HH:00" in Denver time. */
-export function windowLabel(w: Pick<FlyingWindow, "start" | "end">): string {
-  return `${formatHourIn(w.start, DENVER)}–${formatHourIn(w.end, DENVER)}`;
+/** "HH:00–HH:00" in `zone`. */
+export function windowLabel(w: Pick<FlyingWindow, "start" | "end">, zone: TimeZone): string {
+  return `${formatHourIn(w.start, zone)}–${formatHourIn(w.end, zone)}`;
 }
 
 function buildWindow(

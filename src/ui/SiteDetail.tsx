@@ -31,7 +31,7 @@ function LaunchSection({ site, evaluation }: { site: Site; evaluation: LaunchEva
         <dd>
           {window === undefined
             ? "none"
-            : `${windowLabel(window)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
+            : `${windowLabel(window, evaluation.timeZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
         </dd>
       </dl>
       {evaluation.fellBack && <p class="note">{launchFallbackNote}</p>}
@@ -156,7 +156,7 @@ export function SiteDetail({
           <>
             <dt>Best window</dt>
             <dd>
-              <strong>{windowLabel(best.window)}</strong> at {best.launch.name},{" "}
+              <strong>{windowLabel(best.window, best.timeZone)}</strong> at {best.launch.name},{" "}
               {confidenceLabel(best.window.confidence, best.model)}
             </dd>
           </>

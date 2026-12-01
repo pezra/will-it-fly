@@ -40,7 +40,7 @@ import surfaceJSON from "../../fixtures/openmeteo-surface.json?raw";
 import levelsURL from "../../fixtures/openmeteo-levels.url.txt?raw";
 import neighborsURL from "../../fixtures/openmeteo-neighbors.url.txt?raw";
 import surfaceURL from "../../fixtures/openmeteo-surface.url.txt?raw";
-import { FLYING_ONLY_KINDS, kinds, mapStore, testSite } from "../../support/builders";
+import { FLYING_ONLY_KINDS, TEST_ZONE, kinds, mapStore, testSite } from "../../support/builders";
 import {
   BOULDER,
   BUTTE,
@@ -237,7 +237,7 @@ describe("getRecommendations", () => {
     // Gusts aren't scored: with the real limits, the recorded day's ECMWF gust factors (up to
     // 14 mph) no longer cap Boulder at flyable, so it gets its window.
     const boulder = result.sites.find((r) => r.site.id === "rmhpa/boulder-wonderland");
-    expect(windowLabel(boulder?.best?.window ?? never())).toBe("11:00\u201317:00");
+    expect(windowLabel(boulder?.best?.window ?? never(), TEST_ZONE)).toBe("11:00\u201317:00");
 
   });
 
@@ -264,13 +264,13 @@ describe("getRecommendations", () => {
     expect(boulder?.best?.launch.id).toBe("rmhpa/boulder-wonderland/upper");
     expect(boulder?.best?.window.confidence).toBe("high");
     expect(glenwood?.best?.window.confidence).toBe("medium");
-    expect(windowLabel(boulder?.best?.window ?? never())).toBe("11:00\u201317:00");
+    expect(windowLabel(boulder?.best?.window ?? never(), TEST_ZONE)).toBe("11:00\u201317:00");
     expect((boulder?.best?.window.score ?? 0) > (glenwood?.best?.window.score ?? 1)).toBe(true);
     expect(boulder?.mainReason).toBeUndefined();
     // A sledder all afternoon costs points but doesn't cap the call.
     expect(butte?.call).toBe("good");
     expect(butte?.best?.window.hours.every((h) => h.reasons.some((r) => r.kind === "sledder"))).toBe(true);
-    expect(windowLabel(butte?.best?.window ?? never())).toBe("11:00\u201318:00");
+    expect(windowLabel(butte?.best?.window ?? never(), TEST_ZONE)).toBe("11:00\u201318:00");
     // The fixture has no ridge lift or strong thermals, so each window is a sledder; only Glenwood
     // has a caution.
     expect(boulder?.best?.window.conditions).toEqual(["sledder"]);
@@ -489,6 +489,18 @@ describe("getRecommendations", () => {
     expect(openSites().map((s) => cachedAt(cache, s.id))).toEqual([undefined, undefined, undefined]);
   });
 
+  it("readsTheForecastsDaylightInItsOwnZone", async () => {
+    // In Auckland the recorded sunrises fall a calendar day later than in Denver, so no forecast
+    // has daylight on Denver's Nov 7, for the default day or for a day asked for by name.
+    const inAuckland = (body: string) => body.split('"timezone":"America/Denver"').join('"timezone":"Pacific/Auckland"');
+    const overrides = { surface: inAuckland(surfaceJSON), levels: inAuckland(levelsJSON) };
+    for (const day of [undefined, "2026-11-07"]) {
+      await expect(
+        getRecommendations(request({ day }), deps(fixtureTransport(overrides), newCache())),
+      ).rejects.toThrow("doesn't cover the target day");
+    }
+  });
+
   it("targetsTomorrowAfterTodaysSunset", async () => {
     const cache = newCache();
     const result = await getRecommendations(request(), deps(fixtureTransport(), cache, NOW_EVENING));
@@ -547,7 +559,7 @@ describe("getRecommendations", () => {
     }
     // Not today, so the morning counts too (at 11:00 on the day itself, the window started at 11:00).
     const boulder = result.sites.find((r) => r.site.id === "rmhpa/boulder-wonderland");
-    expect(windowLabel(boulder?.best?.window ?? never())).toBe("09:00\u201317:00");
+    expect(windowLabel(boulder?.best?.window ?? never(), TEST_ZONE)).toBe("09:00\u201317:00");
 
     // The same day again is served from the day entries.
     await getRecommendations(later, deps(stub, cache, NOW_EARLIER + MIN_MS));
@@ -1284,5 +1296,19 @@ describe("resolveTargetDay", () => {
     if (a === undefined || b === undefined) never();
     expect(resolveTargetDay([{ ...a, days: [] }, b], NOW)).toBe("2026-11-07");
     expect(resolveTargetDay([{ ...a, days: [] }, { ...b, days: [] }], NOW)).toBeUndefined();
+  });
+
+  it("reads each forecast's sunrise in that forecast's zone", () => {
+    const [a, b] = parseForecasts(recorded, openSiteLaunches());
+    if (a === undefined || b === undefined) never();
+    // The recorded sunrises are in the morning in Denver. In Auckland they fall a calendar day later,
+    // so no forecast has a sunrise on Denver's today.
+    const auckland = "Pacific/Auckland";
+    expect(resolveTargetDay([{ ...a, timeZone: auckland }, { ...b, timeZone: auckland }], NOW)).toBeUndefined();
+    expect(resolveTargetDay([{ ...a, timeZone: auckland }, b], NOW)).toBe("2026-11-07");
+    // After sunset the target is Nov 8, whose Auckland-zone key the shifted sunrises also have, so
+    // only the lookup of today keeps this one out.
+    expect(resolveTargetDay([{ ...a, timeZone: auckland }], NOW_EVENING)).toBeUndefined();
+    expect(resolveTargetDay([{ ...a, timeZone: auckland }, b], NOW_EVENING)).toBe("2026-11-08");
   });
 });

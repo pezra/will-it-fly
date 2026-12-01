@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { testLaunch, testSite } from "../support/builders";
+import { TEST_ZONE, testLaunch, testSite } from "../support/builders";
 import type { LaunchEvaluation, SiteRecommendation } from "../../src/core/recommendation/types";
 import type { ModelName, Reason } from "../../src/core/scoring/hourEvaluator";
 import { OpenMeteoError } from "../../src/core/forecast/openMeteoClient";
@@ -170,6 +170,7 @@ describe("driveLabel", () => {
 describe("fallbackLine", () => {
   const evaluation = (fellBack: boolean): LaunchEvaluation => ({
     launch: testLaunch(),
+    timeZone: TEST_ZONE,
     model: fellBack ? "ecmwf" : "rrfs",
     fellBack,
     daylight: [],
@@ -226,6 +227,7 @@ describe("fallbackLine", () => {
 describe("siteModel", () => {
   const evaluation = (model: ModelName, fellBack: boolean): LaunchEvaluation => ({
     launch: testLaunch(),
+    timeZone: TEST_ZONE,
     model,
     fellBack,
     daylight: [],
@@ -240,6 +242,7 @@ describe("siteModel", () => {
         ? undefined
         : {
             launch: testLaunch(),
+            timeZone: TEST_ZONE,
             model: best,
             window: { start: 0, end: 0, hours: [], score: 0, confidence: "high", warnings: [], conditions: [], cautions: [] },
           },

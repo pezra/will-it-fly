@@ -3,7 +3,7 @@ import type { ModelHour } from "../forecast/models";
 import type { HourResult, ModelName, ReasonKind, Severity } from "../scoring/hourEvaluator";
 import type { FlyingWindow } from "../scoring/windowFinder";
 import type { Launch, Site } from "../sites/site";
-import type { DayKey } from "../time";
+import type { DayKey, TimeZone } from "../time";
 import type { DriveTime } from "../travel/driveTime";
 
 /**
@@ -36,6 +36,8 @@ export interface DaylightRow {
 /** One launch's forecast, evaluated for the detail view. */
 export interface LaunchEvaluation {
   launch: Launch;
+  /** The launch's time zone, from its forecast. Its hours and window are read in this zone. */
+  timeZone: TimeZone;
   /** The primary model this launch was evaluated with. */
   model: ModelName;
   /** True when RRFS was asked for but doesn't cover the day, so the launch uses ECMWF. */
@@ -48,6 +50,8 @@ export interface LaunchEvaluation {
 
 export interface BestWindow {
   launch: Launch;
+  /** The launch's time zone, from its forecast. */
+  timeZone: TimeZone;
   /** The launch's primary model. */
   model: ModelName;
   window: FlyingWindow;

@@ -7,7 +7,7 @@ import type { TravelTimes } from "../../../src/core/travel/applyTravel";
 import { estimateDriveSeconds, startKey, withinReach } from "../../../src/core/travel/driveTime";
 import type { DriveTime } from "../../../src/core/travel/driveTime";
 import { SECONDS_PER_HOUR } from "../../../src/core/units";
-import { testLaunch, testSite } from "../../support/builders";
+import { TEST_ZONE, testLaunch, testSite } from "../../support/builders";
 
 const START: Coordinate = { latitude: 40.0149, longitude: -105.2749 };
 const OTHER_START: Coordinate = { latitude: 39.0, longitude: -106.5 };
@@ -36,6 +36,7 @@ function rec(
       ? undefined
       : {
           launch: launches[0],
+          timeZone: TEST_ZONE,
           model: "ecmwf" as const,
           window: { start: 0, end: 1, hours: [], score: o.score, confidence: "high" as const, warnings: [], conditions: [], cautions: [] },
         };

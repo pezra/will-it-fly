@@ -7,17 +7,18 @@ import { daylightDayFor, daylightHours, findBestWindow } from "../scoring/window
 import { elevationM } from "../sites/site";
 import type { Launch, Site } from "../sites/site";
 import { HOUR_MS, byTime } from "../time";
-import type { DayKey } from "../time";
+import type { DayKey, TimeZone } from "../time";
 import type { DaylightRow, LaunchEvaluation } from "./types";
 
 /** Evaluates the hours in time order, then runs the storm look-ahead (which matches by time). */
 function evaluateSeries(
   hours: readonly ModelHour[],
   evaluate: (hour: ModelHour) => HourResult,
+  timeZone: TimeZone,
   defaults: ScoringDefaults,
 ): HourResult[] {
   const sorted = [...byTime(hours).values()].sort((a, b) => a.time - b.time);
-  return applyStormLookahead(sorted.map(evaluate), sorted, defaults);
+  return applyStormLookahead(sorted.map(evaluate), sorted, timeZone, defaults);
 }
 
 /**
@@ -86,7 +87,7 @@ function evaluateForecastIndexed(
   }
 
   function run(model: ModelName, series: readonly ModelHour[]): HourResult[] {
-    return evaluateSeries(series, (h) => evaluateHour(context(model, h), defaults), defaults);
+    return evaluateSeries(series, (h) => evaluateHour(context(model, h), defaults), forecast.timeZone, defaults);
   }
 
   return { results: { ecmwf: run("ecmwf", forecast.ecmwf), rrfs: run("rrfs", forecast.rrfs) }, hours };
@@ -114,6 +115,7 @@ function rrfsCoversDay(
 /** The daylight rows and best window, with `primary` deciding and the other model as the check. */
 function launchEvaluation(
   launch: Launch,
+  timeZone: TimeZone,
   primary: ModelName,
   fellBack: boolean,
   { results, hours }: Evaluated,
@@ -142,6 +144,7 @@ function launchEvaluation(
   });
   return {
     launch,
+    timeZone,
     model: primary,
     fellBack,
     daylight,
@@ -163,12 +166,12 @@ export function evaluateLaunch(
   model: ModelName,
   defaults: ScoringDefaults = SCORING_DEFAULTS,
 ): LaunchEvaluation {
-  const daylightDay = daylightDayFor(forecast.days, day);
+  const daylightDay = daylightDayFor(forecast.days, day, forecast.timeZone);
   if (daylightDay === undefined) {
-    return { launch, model, fellBack: false, daylight: [], window: undefined };
+    return { launch, timeZone: forecast.timeZone, model, fellBack: false, daylight: [], window: undefined };
   }
   const fellBack = model === "rrfs" && !rrfsCoversDay(launch, forecast, daylightDay, now, defaults);
   const primary = fellBack ? "ecmwf" : model;
   const evaluated = evaluateForecastIndexed(site, launch, forecast, primary, defaults);
-  return launchEvaluation(launch, primary, fellBack, evaluated, daylightDay, now, defaults);
+  return launchEvaluation(launch, forecast.timeZone, primary, fellBack, evaluated, daylightDay, now, defaults);
 }

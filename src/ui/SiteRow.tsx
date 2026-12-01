@@ -46,7 +46,7 @@ export function SiteRow({
           {distance !== undefined && <span>{distance}</span>}
           {best !== undefined && (
             <>
-              <strong class="window">{windowLabel(best.window)}</strong>
+              <strong class="window">{windowLabel(best.window, best.timeZone)}</strong>
               <span>{confidenceLabel(best.window.confidence, best.model)}</span>
               {site.launches.length > 1 && <span>{best.launch.name}</span>}
             </>

@@ -3,7 +3,8 @@ import { NEIGHBOR_DISTANCE_M } from "../forecast/openMeteoClient";
 import { angularDifference, arcsContain, degreesOutsideArcs } from "../sites/degreeArc";
 import type { DegreeArc, Launch, Site, WindLimits } from "../sites/site";
 import { effectiveLimits, elevationM } from "../sites/site";
-import { DENVER, HOUR_MS, byTime, formatHourIn } from "../time";
+import { HOUR_MS, byTime, formatHourIn } from "../time";
+import type { TimeZone } from "../time";
 import { METERS_PER_FOOT, METERS_PER_MILE, compass, definedMax, mph } from "../units";
 import { SCORING_DEFAULTS, cloudBaseBonusM, lowCloudBaseCautionM } from "./defaults";
 import type { ScoringDefaults } from "./defaults";
@@ -641,12 +642,14 @@ export function evaluateHour(ctx: HourContext, defaults: ScoringDefaults = SCORI
  * `stormLookaheadHours` before a convective no-go at flyable ("storms forecast by HH:00").
  * A convective no-go has a precipitation no-go and max(CAPE h, CAPE h+1) at or above
  * `stormCapeJkg`. `results` are the evaluations of `hours`, matched by time; hour h+k is the result
- * at `time + k * HOUR_MS`, so a gap in the series is simply a missing hour. No-go and no-data hours
- * are left unchanged. Returns a new array in the input order; the input is not mutated.
+ * at `time + k * HOUR_MS`, so a gap in the series is simply a missing hour. The reason names the hour
+ * in `timeZone`, the launch's zone. No-go and no-data hours are left unchanged. Returns a new array in
+ * the input order; the input is not mutated.
  */
 export function applyStormLookahead(
   results: readonly HourResult[],
   hours: readonly ModelHour[],
+  timeZone: TimeZone,
   defaults: ScoringDefaults = SCORING_DEFAULTS,
 ): HourResult[] {
   const resultAt = byTime(results);
@@ -664,7 +667,7 @@ export function applyStormLookahead(
     for (let k = 1; k <= defaults.stormLookaheadHours; k++) {
       const t = r.time + k * HOUR_MS;
       if (!convective(t)) continue;
-      const added = reason("stormsComing", `storms forecast by ${formatHourIn(t, DENVER)}`);
+      const added = reason("stormsComing", `storms forecast by ${formatHourIn(t, timeZone)}`);
       return finish(r, [...r.reasons, added], defaults);
     }
     return r;

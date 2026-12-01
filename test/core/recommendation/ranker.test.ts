@@ -17,7 +17,7 @@ import type { HourResult, ModelName, ReasonKind } from "../../../src/core/scorin
 import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import { distanceM } from "../../../src/core/sites/coordinate";
-import { testLaunch, testSite } from "../../support/builders";
+import { TEST_ZONE, testLaunch, testSite } from "../../support/builders";
 
 const HOUR_MS = 3_600_000;
 const T0 = 1_784_138_400_000;
@@ -51,7 +51,10 @@ function rec(
     call:
       o.closed === true ? "closed" : o.score === undefined ? "noGo" : o.flyable === true ? "flyable" : "good",
     distanceM: o.distance,
-    best: o.score === undefined ? undefined : { launch: first, model: "ecmwf", window: window(o.score) },
+    best:
+      o.score === undefined
+        ? undefined
+        : { launch: first, timeZone: TEST_ZONE, model: "ecmwf", window: window(o.score) },
     launches: [],
   };
 }
@@ -175,6 +178,7 @@ function evaluation(
 ): LaunchEvaluation {
   return {
     launch: launch(id),
+    timeZone: TEST_ZONE,
     model,
     fellBack: false,
     daylight: daylight.map((result) => ({ time: result.time, primary: modelRow(result) })),
@@ -204,6 +208,11 @@ describe("bestWindow", () => {
     expect(bestWindow([evaluation("a", [], 40, [], "rrfs"), evaluation("b", [], 70, [], "ecmwf")])?.model).toBe(
       "ecmwf",
     );
+  });
+
+  it("carriesTheBestLaunchsTimeZone", () => {
+    const la = { ...evaluation("la", [], 70), timeZone: "America/Los_Angeles" };
+    expect(bestWindow([evaluation("denver", [], 40), la])?.timeZone).toBe("America/Los_Angeles");
   });
 
   it("noWindowsGivesUndefined", () => {
@@ -291,7 +300,14 @@ describe("mainReason", () => {
       check: modelRow(hourResult(T0 + k * HOUR_MS, ["precipitation"])),
     }));
     for (const model of ["ecmwf", "rrfs"] as const) {
-      const e: LaunchEvaluation = { launch: launch("a"), model, fellBack: false, daylight: rows, window: undefined };
+      const e: LaunchEvaluation = {
+        launch: launch("a"),
+        timeZone: TEST_ZONE,
+        model,
+        fellBack: false,
+        daylight: rows,
+        window: undefined,
+      };
       expect(mainReason([e])).toEqual({ kind: "windTooStrong", severity: "noGo", text: "text windTooStrong" });
     }
   });

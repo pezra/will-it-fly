@@ -75,9 +75,9 @@ export class DayOutOfRangeError extends Error {
 /** The default day, from the sunset of the first forecast that covers today (it decides for every site). */
 function defaultDay(forecasts: readonly LaunchForecast[], now: number): DayKey | undefined {
   const todayKey = dayKeyIn(now, DENVER);
-  for (const { days } of forecasts) {
-    const today = daylightDayFor(days, todayKey);
-    if (today !== undefined) return targetDay(now, today.sunset);
+  for (const { days, timeZone } of forecasts) {
+    const today = daylightDayFor(days, todayKey, timeZone);
+    if (today !== undefined) return targetDay(now, today.sunset, todayKey);
   }
   return undefined;
 }
@@ -91,18 +91,18 @@ export function resolveTargetDay(
   now: number,
 ): DayKey | undefined {
   const todayKey = dayKeyIn(now, DENVER);
-  for (const { days } of forecasts) {
-    const today = daylightDayFor(days, todayKey);
+  for (const { days, timeZone } of forecasts) {
+    const today = daylightDayFor(days, todayKey, timeZone);
     if (today === undefined) continue;
-    const which = targetDay(now, today.sunset);
-    if (daylightDayFor(days, which) !== undefined) return which;
+    const which = targetDay(now, today.sunset, todayKey);
+    if (daylightDayFor(days, which, timeZone) !== undefined) return which;
   }
   return undefined;
 }
 
 /** True when some forecast has daylight for the day. */
 function covers(forecasts: readonly LaunchForecast[], day: DayKey): boolean {
-  return forecasts.some((f) => daylightDayFor(f.days, day) !== undefined);
+  return forecasts.some((f) => daylightDayFor(f.days, day, f.timeZone) !== undefined);
 }
 
 interface Loaded {

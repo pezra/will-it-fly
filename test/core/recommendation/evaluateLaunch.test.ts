@@ -146,6 +146,43 @@ describe("evaluateLaunch", () => {
       expect(e.window).toBeUndefined();
     }
   });
+
+  describe("in another zone", () => {
+    // Sunrise 2026-01-15 07:30Z is 23:30 on Jan 14 in Los Angeles but 00:30 on Jan 15 in Denver.
+    const LA = "America/Los_Angeles";
+    const sunrise = Date.UTC(2026, 0, 15, 7, 30);
+    const winterHour = (k: number): ModelHour => perfectHour(Date.UTC(2026, 0, 15, 8 + k)).build();
+    const laForecast = forecast({
+      timeZone: LA,
+      ecmwf: [0, 1, 2, 3].map(winterHour),
+      days: [{ sunrise, sunset: Date.UTC(2026, 0, 15, 17) }],
+    });
+
+    it("finds the daylight by the day key in the forecast's zone and carries the zone", () => {
+      const e = evaluateLaunch(site, launch, laForecast, "2026-01-14", sunrise, "ecmwf");
+      expect(e.timeZone).toBe(LA);
+      expect(e.daylight.length).toBe(4);
+    });
+
+    it("has no daylight for the day key the sunrise has in Denver", () => {
+      const e = evaluateLaunch(site, launch, laForecast, "2026-01-15", sunrise, "ecmwf");
+      expect(e.timeZone).toBe(LA);
+      expect(e.daylight).toEqual([]);
+      expect(e.window).toBeUndefined();
+    });
+
+    it("names the storm hour in the forecast's zone", () => {
+      const storm = perfectHour(Date.UTC(2026, 0, 15, 11))
+        .with((h) => ((h.precipMm = 2), (h.capeJkg = 500)))
+        .build();
+      const f = { ...laForecast, ecmwf: [0, 1, 2].map(winterHour).concat([storm]) };
+      const { ecmwf } = evaluateForecast(site, launch, f, "ecmwf");
+      // The precipitation at 11:00Z also makes 10:00Z convective. That's 02:00 in Los Angeles and
+      // 03:00 in Denver. Hour 1 (09:00Z) looks ahead to it.
+      const text = ecmwf[1]?.reasons.find((r) => r.kind === "stormsComing")?.text;
+      expect(text).toBe("storms forecast by 02:00");
+    });
+  });
 });
 
 describe("evaluateLaunch with RRFS primary", () => {
