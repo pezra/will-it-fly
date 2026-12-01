@@ -1,3 +1,5 @@
+import type { TimeZone } from "../time";
+
 export type PressureLevel = 700 | 600 | 500;
 
 export const PRESSURE_LEVELS: readonly PressureLevel[] = [700, 600, 500];
@@ -50,6 +52,8 @@ export interface DaylightDay {
 
 export interface LaunchForecast {
   launchID: string;
+  /** The zone of the launch's forecast point, which its days and hours are read in. */
+  timeZone: TimeZone;
   /** The elevation of the point these series are for: the launch's, or the higher launch's it shares. */
   pointElevationFt: number;
   ecmwf: ModelHour[];

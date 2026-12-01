@@ -17,7 +17,8 @@
 // `locations` (how many points the URL asks for). `setMode(mode)` changes the mode while running.
 // OSRM (/table/...) always answers 500, so the app falls back to estimated drive times.
 // Valid bodies are built from the recorded fixtures in test/fixtures, repeated for however many
-// locations the URL asks for and shifted so the first hour is local midnight of the requested day.
+// locations the URL asks for and shifted so the first hour is Denver midnight of `start_date` (the
+// e2e sites are in Colorado). Each location keeps the recording's `timezone`.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -55,8 +56,12 @@ function synthesize(url) {
   const query = url.searchParams;
   const count = query.get("latitude").split(",").length;
   const source = read(`openmeteo-${kindOf(query)}.json`);
-  const day = query.get("start_date") ?? DENVER_DAY.format(new Date());
-  const days = query.get("start_date") ? 1 : Number(query.get("forecast_days") ?? 2);
+  const start = query.get("start_date");
+  const day = start ?? DENVER_DAY.format(new Date());
+  // Both dates are UTC midnights here, so their difference is a whole number of days.
+  const days = start
+    ? (Date.parse(query.get("end_date") ?? start) - Date.parse(start)) / 86_400_000 + 1
+    : Number(query.get("forecast_days") ?? 2);
   const shift = denverMidnight(day) - source[0].hourly.time[0];
   const locations = Array.from({ length: count }, (_, i) => {
     const loc = structuredClone(source[i % source.length]);

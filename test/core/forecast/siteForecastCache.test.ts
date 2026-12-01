@@ -335,11 +335,12 @@ describe("SiteForecastCache", () => {
       ["will-it-fly/forecast-v1", "old"],
       ["will-it-fly/forecast-v1/day", "old day"],
       ["will-it-fly/forecast-v2", "old sites"],
+      ["will-it-fly/forecast-v3", "sites without zones"],
       ["willItFly.travel.v1", "settings"],
     ]);
     createSiteForecastCache(mapStore(map));
     expect([...map.keys()]).toEqual(["willItFly.travel.v1"]);
-    expect(SITE_CACHE_KEY).toBe("will-it-fly/forecast-v3");
+    expect(SITE_CACHE_KEY).toBe("will-it-fly/forecast-v4");
   });
 
   it("aStoreWhoseRemoveThrowsStillGivesACache", () => {

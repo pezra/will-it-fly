@@ -4,6 +4,9 @@ import type { Launch, Site, WindLimits } from "../../src/core/sites/site";
 import { METERS_PER_FOOT } from "../../src/core/units";
 import { PERFECT_LAUNCH_ELEVATION_M } from "./hourBuilder";
 
+/** The zone of every hand-built forecast: the fixture sites' zone. */
+export const TEST_ZONE = "America/Denver";
+
 /** Limits that put the perfect hour's 10 mph at ideal, with a min > 0. */
 export const TEST_LIMITS: Readonly<WindLimits> = Object.freeze({
   minMph: 5,

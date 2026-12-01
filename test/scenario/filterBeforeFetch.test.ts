@@ -29,7 +29,16 @@ import { loadDecision, visibleState } from "../../src/ui/useRecommendations";
 import type { RecommendationsState } from "../../src/ui/useRecommendations";
 import { listView, travelCandidates } from "../../src/ui/useTravel";
 import { mapStore, testLaunch, testSite } from "../support/builders";
-import { BOULDER, BUTTE, COPPER, GLENWOOD, fixtureResponse, fixtureSites } from "../support/fixtureWeather";
+import {
+  BOULDER,
+  BUTTE,
+  COPPER,
+  GLENWOOD,
+  RECORDED_DATES,
+  fixtureResponse,
+  fixtureSites,
+  withoutDates,
+} from "../support/fixtureWeather";
 
 /**
  * The whole pipeline without a DOM: prefilter, OSRM, in range, then weather, wired the way
@@ -145,7 +154,7 @@ function countingWeather(sites: readonly Site[]): { transport: Transport; fetche
       const body = fixtureResponse(sites, ids, url);
       if (body === undefined) continue;
       const launches = ids.map((id) => sites.find((s) => s.id === id)?.launches ?? []);
-      if (url === surfaceRequestURL(launches)) fetched.push(ids);
+      if (withoutDates(url) === withoutDates(surfaceRequestURL(launches, RECORDED_DATES))) fetched.push(ids);
       return { status: 200, body };
     }
     throw new Error(`unexpected request: ${url}`);

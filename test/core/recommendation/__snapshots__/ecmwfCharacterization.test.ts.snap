@@ -242,7 +242,7 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
                 "neighborOffDirection",
                 "sledder",
               ],
-              "score": 45.75,
+              "score": 56.5,
             },
             "rrfs": {
               "call": "flyable",
@@ -263,7 +263,7 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
           ],
           "confidence": "high",
           "end": 1794099600000,
-          "score": 27.45,
+          "score": 33.9,
           "start": 1794096000000,
         },
       },
@@ -496,14 +496,14 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
               "kinds": [
                 "sledder",
               ],
-              "score": 63.75,
+              "score": 65.75,
             },
             "rrfs": {
               "call": "good",
               "kinds": [
                 "sledder",
               ],
-              "score": 65,
+              "score": 64.5,
             },
             "time": 1794153600000,
           },
@@ -513,31 +513,33 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
               "kinds": [
                 "sledder",
               ],
-              "score": 70,
+              "score": 70.5,
             },
             "rrfs": {
               "call": "good",
               "kinds": [
                 "sledder",
               ],
-              "score": 70.75,
+              "score": 70,
             },
             "time": 1794157200000,
           },
           {
             "ecmwf": {
-              "call": "good",
+              "call": "flyable",
               "kinds": [
+                "neighborOffDirection",
                 "sledder",
               ],
-              "score": 72.5,
+              "score": 66.75,
             },
             "rrfs": {
-              "call": "good",
+              "call": "flyable",
               "kinds": [
+                "neighborOffDirection",
                 "sledder",
               ],
-              "score": 70,
+              "score": 66.75,
             },
             "time": 1794160800000,
           },
@@ -547,12 +549,14 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
               "kinds": [
                 "sledder",
               ],
-              "score": 73.25,
+              "score": 71.5,
             },
             "rrfs": {
               "call": "good",
-              "kinds": [],
-              "score": 76.75,
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.5,
             },
             "time": 1794164400000,
           },
@@ -562,12 +566,14 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
               "kinds": [
                 "sledder",
               ],
-              "score": 73.25,
+              "score": 72.25,
             },
             "rrfs": {
               "call": "good",
-              "kinds": [],
-              "score": 75.75,
+              "kinds": [
+                "sledder",
+              ],
+              "score": 71.75,
             },
             "time": 1794168000000,
           },
@@ -581,26 +587,27 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
             },
             "rrfs": {
               "call": "good",
-              "kinds": [],
-              "score": 76.25,
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.5,
             },
             "time": 1794171600000,
           },
           {
             "ecmwf": {
-              "call": "flyable",
+              "call": "good",
               "kinds": [
-                "neighborOffDirection",
                 "sledder",
               ],
-              "score": 64.25,
+              "score": 71,
             },
             "rrfs": {
-              "call": "flyable",
+              "call": "good",
               "kinds": [
-                "neighborOffDirection",
+                "sledder",
               ],
-              "score": 70,
+              "score": 69.5,
             },
             "time": 1794175200000,
           },
@@ -614,8 +621,10 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
             },
             "rrfs": {
               "call": "good",
-              "kinds": [],
-              "score": 71.75,
+              "kinds": [
+                "sledder",
+              ],
+              "score": 64.5,
             },
             "time": 1794178800000,
           },
@@ -627,7 +636,7 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
           ],
           "confidence": "high",
           "end": 1794182400000,
-          "score": 69.25,
+          "score": 69.34375,
           "start": 1794153600000,
         },
       },
@@ -635,255 +644,8 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
     "mainReason": null,
   },
   {
-    "best": "rmhpa/glenwood-lookout-mtn/north",
-    "call": "flyable",
-    "id": "rmhpa/glenwood-lookout-mtn",
-    "launches": [
-      {
-        "hours": [
-          {
-            "ecmwf": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "neighborWind",
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "neighborWind",
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "time": 1794146400000,
-          },
-          {
-            "ecmwf": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "time": 1794150000000,
-          },
-          {
-            "ecmwf": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "time": 1794153600000,
-          },
-          {
-            "ecmwf": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "time": 1794157200000,
-          },
-          {
-            "ecmwf": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "time": 1794160800000,
-          },
-          {
-            "ecmwf": {
-              "call": "flyable",
-              "kinds": [
-                "neighborOffDirection",
-                "directionNotIdeal",
-                "sledder",
-              ],
-              "score": 47.5,
-            },
-            "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "time": 1794164400000,
-          },
-          {
-            "ecmwf": {
-              "call": "noGo",
-              "kinds": [
-                "neighborWindStrong",
-                "neighborOffDirection",
-              ],
-              "score": 0,
-            },
-            "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "neighborWindStrong",
-                "neighborOffDirection",
-                "directionNotIdeal",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "time": 1794168000000,
-          },
-          {
-            "ecmwf": {
-              "call": "flyable",
-              "kinds": [
-                "neighborWind",
-                "neighborOffDirection",
-              ],
-              "score": 73.5,
-            },
-            "rrfs": {
-              "call": "flyable",
-              "kinds": [
-                "neighborWind",
-                "neighborOffDirection",
-                "directionNotIdeal",
-                "sledder",
-              ],
-              "score": 59.71428571428572,
-            },
-            "time": 1794171600000,
-          },
-          {
-            "ecmwf": {
-              "call": "flyable",
-              "kinds": [
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 68.5,
-            },
-            "rrfs": {
-              "call": "flyable",
-              "kinds": [
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 74,
-            },
-            "time": 1794175200000,
-          },
-          {
-            "ecmwf": {
-              "call": "flyable",
-              "kinds": [
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 62.75,
-            },
-            "rrfs": {
-              "call": "flyable",
-              "kinds": [
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 71.75,
-            },
-            "time": 1794178800000,
-          },
-          {
-            "ecmwf": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 0,
-            },
-            "rrfs": {
-              "call": "flyable",
-              "kinds": [
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 57.25,
-            },
-            "time": 1794182400000,
-          },
-        ],
-        "id": "rmhpa/glenwood-lookout-mtn/north",
-        "window": {
-          "cautions": [
-            "neighborWind",
-            "neighborOffDirection",
-          ],
-          "confidence": "high",
-          "end": 1794182400000,
-          "score": 68.25,
-          "start": 1794171600000,
-        },
-      },
-    ],
-    "mainReason": null,
-  },
-  {
     "best": "rmhpa/crested-butte/browns",
-    "call": "flyable",
+    "call": "good",
     "id": "rmhpa/crested-butte",
     "launches": [
       {
@@ -893,7 +655,6 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
-                "neighborOffDirection",
                 "sledder",
               ],
               "score": 0,
@@ -902,7 +663,6 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
-                "neighborOffDirection",
                 "sledder",
               ],
               "score": 0,
@@ -938,23 +698,23 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
               "score": 0,
             },
             "rrfs": {
-              "call": "noGo",
+              "call": "flyable",
               "kinds": [
-                "wrongDirection",
+                "directionNotIdeal",
                 "sledder",
               ],
-              "score": 0,
+              "score": 50.33043658603014,
             },
             "time": 1794153600000,
           },
           {
             "ecmwf": {
-              "call": "noGo",
+              "call": "flyable",
               "kinds": [
-                "wrongDirection",
+                "directionNotIdeal",
                 "sledder",
               ],
-              "score": 0,
+              "score": 51.88331640396865,
             },
             "rrfs": {
               "call": "noGo",
@@ -968,19 +728,18 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
           },
           {
             "ecmwf": {
-              "call": "flyable",
+              "call": "good",
               "kinds": [
-                "directionNotIdeal",
-              ],
-              "score": 56.494440777524815,
-            },
-            "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
                 "sledder",
               ],
-              "score": 0,
+              "score": 68.81573686772703,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.3377130565184,
             },
             "time": 1794160800000,
           },
@@ -990,14 +749,12 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
               "kinds": [
                 "directionNotIdeal",
               ],
-              "score": 58.01054740033929,
+              "score": 60.02250893014178,
             },
             "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-              ],
-              "score": 0,
+              "call": "good",
+              "kinds": [],
+              "score": 76.45215741275271,
             },
             "time": 1794164400000,
           },
@@ -1007,14 +764,12 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
               "kinds": [
                 "directionNotIdeal",
               ],
-              "score": 59.22869194195273,
+              "score": 61.39519533503179,
             },
             "rrfs": {
-              "call": "flyable",
-              "kinds": [
-                "directionNotIdeal",
-              ],
-              "score": 67,
+              "call": "good",
+              "kinds": [],
+              "score": 80.91313422796384,
             },
             "time": 1794168000000,
           },
@@ -1022,14 +777,18 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
             "ecmwf": {
               "call": "flyable",
               "kinds": [
+                "neighborOffDirection",
                 "directionNotIdeal",
               ],
-              "score": 59.59876542435593,
+              "score": 56.84491270795357,
             },
             "rrfs": {
-              "call": "good",
-              "kinds": [],
-              "score": 83.4,
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
             },
             "time": 1794171600000,
           },
@@ -1037,14 +796,18 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
             "ecmwf": {
               "call": "flyable",
               "kinds": [
+                "neighborOffDirection",
                 "directionNotIdeal",
               ],
-              "score": 59.35324714698709,
+              "score": 56.123806632792935,
             },
             "rrfs": {
-              "call": "good",
-              "kinds": [],
-              "score": 78.4,
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
             },
             "time": 1794175200000,
           },
@@ -1056,7 +819,7 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
                 "directionNotIdeal",
                 "sledder",
               ],
-              "score": 48.42734078513264,
+              "score": 49.71445294326986,
             },
             "rrfs": {
               "call": "noGo",
@@ -1077,8 +840,253 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
           ],
           "confidence": "low",
           "end": 1794182400000,
-          "score": 39.79652057223412,
-          "start": 1794160800000,
+          "score": 40.47999298208856,
+          "start": 1794157200000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": "rmhpa/glenwood-lookout-mtn/north",
+    "call": "flyable",
+    "id": "rmhpa/glenwood-lookout-mtn",
+    "launches": [
+      {
+        "hours": [
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794146400000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794150000000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794153600000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794157200000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794160800000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 63.75,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794164400000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "neighborWindStrong",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborWindStrong",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794168000000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+              ],
+              "score": 71.5,
+            },
+            "rrfs": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "directionNotIdeal",
+                "sledder",
+              ],
+              "score": 59,
+            },
+            "time": 1794171600000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 66.5,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794175200000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 62,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794178800000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 65.75,
+            },
+            "time": 1794182400000,
+          },
+        ],
+        "id": "rmhpa/glenwood-lookout-mtn/north",
+        "window": {
+          "cautions": [
+            "neighborOffDirection",
+          ],
+          "confidence": "low",
+          "end": 1794182400000,
+          "score": 46.666666666666664,
+          "start": 1794171600000,
         },
       },
     ],
@@ -1336,7 +1344,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
                 "neighborOffDirection",
                 "sledder",
               ],
-              "score": 45.75,
+              "score": 56.5,
             },
             "rrfs": {
               "call": "flyable",
@@ -1357,7 +1365,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
           ],
           "confidence": "high",
           "end": 1794099600000,
-          "score": 27.45,
+          "score": 33.9,
           "start": 1794096000000,
         },
       },
@@ -1590,14 +1598,14 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "kinds": [
                 "sledder",
               ],
-              "score": 63.75,
+              "score": 65.75,
             },
             "rrfs": {
               "call": "good",
               "kinds": [
                 "sledder",
               ],
-              "score": 65,
+              "score": 64.5,
             },
             "time": 1794153600000,
           },
@@ -1607,7 +1615,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "kinds": [
                 "sledder",
               ],
-              "score": 70,
+              "score": 70.5,
             },
             "rrfs": {
               "call": "noData",
@@ -1620,11 +1628,12 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
           },
           {
             "ecmwf": {
-              "call": "good",
+              "call": "flyable",
               "kinds": [
+                "neighborOffDirection",
                 "sledder",
               ],
-              "score": 72.5,
+              "score": 66.75,
             },
             "rrfs": {
               "call": "noData",
@@ -1641,7 +1650,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "kinds": [
                 "sledder",
               ],
-              "score": 73.25,
+              "score": 71.5,
             },
             "rrfs": {
               "call": "noData",
@@ -1658,7 +1667,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "kinds": [
                 "sledder",
               ],
-              "score": 73.25,
+              "score": 72.25,
             },
             "rrfs": {
               "call": "noData",
@@ -1688,12 +1697,11 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
           },
           {
             "ecmwf": {
-              "call": "flyable",
+              "call": "good",
               "kinds": [
-                "neighborOffDirection",
                 "sledder",
               ],
-              "score": 64.25,
+              "score": 71,
             },
             "rrfs": {
               "call": "noData",
@@ -1729,7 +1737,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
           ],
           "confidence": "primaryOnly",
           "end": 1794182400000,
-          "score": 58.8625,
+          "score": 58.942187499999996,
           "start": 1794153600000,
         },
       },
@@ -1748,7 +1756,6 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
-                "neighborWind",
                 "neighborOffDirection",
                 "sledder",
               ],
@@ -1758,7 +1765,6 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
-                "neighborWind",
                 "neighborOffDirection",
                 "sledder",
               ],
@@ -1792,6 +1798,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
+                "neighborOffDirection",
                 "sledder",
               ],
               "score": 0,
@@ -1800,6 +1807,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
+                "neighborOffDirection",
                 "sledder",
               ],
               "score": 0,
@@ -1811,6 +1819,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
+                "neighborOffDirection",
                 "sledder",
               ],
               "score": 0,
@@ -1819,6 +1828,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
+                "neighborOffDirection",
                 "sledder",
               ],
               "score": 0,
@@ -1851,10 +1861,9 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "flyable",
               "kinds": [
                 "neighborOffDirection",
-                "directionNotIdeal",
                 "sledder",
               ],
-              "score": 47.5,
+              "score": 63.75,
             },
             "rrfs": {
               "call": "noGo",
@@ -1879,9 +1888,9 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
             "rrfs": {
               "call": "noGo",
               "kinds": [
+                "wrongDirection",
                 "neighborWindStrong",
                 "neighborOffDirection",
-                "directionNotIdeal",
                 "sledder",
               ],
               "score": 0,
@@ -1893,16 +1902,14 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "flyable",
               "kinds": [
                 "rrfsSeesStorms",
-                "neighborWind",
                 "neighborOffDirection",
               ],
-              "score": 68.5,
+              "score": 66.5,
             },
             "rrfs": {
               "call": "noGo",
               "kinds": [
                 "precipitation",
-                "neighborWind",
                 "neighborOffDirection",
                 "directionNotIdeal",
                 "sledder",
@@ -1919,12 +1926,13 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
                 "neighborOffDirection",
                 "sledder",
               ],
-              "score": 63.5,
+              "score": 61.5,
             },
             "rrfs": {
               "call": "noGo",
               "kinds": [
                 "precipitation",
+                "wrongDirection",
                 "neighborOffDirection",
                 "sledder",
               ],
@@ -1939,20 +1947,9 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
                 "neighborOffDirection",
                 "sledder",
               ],
-              "score": 62.75,
+              "score": 62,
             },
             "rrfs": {
-              "call": "flyable",
-              "kinds": [
-                "neighborOffDirection",
-                "sledder",
-              ],
-              "score": 71.75,
-            },
-            "time": 1794178800000,
-          },
-          {
-            "ecmwf": {
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
@@ -1961,13 +1958,23 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               ],
               "score": 0,
             },
-            "rrfs": {
-              "call": "flyable",
+            "time": 1794178800000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
               "kinds": [
-                "neighborOffDirection",
+                "wrongDirection",
                 "sledder",
               ],
-              "score": 57.25,
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 65.75,
             },
             "time": 1794182400000,
           },
@@ -1976,12 +1983,11 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
         "window": {
           "cautions": [
             "rrfsSeesStorms",
-            "neighborWind",
             "neighborOffDirection",
           ],
           "confidence": "low",
           "end": 1794182400000,
-          "score": 45.44166666666667,
+          "score": 44.333333333333336,
           "start": 1794171600000,
         },
       },
@@ -2001,7 +2007,6 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "kinds": [
                 "precipitation",
                 "wrongDirection",
-                "neighborOffDirection",
                 "sledder",
               ],
               "score": 0,
@@ -2010,7 +2015,6 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "wrongDirection",
-                "neighborOffDirection",
                 "sledder",
               ],
               "score": 0,
@@ -2048,12 +2052,12 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "score": 0,
             },
             "rrfs": {
-              "call": "noGo",
+              "call": "flyable",
               "kinds": [
-                "wrongDirection",
+                "directionNotIdeal",
                 "sledder",
               ],
-              "score": 0,
+              "score": 50.33043658603014,
             },
             "time": 1794153600000,
           },
@@ -2062,7 +2066,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "precipitation",
-                "wrongDirection",
+                "directionNotIdeal",
                 "sledder",
               ],
               "score": 0,
@@ -2082,17 +2086,16 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "precipitation",
-                "directionNotIdeal",
+                "sledder",
               ],
               "score": 0,
             },
             "rrfs": {
-              "call": "noGo",
+              "call": "good",
               "kinds": [
-                "wrongDirection",
                 "sledder",
               ],
-              "score": 0,
+              "score": 69.3377130565184,
             },
             "time": 1794160800000,
           },
@@ -2106,11 +2109,9 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "score": 0,
             },
             "rrfs": {
-              "call": "noGo",
-              "kinds": [
-                "wrongDirection",
-              ],
-              "score": 0,
+              "call": "good",
+              "kinds": [],
+              "score": 76.45215741275271,
             },
             "time": 1794164400000,
           },
@@ -2124,11 +2125,9 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "score": 0,
             },
             "rrfs": {
-              "call": "flyable",
-              "kinds": [
-                "directionNotIdeal",
-              ],
-              "score": 67,
+              "call": "good",
+              "kinds": [],
+              "score": 80.91313422796384,
             },
             "time": 1794168000000,
           },
@@ -2137,14 +2136,18 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "precipitation",
+                "neighborOffDirection",
                 "directionNotIdeal",
               ],
               "score": 0,
             },
             "rrfs": {
-              "call": "good",
-              "kinds": [],
-              "score": 83.4,
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
             },
             "time": 1794171600000,
           },
@@ -2153,14 +2156,18 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
               "call": "noGo",
               "kinds": [
                 "precipitation",
+                "neighborOffDirection",
                 "directionNotIdeal",
               ],
               "score": 0,
             },
             "rrfs": {
-              "call": "good",
-              "kinds": [],
-              "score": 78.4,
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
             },
             "time": 1794175200000,
           },

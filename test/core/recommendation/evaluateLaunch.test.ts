@@ -6,7 +6,7 @@ import type { HourResult, ReasonKind } from "../../../src/core/scoring/hourEvalu
 import type { Launch, Site } from "../../../src/core/sites/site";
 import { DENVER, byTime, dayKeyIn, formatHourIn } from "../../../src/core/time";
 import { METERS_PER_FOOT } from "../../../src/core/units";
-import { kinds, testLaunch, testSite } from "../../support/builders";
+import { TEST_ZONE, kinds, testLaunch, testSite } from "../../support/builders";
 import { REFERENCE_TIME, perfectHour } from "../../support/hourBuilder";
 
 const HOUR_MS = 3_600_000;
@@ -35,6 +35,7 @@ const calm = (ks: number[]): NeighborWind[] => ks.map((k) => wind(k, 10, 270));
 function forecast(parts: Partial<LaunchForecast>): LaunchForecast {
   return {
     launchID: launch.id,
+    timeZone: TEST_ZONE,
     pointElevationFt: launch.elevationFt,
     ecmwf: [],
     rrfs: [],

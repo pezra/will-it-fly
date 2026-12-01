@@ -32,7 +32,6 @@ import type { SiteRecommendation } from "../../../src/core/recommendation/types"
 import { SCORING_DEFAULTS } from "../../../src/core/scoring/defaults";
 import type { ReasonKind } from "../../../src/core/scoring/hourEvaluator";
 import { DENVER, byTime, dayKeyIn } from "../../../src/core/time";
-import type { DayKey } from "../../../src/core/time";
 import { windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
@@ -47,9 +46,11 @@ import {
   BUTTE,
   COPPER,
   GLENWOOD,
+  RECORDED_DATES,
   fixtureResponse,
   fixtureSites,
   fixtureSlice,
+  withoutDates,
 } from "../../support/fixtureWeather";
 
 const MIN_MS = 60_000;
@@ -100,16 +101,18 @@ interface Stub {
 
 /**
  * Serves the recorded bodies (with any of them replaced by `overrides`) only for the recorded URLs,
- * so a wrong request fails loudly.
+ * whatever their dates, so a wrong request fails loudly. The bodies always cover the recorded days.
  */
 function fixtureTransport(overrides: Partial<ForecastRaw> = {}): Stub {
   const urls: string[] = [];
   const bodies = { ...recorded, ...overrides };
+  const [surface, levels, neighbors] = recordedURLs.map(withoutDates);
   const transport: Transport = async (url) => {
     urls.push(url);
-    if (url === surfaceURL.trim()) return { status: 200, body: bodies.surface };
-    if (url === levelsURL.trim()) return { status: 200, body: bodies.levels };
-    if (url === neighborsURL.trim()) return { status: 200, body: bodies.neighbors };
+    const request = withoutDates(url);
+    if (request === surface) return { status: 200, body: bodies.surface };
+    if (request === levels) return { status: 200, body: bodies.levels };
+    if (request === neighbors) return { status: 200, body: bodies.neighbors };
     throw new Error(`unexpected request: ${url}`);
   };
   return { transport, urls };
@@ -120,20 +123,24 @@ function dayTransport(day: string): Stub {
   const urls: string[] = [];
   const transport: Transport = async (url) => {
     urls.push(url);
-    if (url === surfaceRequestURL(openSiteLaunches(), undefined, day)) return { status: 200, body: surfaceJSON };
-    if (url === levelsRequestURL(openSiteLaunches(), undefined, day)) return { status: 200, body: levelsJSON };
-    if (url === neighborRequestURL(openSiteLaunches(), undefined, day)) return { status: 200, body: neighborsJSON };
+    const dates = { start: day, end: day };
+    if (url === surfaceRequestURL(openSiteLaunches(), dates)) return { status: 200, body: surfaceJSON };
+    if (url === levelsRequestURL(openSiteLaunches(), dates)) return { status: 200, body: levelsJSON };
+    if (url === neighborRequestURL(openSiteLaunches(), dates)) return { status: 200, body: neighborsJSON };
     throw new Error(`unexpected request: ${url}`);
   };
   return { transport, urls };
 }
 
-/** Serves the recorded slices of exactly these sites (in this order), and fails any other request. */
-function subsetTransport(ids: readonly string[], day?: DayKey): Stub {
+/**
+ * Serves the recorded slices of exactly these sites (in this order), for any dates, and fails any other
+ * request.
+ */
+function subsetTransport(ids: readonly string[]): Stub {
   const urls: string[] = [];
   const transport: Transport = async (url) => {
     urls.push(url);
-    const body = fixtureResponse(sites, ids, url, day);
+    const body = fixtureResponse(sites, ids, url);
     if (body === undefined) throw new Error(`unexpected request: ${url}`);
     return { status: 200, body };
   };
@@ -202,6 +209,8 @@ describe("getRecommendations", () => {
     const result = await getRecommendations(request(), deps(stub, cache));
 
     expect(stub.urls.sort()).toEqual([...recordedURLs].sort());
+    // Today and tomorrow.
+    expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-08"))).toBe(true);
     expect(result.day).toBe("2026-11-07");
     expect(result.today).toBe("2026-11-07");
     expect(result.dayOver).toBe(false);
@@ -464,14 +473,19 @@ describe("getRecommendations", () => {
 
   it("aFetchThatDoesntCoverTheTargetDayIsAFailureAndIsNotCached", async () => {
     const cache = newCache();
+    const stub = fixtureTransport();
     const error = await getRecommendations(
       request(),
-      deps(fixtureTransport(), cache, NOW_UNCOVERED),
+      deps(stub, cache, NOW_UNCOVERED),
     ).then(
       () => undefined,
       (e: unknown) => e,
     );
+    // It asks for Nov 8 and 9, and gets the recorded Nov 7 and 8.
+    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
     expect(error).toBeInstanceOf(OpenMeteoError);
+    expect((error as Error).message).toContain("doesn't cover the target day");
     expect(openSites().map((s) => cachedAt(cache, s.id))).toEqual([undefined, undefined, undefined]);
   });
 
@@ -560,10 +574,12 @@ describe("getRecommendations", () => {
       ).rejects.toBeInstanceOf(DayOutOfRangeError);
     }
     expect(stub.urls).toEqual([]);
-    // 14 days out is still allowed.
+    // 14 days out is still allowed: it is fetched, and the recorded days don't cover it.
     await expect(
       getRecommendations(request({ day: "2026-11-21" }), deps(stub, cache)),
-    ).rejects.toThrow("unexpected request");
+    ).rejects.toThrow("doesn't cover the target day");
+    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls.every((u) => u.includes("start_date=2026-11-21&end_date=2026-11-21"))).toBe(true);
   });
 
   it("withALocationAddsDistancesToTheFirstLaunch", async () => {
@@ -766,7 +782,7 @@ describe("getRecommendations per site", () => {
     seed(cache, NOW_EARLIER - MIN_MS);
     const onDay = (id: string): string => dayKey("2026-11-07", id);
     seed(cache, NOW_EARLIER - 2 * MIN_MS, [GLENWOOD, BOULDER], onDay);
-    const stub = subsetTransport([BUTTE], "2026-11-07");
+    const stub = subsetTransport([BUTTE]);
     const result = await getRecommendations(request({ day: "2026-11-07" }), deps(stub, cache, NOW_EARLIER));
     expect(stub.urls).toHaveLength(3);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-07"))).toBe(true);
@@ -840,7 +856,7 @@ function batchTransport(
   const launchesOf = (ids: readonly string[]): Launch[][] => ids.map((id) => site(id).launches);
   const transport: Transport = async (url) => {
     urls.push(url);
-    const surface = batches.find((ids) => url === surfaceRequestURL(launchesOf(ids)));
+    const surface = batches.find((ids) => url === surfaceRequestURL(launchesOf(ids), RECORDED_DATES));
     if (surface !== undefined) sent.push([...surface]);
     const replaced = answer(sent.length);
     if (replaced !== undefined) return replaced;
@@ -1143,9 +1159,9 @@ describe("getRecommendations for a site with several launches", () => {
     const urls: string[] = [];
     const transport: Transport = async (url) => {
       urls.push(url);
-      if (url === surfaceRequestURL([twoLaunch.launches])) return { status: 200, body: slice.surface };
-      if (url === levelsRequestURL([twoLaunch.launches])) return { status: 200, body: slice.levels };
-      if (url === neighborRequestURL([twoLaunch.launches])) return { status: 200, body: slice.neighbors };
+      if (url === surfaceRequestURL([twoLaunch.launches], RECORDED_DATES)) return { status: 200, body: slice.surface };
+      if (url === levelsRequestURL([twoLaunch.launches], RECORDED_DATES)) return { status: 200, body: slice.levels };
+      if (url === neighborRequestURL([twoLaunch.launches], RECORDED_DATES)) return { status: 200, body: slice.neighbors };
       throw new Error(`unexpected request: ${url}`);
     };
     const cache = newCache();
@@ -1157,7 +1173,7 @@ describe("getRecommendations for a site with several launches", () => {
     });
 
     expect(urls).toHaveLength(3);
-    expect(latitudes(urls.find((u) => u === surfaceRequestURL([twoLaunch.launches])) ?? never())).toHaveLength(1);
+    expect(latitudes(urls.find((u) => u === surfaceRequestURL([twoLaunch.launches], RECORDED_DATES)) ?? never())).toHaveLength(1);
     const evaluated = result.sites[0]?.launches ?? [];
     expect(evaluated.map((l) => l.launch.id)).toEqual([upper.id, lower.id]);
     expect(evaluated.every((l) => l.daylight.length > 0)).toBe(true);

@@ -6,14 +6,18 @@ import type { SitePoints } from "./sitePoints";
 import type { Launch } from "../sites/site";
 import type { DayKey } from "../time";
 
-export const SITE_CACHE_KEY = "will-it-fly/forecast-v3";
+export const SITE_CACHE_KEY = "will-it-fly/forecast-v4";
 /** Entries kept across main and day keys, about 25 KB each for a site with one forecast point. */
 export const MAX_CACHED_SITES = 30;
-/** The one-blob caches this replaces, and the per-site cache before the surface and levels split. */
+/**
+ * The one-blob caches this replaces, the per-site cache before the surface and levels split, and the
+ * one from before forecasts carried their time zone.
+ */
 const LEGACY_KEYS = [
   "will-it-fly/forecast-v1",
   "will-it-fly/forecast-v1/day",
   "will-it-fly/forecast-v2",
+  "will-it-fly/forecast-v3",
 ];
 /** A read alone rewrites the blob only when it would move `usedAt` by more than this. */
 const USED_AT_RESOLUTION_MS = 60 * 60 * 1000;

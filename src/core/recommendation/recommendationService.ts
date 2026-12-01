@@ -2,7 +2,7 @@ import type { LaunchForecast } from "../forecast/models";
 import { fetchFailureKind, LoadAbortedError, RateLimitHoldError } from "../forecast/fetchFailure";
 import type { FetchFailureKind } from "../forecast/fetchFailure";
 import { fetchForecasts, OpenMeteoError, parseForecasts, splitRaw } from "../forecast/openMeteoClient";
-import type { Transport } from "../forecast/openMeteoClient";
+import type { ForecastDates, Transport } from "../forecast/openMeteoClient";
 import { dayKey, mainKey } from "../forecast/siteForecastCache";
 import type {
   CachedSiteForecast,
@@ -120,8 +120,8 @@ interface Loaded {
 interface Source {
   /** The site's cache entry key. */
   keyFor: (siteId: string) => string;
-  /** Set for a single-day fetch. */
-  fetchDay?: DayKey | undefined;
+  /** The days to fetch. */
+  dates: ForecastDates;
   /** The day to evaluate, from the parsed forecasts. Undefined when they don't cover it. */
   dayFor: (forecasts: readonly LaunchForecast[]) => DayKey | undefined;
 }
@@ -185,7 +185,7 @@ async function fetchBatch(
   const { forecasts, raw } = await fetchForecasts(siteLaunches, {
     transport: deps.transport,
     baseURL: deps.baseURL,
-    day: source.fetchDay,
+    dates: source.dates,
   });
   if (source.dayFor(forecasts) === undefined) {
     throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
@@ -317,12 +317,13 @@ async function loadForecasts(
 function sourceFor(request: RecommendationRequest, now: number): Source {
   const today = dayKeyIn(now, DENVER);
   const { day } = request;
-  if (day === undefined) return { keyFor: mainKey, dayFor: (f) => resolveTargetDay(f, now) };
+  const main = { start: today, end: addDays(today, 1) };
+  if (day === undefined) return { keyFor: mainKey, dates: main, dayFor: (f) => resolveTargetDay(f, now) };
   if (day < today || day > addDays(today, MAX_DAYS_AHEAD)) throw new DayOutOfRangeError(day, today);
   const dayFor = (f: readonly LaunchForecast[]) => (covers(f, day) ? day : undefined);
   return day <= addDays(today, 1)
-    ? { keyFor: mainKey, dayFor }
-    : { keyFor: (siteId) => dayKey(day, siteId), fetchDay: day, dayFor };
+    ? { keyFor: mainKey, dates: main, dayFor }
+    : { keyFor: (siteId) => dayKey(day, siteId), dates: { start: day, end: day }, dayFor };
 }
 
 /**

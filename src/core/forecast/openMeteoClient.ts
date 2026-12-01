@@ -3,7 +3,8 @@ import { tryParseJSON } from "../json";
 import { offset } from "../sites/coordinate";
 import { elevationM } from "../sites/site";
 import type { Coordinate, Launch } from "../sites/site";
-import type { DayKey } from "../time";
+import { isTimeZone } from "../time";
+import type { DayKey, TimeZone } from "../time";
 import { PRESSURE_LEVELS } from "./models";
 import { sitePoints } from "./sitePoints";
 import type {
@@ -99,6 +100,15 @@ const LEVEL_HOURLY_VARIABLES = PRESSURE_LEVELS.flatMap((level) =>
 
 // Request URLs
 
+/**
+ * The first and last day to fetch, inclusive. Open-Meteo reads them in each location's own time zone
+ * (`timezone=auto`), so every location gets the same calendar days in its own zone.
+ */
+export interface ForecastDates {
+  start: DayKey;
+  end: DayKey;
+}
+
 interface Point {
   coord: Coordinate;
   elevation: string;
@@ -110,19 +120,19 @@ interface Point {
  */
 export function surfaceRequestURL(
   sites: readonly (readonly Launch[])[],
+  dates: ForecastDates,
   baseURL = DEFAULT_BASE_URL,
-  day?: DayKey,
 ): string {
-  return makeURL(baseURL, forecastPoints(sites), SURFACE_VARIABLES, SURFACE_MODELS, true, day);
+  return makeURL(baseURL, forecastPoints(sites), SURFACE_VARIABLES, SURFACE_MODELS, true, dates);
 }
 
 /** The pressure-level variables at the same points as `surfaceRequestURL`. */
 export function levelsRequestURL(
   sites: readonly (readonly Launch[])[],
+  dates: ForecastDates,
   baseURL = DEFAULT_BASE_URL,
-  day?: DayKey,
 ): string {
-  return makeURL(baseURL, forecastPoints(sites), LEVEL_HOURLY_VARIABLES, LEVEL_MODELS, false, day);
+  return makeURL(baseURL, forecastPoints(sites), LEVEL_HOURLY_VARIABLES, LEVEL_MODELS, false, dates);
 }
 
 function forecastPoints(sites: readonly (readonly Launch[])[]): Point[] {
@@ -144,8 +154,8 @@ function forecastPoints(sites: readonly (readonly Launch[])[]): Point[] {
  */
 export function neighborRequestURL(
   sites: readonly (readonly Launch[])[],
+  dates: ForecastDates,
   baseURL = DEFAULT_BASE_URL,
-  day?: DayKey,
 ): string {
   const points: Point[] = [];
   for (const launches of sites) {
@@ -155,12 +165,12 @@ export function neighborRequestURL(
       points.push({ coord: offset(center, bearing, NEIGHBOR_DISTANCE_M), elevation: "nan" });
     }
   }
-  return makeURL(baseURL, points, ["wind_speed_10m", "wind_direction_10m"], NEIGHBOR_MODELS, true, day);
+  return makeURL(baseURL, points, ["wind_speed_10m", "wind_direction_10m"], NEIGHBOR_MODELS, true, dates);
 }
 
 /**
- * Hand-joined: URLSearchParams would encode the commas and slashes. Without a `day` it asks for today
- * and tomorrow; with one, for that Denver day only. `daily` adds sunrise and sunset.
+ * Hand-joined: URLSearchParams would encode the commas and slashes. Asks for `dates`, each read in the
+ * location's own zone. `daily` adds sunrise and sunset.
  */
 function makeURL(
   baseURL: string,
@@ -168,15 +178,8 @@ function makeURL(
   hourly: readonly string[],
   models: readonly string[],
   daily: boolean,
-  day?: DayKey,
+  dates: ForecastDates,
 ): string {
-  const range: [string, string][] =
-    day === undefined
-      ? [["forecast_days", "2"]]
-      : [
-          ["start_date", day],
-          ["end_date", day],
-        ];
   const items: [string, string][] = [
     ["latitude", points.map((p) => p.coord.latitude.toFixed(4)).join(",")],
     ["longitude", points.map((p) => p.coord.longitude.toFixed(4)).join(",")],
@@ -185,8 +188,9 @@ function makeURL(
     ...(daily ? [["daily", "sunrise,sunset"] as [string, string]] : []),
     ["models", models.join(",")],
     ["wind_speed_unit", "mph"],
-    ["timezone", "America/Denver"],
-    ...range,
+    ["timezone", "auto"],
+    ["start_date", dates.start],
+    ["end_date", dates.end],
     ["timeformat", "unixtime"],
   ];
   const query = items.map(([k, v]) => `${k}=${v}`).join("&");
@@ -199,8 +203,8 @@ function makeURL(
 export interface FetchOptions {
   transport: Transport;
   baseURL?: string | undefined;
-  /** Fetch only this Denver day, instead of today and tomorrow. */
-  day?: DayKey | undefined;
+  /** The days to fetch, each read in the location's own zone. */
+  dates: ForecastDates;
 }
 
 /**
@@ -216,9 +220,9 @@ export async function fetchForecasts(
 ): Promise<FetchResult> {
   const baseURL = options.baseURL ?? DEFAULT_BASE_URL;
   const results = await Promise.allSettled([
-    load(options.transport, surfaceRequestURL(sites, baseURL, options.day)),
-    load(options.transport, levelsRequestURL(sites, baseURL, options.day)),
-    load(options.transport, neighborRequestURL(sites, baseURL, options.day)),
+    load(options.transport, surfaceRequestURL(sites, options.dates, baseURL)),
+    load(options.transport, levelsRequestURL(sites, options.dates, baseURL)),
+    load(options.transport, neighborRequestURL(sites, options.dates, baseURL)),
   ]);
   const [surface, levels, neighbors] = results;
   if (surface.status === "fulfilled" && levels.status === "fulfilled" && neighbors.status === "fulfilled") {
@@ -254,6 +258,8 @@ type SeriesMap = Record<string, Series>;
 interface Location {
   hourly: SeriesMap | undefined;
   daily: SeriesMap | undefined;
+  /** The location's zone, as Open-Meteo resolved it for `timezone=auto`. Not checked here. */
+  timeZone: unknown;
 }
 
 function shape(detail: string, cause?: unknown): OpenMeteoError {
@@ -286,6 +292,7 @@ function toLocation(v: unknown, where: string): Location {
   return {
     hourly: seriesMap(v["hourly"], `${where}.hourly`),
     daily: seriesMap(v["daily"], `${where}.daily`),
+    timeZone: v["timezone"],
   };
 }
 
@@ -349,6 +356,7 @@ export function splitRaw(raw: ForecastRaw, sites: readonly (readonly Launch[])[]
 
 /** One forecast point's series, from its surface and levels locations. */
 interface PointForecast {
+  timeZone: TimeZone;
   ecmwf: ModelHour[];
   rrfs: ModelHour[];
   days: DaylightDay[];
@@ -373,10 +381,17 @@ function pointForecast(
     throw shape(`${where} has different times in the surface and levels responses`);
   }
   const dates = times.map(timestamp);
+  const days = daylightDays(surfaceLoc.daily);
+  const timeZone = surfaceLoc.timeZone;
+  if (typeof timeZone !== "string" || !isTimeZone(timeZone)) throw shape(`${where} has no valid timezone`);
+  if (levelLoc?.timeZone !== timeZone) {
+    throw shape(`${where} has different time zones in the surface and levels responses`);
+  }
   return {
+    timeZone,
     ecmwf: dates.map((time, i) => ecmwfHour(time, i, surface, levelSeries)),
     rrfs: dates.map((time, i) => rrfsHour(time, i, surface, levelSeries)),
-    days: daylightDays(surfaceLoc.daily),
+    days,
   };
 }
 
@@ -412,8 +427,8 @@ export function parseForecasts(raw: ForecastRaw, sites: readonly (readonly Launc
       if (point === undefined || pointElevationFt === undefined) {
         throw new Error(`launch ${launch.id} has no forecast point`);
       }
-      const { ecmwf, rrfs, days } = point;
-      return { launchID: launch.id, pointElevationFt, ecmwf, rrfs, neighborCenter, neighbors, days };
+      const { timeZone, ecmwf, rrfs, days } = point;
+      return { launchID: launch.id, timeZone, pointElevationFt, ecmwf, rrfs, neighborCenter, neighbors, days };
     });
   });
 }
