@@ -47,7 +47,14 @@ Tests read fixture files with Vite's `?raw` import rather than `node:fs`.
 
 `bash scripts/e2e-error-reporting/run.sh` checks what a production build actually sends to Sentry. It builds the app with a fake DSN, opens it in headless Chrome with the weather and routing APIs unreachable, and asserts on the events a fake Sentry server receives: the API-failure fields, the per-load limits, and that nothing personal (coordinates, the page's query string, cookies, a user) is in them. It needs Chrome (`CHROME=/path/to/chrome` overrides the macOS default), takes about 20 seconds, and uses ports 4173, 9333 and 9999. It isn't part of `npm test`, and `npm run check` doesn't type-check `.mjs` scripts.
 
-`node scripts/e2e-load-recovery/drive.mjs` checks how a forecast load recovers from failures in the real app. It runs the dev server in headless Chrome against a stub Open-Meteo and checks what the page shows for a 429 (the held Retry and its countdown), a 503, a request that hangs once (one silent retry), one that always hangs, and a page hidden mid-load (the retry waits until it is visible). Pass scenario names (`429 503 hang-once hang hidden`) to run only some; all of them take about 3 minutes, most of it waiting out the 90 s hold. It never contacts the real APIs and needs Chrome like the Sentry check. Every scenario starts with no cached forecast, so the Refresh button and the fallback banners aren't covered.
+`node scripts/e2e-load-recovery/drive.mjs` checks how a forecast load recovers from failures in the real app. It runs the dev server in headless Chrome against a stub Open-Meteo and checks what the page shows for:
+
+- a 429 on the first batch (`429-once`): the waiting status, no request while the hold runs even when the model is switched, and the load that runs by itself 70 s later;
+- a 429 on the second batch (`429-partial`, with a 4 h radius): the first 10 sites listed, the rest named under the list, no third batch, a site page that waits instead of loading, and a retry that fetches only what's missing;
+- a retry that comes due while the page is hidden (`429-hidden`): nothing is sent until the page is visible, then it runs at once;
+- a 503, a request that hangs once (one silent retry), one that always hangs, and a page hidden mid-load (the retry waits until it is visible).
+
+`429-give-up` checks a 429 that never lifts: three automatic retries 70 s apart, then "Couldn't load the forecast." with a held Retry. It waits out three 70 s holds, about 4 minutes, so it runs only by name. Pass scenario names (`429-once 429-partial 429-hidden 503 hang-once hang hidden 429-give-up`) to run only some; with none, all but `429-give-up` run, in about 5 minutes, most of it waiting out the 70 s hold. The stub counts requests per kind (surface, levels, neighbors), so its modes (`429-once`, `429-after-first`, `429`) say which set of three a 429 hits. It never contacts the real APIs and needs Chrome like the Sentry check. Every scenario starts with no cached forecast, so the Refresh button and the fallback banners aren't covered.
 
 ## Running it
 

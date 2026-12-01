@@ -1,11 +1,13 @@
 // Checks how forecast loads recover from failures: drives the dev app in headless Chrome against a stub Open-Meteo and prints
 // PASS/FAIL per check. Run from anywhere (Node 24, repo deps installed):
-//   node drive.mjs [429] [503] [hang-once] [hang] [hidden]      (no arguments: all of them, ~3 min)
+//   node drive.mjs [429-once] [429-partial] [429-hidden] [503] [hang-once] [hang] [hidden] [429-give-up]
+// With no arguments it runs all of them except 429-give-up (about 5 minutes). 429-give-up waits out
+// three 70 s holds (about 4 minutes), so it only runs by name.
 // Never talks to api.open-meteo.com, router.project-osrm.org or nominatim: the app is pointed at the
 // stub with ?base= and ?routeBase=. Starts only: the stub (in-process), vite dev, and one headless
 // Chrome per scenario, each in its own process group, and stops exactly those on exit.
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -18,9 +20,16 @@ const chromeBin = process.env.CHROME ?? "/Applications/Google Chrome.app/Content
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Requests per load: surface, levels and neighbors, sent in parallel. A retry sends them all again.
 const KINDS = 3;
+// The hold after a 429 (RATE_LIMIT_HOLD_MS), in ms, and the most auto-retries in a row.
+const HOLD_MS = 70_000;
+const AUTO_RETRIES = 3;
+// Names and ids of the catalog's sites, to map the names a page shows back to ids.
+const catalog = JSON.parse(readFileSync(join(root, "sites.json"), "utf8")).sites.map((s) => ({ id: s.id, name: s.name }));
 
 const TEXT = {
-  rate: "Open-Meteo, the weather service, is limiting how often the app can ask for forecasts. Try again in a minute or two.",
+  rate: "Open-Meteo, the weather service, is limiting how often the app can ask for forecasts. Try again in about a minute.",
+  waiting: "Waiting for Open-Meteo… Retrying in",
+  waitingList: "Waiting for Open-Meteo, which is limiting requests:",
   server: "Open-Meteo, the weather service, is having trouble (HTTP 503). Try again shortly.",
   network: "Couldn't reach Open-Meteo. Check your connection and try again.",
 };
@@ -111,7 +120,7 @@ const STORED_START = {
 };
 
 /** One scenario: a fresh Chrome profile and a fresh stub. `body(ctx)` does the scenario's checks. */
-async function scenario(name, mode, appPort, body) {
+async function scenario(name, mode, appPort, body, stored = STORED_START) {
   console.log(`\n== ${name} (stub mode ${mode}) ==`);
   const stub = await startStub({ mode });
   const profile = mkdtemp("profile");
@@ -122,7 +131,7 @@ async function scenario(name, mode, appPort, body) {
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
-    source: `localStorage.setItem("willItFly.travel.v1", ${JSON.stringify(JSON.stringify(STORED_START))});
+    source: `localStorage.setItem("willItFly.travel.v1", ${JSON.stringify(JSON.stringify(stored))});
       window.__vis = []; document.addEventListener("visibilitychange", () => window.__vis.push([Math.round(performance.now()), document.visibilityState]));
       window.__life = [];
       window.__poll = []; setInterval(() => { const v = document.visibilityState; if (window.__poll.at(-1)?.[1] !== v) window.__poll.push([Math.round(performance.now()), v]); }, 50);
@@ -188,6 +197,21 @@ function mkdtemp(label) {
   return dir;
 }
 
+/** When the first request of `set` (the n-th of any kind) reached the stub, in epoch ms. */
+const setStart = (c, set) => {
+  const ts = c.stub.forecastRequests().filter((r) => r.set === set).map((r) => r.t);
+  return ts.length ? Math.min(...ts) : undefined;
+};
+/** The catalog's sites named in `text` ("A, B and C"), longest names first so one inside another isn't double counted. */
+function namesIn(text) {
+  const found = [];
+  let rest = text;
+  for (const site of [...catalog].sort((a, b) => b.name.length - a.name.length)) {
+    if (rest.includes(site.name)) { found.push(site); rest = rest.replace(site.name, "\u0000"); }
+  }
+  return found;
+}
+
 const has = (needle) => (s) => s.text.includes(needle);
 const buttonMatching = (re) => (s) => s.buttons.find((b) => re.test(b.text));
 const fmt = (ms) => `${(ms / 1000).toFixed(1)}s`;
@@ -195,43 +219,140 @@ const snippet = (s) => JSON.stringify(s?.text.replace(/\s+/g, " ").slice(0, 300)
 
 // ---- scenarios ----
 const scenarios = {
-  async "429"(appPort) {
-    await scenario("429", "429", appPort, async (c) => {
-      const failed = await c.waitFor(has(TEXT.rate), 15_000);
-      check("429: failed screen shows the rate-limit text", !!failed, failed ? `at ${fmt(failed.t)}` : snippet(c.last()));
-      const held = await c.waitFor((s) => buttonMatching(/^Retry in 1:\d\d$/)(s)?.disabled, 3_000);
-      check("429: a disabled button reads 'Retry in 1:dd'", !!held,
-        held ? JSON.stringify(held.buttons) : JSON.stringify(c.last()?.buttons));
-      check("429: no 'Couldn't reach' text", !c.samples.some(has("Couldn't reach")));
-      const requestsAtFail = c.stub.forecastRequests().length;
-      check("429: exactly one request of each kind so far (no automatic retry)",
-        requestsAtFail === KINDS && new Set(c.stub.forecastRequests().map((r) => r.kind)).size === KINDS && c.stub.forecastRequests().every((r) => r.outcome === "429"),
-        c.stub.forecastRequests().map((r) => `${r.kind}:${r.outcome}`).join(","));
-      await sleep(5_000);
-      const labels = c.samples.map((s) => buttonMatching(/^Retry in \d:\d\d$/)(s)?.text).filter(Boolean);
-      const secs = labels.map((l) => Number(l.slice(-4, -3)) * 60 + Number(l.slice(-2)));
-      const decreasing = secs.length > 6 && secs.every((v, i) => i === 0 || v <= secs[i - 1]) && secs[0] - secs.at(-1) >= 4;
-      check("429: the label counts down", decreasing, `${labels[0]} -> ${labels.at(-1)} over ${labels.length} samples`);
-      const mid = c.last();
-      check("429: Refresh-style actions stay held (button still disabled mid-hold)",
-        !!buttonMatching(/^Retry in/)(mid)?.disabled, JSON.stringify(mid.buttons));
+  async "429-once"(appPort) {
+    await scenario("429-once", "429-once", appPort, async (c) => {
+      const waiting = await c.waitFor(has(TEXT.waiting), 15_000);
+      check("429-once: the page shows 'Waiting for Open-Meteo… Retrying in'", !!waiting, waiting ? `at ${fmt(waiting.t)}: ${snippet(waiting)}` : snippet(c.last()));
+      check("429-once: it is a status with no Retry button", !!waiting && !waiting.buttons.some((b) => /^Retry/.test(b.text)), JSON.stringify(waiting?.buttons));
+      const reqs = c.stub.forecastRequests();
+      check(`429-once: one set of ${KINDS} requests so far, all 429`,
+        reqs.length === KINDS && new Set(reqs.map((r) => r.kind)).size === KINDS && reqs.every((r) => r.outcome === "429"),
+        reqs.map((r) => `${r.kind}:${r.outcome}`).join(","));
+      const hold = setStart(c, 1);
 
-      // Wait out the 90 s hold (from when the 429 landed), then the button must be enabled with no reload.
-      const enabled = await c.waitFor((s) => buttonMatching(/^Retry$/)(s) && !buttonMatching(/^Retry$/)(s).disabled, 100_000);
-      const heldAt = held?.t;
-      check("429: after ~90 s the button is enabled and reads 'Retry'",
-        !!enabled && enabled.t - heldAt > 80_000 && enabled.t - heldAt < 95_000,
-        enabled ? `enabled ${fmt(enabled.t - heldAt)} after first held sample` : "never enabled");
+      // Cache-only: switching the model during the hold sends nothing and keeps the waiting status.
       await sleep(3_000);
-      check("429: no automatic reload when the hold ends", c.stub.forecastRequests().length === KINDS,
-        `${c.stub.forecastRequests().length} forecast requests`);
-      check("429: failure text still shown after the hold", c.last().text.includes(TEXT.rate));
-      // Clicking Retry works again, and re-holds.
-      await c.cdp.run(`[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Retry")?.click()`);
+      await c.cdp.run(`(() => { const s = document.querySelector('select[aria-label="Forecast model"]'); s.value = "ecmwf"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
       await sleep(3_000);
-      check("429: clicking Retry sends new requests and holds again",
-        c.stub.forecastRequests().length === 2 * KINDS && !!buttonMatching(/^Retry in 1:\d\d$/)(c.last())?.disabled,
-        `${c.stub.forecastRequests().length} requests; ${JSON.stringify(c.last().buttons)}`);
+      check("429-once: switching the model during the hold sends no request", c.stub.forecastRequests().length === KINDS, `${c.stub.forecastRequests().length} requests`);
+      check("429-once: the page still shows the waiting status after the switch", has(TEXT.waiting)(c.last()) && !c.last().text.includes("Couldn't"), snippet(c.last()));
+      check("429-once: the model select reads ECMWF", (await c.cdp.run(`document.querySelector('select[aria-label="Forecast model"]').value`)) === "ecmwf");
+
+      // No click from here on: the retry runs by itself about 70 s after the 429.
+      const loaded = await c.waitFor((s) => listLoaded(s) && s.t > hold - c.t0, 100_000);
+      check("429-once: the list loads with no click", !!loaded, loaded ? `at ${fmt(loaded.t)}` : snippet(c.last()));
+      const second = setStart(c, 2);
+      check("429-once: the retry was sent about 70 s after the 429 (68 to 76 s)", second !== undefined && second - hold >= HOLD_MS - 2_000 && second - hold <= HOLD_MS + 6_000,
+        second !== undefined ? fmt(second - hold) : "never sent");
+      check(`429-once: the request count grew by ${KINDS}`, c.stub.forecastRequests().length === 2 * KINDS && c.stub.forecastRequests().slice(KINDS).every((r) => r.outcome === "200"),
+        c.stub.forecastRequests().map((r) => `${r.kind}:${r.outcome}`).join(","));
+      const info = await c.cdp.run(`JSON.stringify({ model: document.querySelector('select[aria-label="Forecast model"]').value, hash: location.hash })`);
+      check("429-once: the retry loaded the switched (ECMWF) model's list", JSON.parse(info).model === "ecmwf" && JSON.parse(info).hash.includes("model=ecmwf"), info);
+      check("429-once: no \"Couldn't\" text in any sample", !c.samples.some(has("Couldn't")));
+    });
+  },
+
+  async "429-partial"(appPort) {
+    await scenario("429-partial", "429-after-first", appPort, async (c) => {
+      const partial = await c.waitFor((s) => listLoaded(s) && s.text.includes(TEXT.waitingList), 30_000);
+      check("429-partial: the list shows with the waiting section", !!partial, partial ? `at ${fmt(partial.t)}` : snippet(c.last()));
+      const first = c.stub.forecastRequests().find((r) => r.kind === "surface" && r.set === 1);
+      // A batch is 10 sites; a site with a launch far below its highest one has a second point.
+      const batchOk = first !== undefined && first.locations >= 10 && first.locations <= 12;
+      check("429-partial: precondition: the first surface request carries one batch of 10 sites (10 to 12 points)", batchOk, `${first?.locations} locations`);
+      if (!batchOk || !partial) return;
+      await sleep(3_000);
+      const hold = setStart(c, 2);
+      const bySet = (n) => c.stub.forecastRequests().filter((r) => r.set === n);
+      check(`429-partial: batch 1 answered ok, batch 2 got 429 (${KINDS} each)`,
+        bySet(1).length === KINDS && bySet(1).every((r) => r.outcome === "200") && bySet(2).length === KINDS && bySet(2).every((r) => r.outcome === "429"),
+        c.stub.forecastRequests().map((r) => `${r.set}:${r.kind}:${r.outcome}:${r.locations}`).join(" "));
+      check("429-partial: no third set is requested after the 429", bySet(3).length === 0, `${bySet(3).length} requests`);
+      const page = JSON.parse(await c.cdp.run(`JSON.stringify({
+        rows: [...document.querySelectorAll("ul.rows a.row")].map((a) => ({ id: a.getAttribute("href").match(/#\\/(?:day\\/[^/]+\\/)?site\\/([^?]+)/)[1], name: a.querySelector(".row-name").innerText })),
+        waiting: document.querySelector('[role="status"].note')?.innerText ?? "",
+      })`));
+      const rest = namesIn(page.waiting.slice(page.waiting.indexOf(":") + 1));
+      check("429-partial: the first batch's 10 sites are rows", page.rows.length >= 10, `${page.rows.length} rows`);
+      check("429-partial: the waiting section names 10 sites, none of them a row",
+        rest.length === 10 && rest.every((site) => !page.rows.some((r) => r.id === site.id)),
+        `${rest.length} names; ${JSON.stringify(page.waiting)}`);
+      check("429-partial: the waiting section counts down ('Retrying in m:ss.')", /Retrying in \d:\d\d\.$/.test(page.waiting), page.waiting);
+
+      // Open the page of a site that is waiting: the same waiting status, never "Loading forecast…".
+      const site = rest[0];
+      const opened = c.elapsed();
+      await c.cdp.run(`location.hash = "#/site/${site.id}?model=rrfs"`);
+      await sleep(3_000);
+      const settled = c.samples.filter((s) => s.t > opened + 1_500);
+      check("429-partial: the unloaded site's page shows the waiting status", settled.length > 0 && settled.every(has(TEXT.waiting)), snippet(c.last()));
+      check("429-partial: the unloaded site's page never shows 'Loading forecast…' once settled", !settled.some(has("Loading forecast")));
+      check("429-partial: opening the site page sent no request", bySet(3).length === 0, `${bySet(3).length} requests`);
+
+      // The limit lifts. The auto-retry then loads only that site.
+      c.stub.setMode("ok");
+      const done = await c.waitFor((s) => s.t > opened && s.text.includes(site.name) && !s.text.includes(TEXT.waiting) && !s.text.includes("Loading forecast"), 100_000);
+      check("429-partial: after the hold the site page loads with no click", !!done, done ? `at ${fmt(done.t)}` : snippet(c.last()));
+      const third = bySet(3);
+      check("429-partial: the retry came about 70 s after the 429 (68 to 76 s)", third.length > 0 && Math.min(...third.map((r) => r.t)) - hold >= HOLD_MS - 2_000 && Math.min(...third.map((r) => r.t)) - hold <= HOLD_MS + 6_000,
+        third.length ? fmt(Math.min(...third.map((r) => r.t)) - hold) : "never sent");
+      check(`429-partial: the retry fetched only that site (${KINDS} requests, far smaller than batch 2's)`,
+        third.length === KINDS && third.every((r) => r.outcome === "200" && r.locations < bySet(2).find((b) => b.kind === r.kind).locations / 4) && bySet(4).length === 0,
+        c.stub.forecastRequests().filter((r) => r.set >= 3).map((r) => `${r.set}:${r.kind}:${r.outcome}:${r.locations}`).join(" "));
+    }, { ...STORED_START, maxHours: 4 });
+  },
+
+  async "429-hidden"(appPort) {
+    await scenario("429-hidden", "429-once", appPort, async (c) => {
+      const waiting = await c.waitFor(has(TEXT.waiting), 15_000);
+      check("429-hidden: the page shows the waiting status", !!waiting, waiting ? `at ${fmt(waiting.t)}` : snippet(c.last()));
+      const hold = setStart(c, 1);
+      // A second tab brought to the front hides the first page for real.
+      const second = await (await fetch(`http://127.0.0.1:${c.debugPort}/json/new?about:blank`, { method: "PUT" })).json();
+      const other = await connect(second.webSocketDebuggerUrl);
+      await other.send("Page.bringToFront");
+      await sleep(500);
+      const vs = await c.cdp.run("document.visibilityState");
+      check("429-hidden: the page is hidden before the retry is due", vs === "hidden" && c.elapsed() < HOLD_MS - 10_000, `${vs} at ${fmt(c.elapsed())}`);
+      // Keep it hidden past the end of the hold (70 s after the 429) by 10 s.
+      await sleep(Math.max(0, hold + HOLD_MS + 10_000 - Date.now()));
+      check("429-hidden: no request is sent while hidden, past the end of the hold",
+        c.stub.forecastRequests().length === KINDS && (await c.cdp.run("document.visibilityState")) === "hidden",
+        `${c.stub.forecastRequests().length} requests`);
+      check("429-hidden: the page still shows the waiting status, no failure", has("Waiting for Open-Meteo")(c.last()) && !c.samples.some(has("Couldn't")), snippet(c.last()));
+      await c.cdp.send("Page.bringToFront");
+      const visibleAt = c.elapsed();
+      const loaded = await c.waitFor((s) => s.t > visibleAt && listLoaded(s), 10_000);
+      check("429-hidden: on becoming visible the retry runs at once and the list loads",
+        !!loaded && c.stub.forecastRequests().length === 2 * KINDS && loaded.t - visibleAt < 5_000,
+        loaded ? `${fmt(loaded.t - visibleAt)} after bringToFront; ${c.stub.forecastRequests().length} requests` : snippet(c.last()));
+      check("429-hidden: no \"Couldn't\" text in any sample", !c.samples.some(has("Couldn't")));
+      other.close();
+    });
+  },
+
+  async "429-give-up"(appPort) {
+    await scenario("429-give-up", "429", appPort, async (c) => {
+      const waiting = await c.waitFor(has(TEXT.waiting), 15_000);
+      check("429-give-up: the waiting page shows", !!waiting, waiting ? `at ${fmt(waiting.t)}` : snippet(c.last()));
+      const sets = () => c.stub.forecastRequests().length / KINDS;
+      // Wait for the 3rd retry's answer, then the failure.
+      const failed = await c.waitFor(has("Couldn't load the forecast."), (AUTO_RETRIES * HOLD_MS) + 40_000);
+      check("429-give-up: after the third retry 'Couldn't load the forecast.' shows", !!failed, failed ? `at ${fmt(failed.t)}` : snippet(c.last()));
+      await sleep(2_000);
+      const reqs = c.stub.forecastRequests();
+      check(`429-give-up: ${1 + AUTO_RETRIES} sets of ${KINDS} requests, all 429`, reqs.length === (1 + AUTO_RETRIES) * KINDS && reqs.every((r) => r.outcome === "429"),
+        reqs.map((r) => `${r.set}:${r.kind}:${r.outcome}`).join(" "));
+      const starts = [1, 2, 3, 4].map((n) => setStart(c, n));
+      const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+      check("429-give-up: the retries came about 70 s apart (68 to 76 s)", gaps.length === AUTO_RETRIES && gaps.every((g) => g >= HOLD_MS - 2_000 && g <= HOLD_MS + 6_000), gaps.map(fmt).join(", "));
+      check("429-give-up: the waiting status showed between the retries and no failure before the last",
+        !c.samples.some((s) => s.t < (failed?.t ?? Infinity) - 5_000 && s.text.includes("Couldn't")) && c.samples.some((s) => s.t > starts[2] - c.t0 && s.t < starts[3] - c.t0 && has(TEXT.waiting)(s)));
+      check(`429-give-up: the message is the minute-limit text`, c.last().text.includes(TEXT.rate), snippet(c.last()));
+      const retry = buttonMatching(/^Retry/)(c.last());
+      check("429-give-up: a Retry button is shown, held ('Retry in 1:dd')", !!retry && retry.disabled && /^Retry in 1:\d\d$/.test(retry.text), JSON.stringify(c.last().buttons));
+      await sleep(4_000);
+      check("429-give-up: nothing more is sent", sets() === 1 + AUTO_RETRIES, `${sets()} sets`);
     });
   },
 
@@ -386,7 +507,8 @@ const listLoaded = (s) => s.text.includes("Forecast from") && !s.text.includes("
 
 // ---- main ----
 const wanted = process.argv.slice(2);
-const names = wanted.length ? wanted : Object.keys(scenarios);
+const optIn = ["429-give-up"]; // slow: only by name
+const names = wanted.length ? wanted : Object.keys(scenarios).filter((n) => !optIn.includes(n));
 for (const n of names) if (!scenarios[n]) { console.error(`unknown scenario ${n}`); process.exit(2); }
 
 const appPort = await freePort();
