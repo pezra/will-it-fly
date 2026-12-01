@@ -1,7 +1,6 @@
 import type { LaunchEvaluation } from "../core/recommendation/types";
 import { MODEL_LABEL } from "../core/scoring/hourEvaluator";
 import type { ModelName } from "../core/scoring/hourEvaluator";
-import { windowLabel } from "../core/scoring/windowFinder";
 import type { Site, SiteKind } from "../core/sites/site";
 import { BriefingSection } from "./BriefingSection";
 import { showsBriefing } from "./briefing";
@@ -11,7 +10,7 @@ import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, id
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
 import type { DayKey, TimeZone } from "../core/time";
-import { windowSuffix } from "./timeZone";
+import { windowText } from "./timeZone";
 import type { Recommendations, RecommendationsState } from "./useRecommendations";
 
 function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluation: LaunchEvaluation; deviceZone: TimeZone }) {
@@ -32,7 +31,7 @@ function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluatio
         <dd>
           {window === undefined
             ? "none"
-            : `${windowLabel(window, evaluation.timeZone)}${windowSuffix({ timeZone: evaluation.timeZone, window }, deviceZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
+            : `${windowText({ timeZone: evaluation.timeZone, window }, deviceZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
         </dd>
       </dl>
       {evaluation.fellBack && <p class="note">{launchFallbackNote}</p>}
@@ -157,7 +156,7 @@ export function SiteDetail({
           <>
             <dt>Best window</dt>
             <dd>
-              <strong>{windowLabel(best.window, best.timeZone)}{windowSuffix(best, recs.timeZone)}</strong> at {best.launch.name},{" "}
+              <strong>{windowText(best, recs.timeZone)}</strong> at {best.launch.name},{" "}
               {confidenceLabel(best.window.confidence, best.model)}
             </dd>
           </>

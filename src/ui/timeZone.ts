@@ -1,4 +1,6 @@
 import { isTimeZone, zoneAbbreviation } from "../core/time";
+import { windowLabel } from "../core/scoring/windowFinder";
+import type { FlyingWindow } from "../core/scoring/windowFinder";
 import type { TimeZone } from "../core/time";
 import type { DebugParams } from "./debugParams";
 
@@ -22,11 +24,14 @@ export function zoneSuffix(zone: TimeZone, deviceZone: TimeZone, atMs: number, l
   return zone === deviceZone ? "" : ` ${zoneAbbreviation(atMs, zone, locale)}`;
 }
 
-/** The suffix for a window label, from the window's start so a window crossing a DST change is named by its first hour. */
-export function windowSuffix(
-  best: { timeZone: TimeZone; window: { start: number } },
+/**
+ * A window's label in its own zone, plus the zone's abbreviation when that differs from the device's. The
+ * abbreviation is taken at the window's start, so a window crossing a DST change is named by its first hour.
+ */
+export function windowText(
+  x: { timeZone: TimeZone; window: Pick<FlyingWindow, "start" | "end"> },
   deviceZone: TimeZone,
   locale?: string,
 ): string {
-  return zoneSuffix(best.timeZone, deviceZone, best.window.start, locale);
+  return windowLabel(x.window, x.timeZone) + zoneSuffix(x.timeZone, deviceZone, x.window.start, locale);
 }

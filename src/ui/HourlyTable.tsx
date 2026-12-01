@@ -123,7 +123,7 @@ export function HourlyTable({
           <thead>
             <tr>
               {columns.map((column) => (
-                <th key={column.header} scope="col">{column.value === "time" ? `${column.header}${suffix}` : column.header}</th>
+                <th key={column.header} scope="col">{column.value === "time" ? column.header + suffix : column.header}</th>
               ))}
             </tr>
           </thead>

@@ -381,7 +381,6 @@ function pointForecast(
     throw shape(`${where} has different times in the surface and levels responses`);
   }
   const dates = times.map(timestamp);
-  const days = daylightDays(surfaceLoc.daily);
   const timeZone = surfaceLoc.timeZone;
   if (typeof timeZone !== "string" || !isTimeZone(timeZone)) throw shape(`${where} has no valid timezone`);
   if (levelLoc?.timeZone !== timeZone) {
@@ -391,7 +390,7 @@ function pointForecast(
     timeZone,
     ecmwf: dates.map((time, i) => ecmwfHour(time, i, surface, levelSeries)),
     rrfs: dates.map((time, i) => rrfsHour(time, i, surface, levelSeries)),
-    days,
+    days: daylightDays(surfaceLoc.daily),
   };
 }
 

@@ -160,18 +160,16 @@ interface ToFetch {
 }
 
 /**
- * The loaded sites' forecasts, in request order (by `priority`, each site's place in the request), the
- * day they decide and the oldest fetch time. Undefined when they don't cover the day.
+ * The loaded sites' forecasts, the day they decide and the oldest fetch time. `sites` is in request
+ * order (nearest first), however they loaded, so the first covering forecast decides the day.
+ * Undefined when they don't cover the day.
  */
 function assemble(
   sites: readonly Site[],
   loaded: ReadonlyMap<string, Usable>,
   source: Source,
-  priority: (site: Site) => number,
 ): Omit<Loaded, "fallback" | "unloaded" | "rateLimitReason"> | undefined {
-  // In request order, however they loaded: the first covering forecast, the nearest, decides the day.
-  const inOrder = [...sites].sort((a, b) => priority(a) - priority(b));
-  const parts = inOrder.flatMap((site) => loaded.get(site.id) ?? []);
+  const parts = sites.flatMap((site) => loaded.get(site.id) ?? []);
   const forecasts = parts.flatMap((p) => p.forecasts);
   const day = source.dayFor(forecasts);
   if (day === undefined) return undefined;
@@ -237,6 +235,9 @@ async function loadForecasts(
 ): Promise<Loaded> {
   const snapshot = deps.cache.open();
   const maxAge = request.forceRefresh ? defaults.forcedRefreshMinIntervalMs : defaults.cacheMaxAgeMs;
+  const rank = new Map(request.siteIds.map((id, i) => [id, i]));
+  const priority = (site: Site): number => rank.get(site.id) ?? Infinity;
+  const ordered = [...sites].sort((a, b) => priority(a) - priority(b));
   const loaded = new Map<string, Usable>();
   const used: string[] = [];
   const toFetch: ToFetch[] = [];
@@ -259,8 +260,6 @@ async function loadForecasts(
   // entries from eviction.
   const saves: SiteForecastSave[] = [];
   // In request order, so the batches and the unloaded sites are nearest first.
-  const rank = new Map(request.siteIds.map((id, i) => [id, i]));
-  const priority = (site: Site): number => rank.get(site.id) ?? Infinity;
   const queue = toFetch.sort((a, b) => priority(a.site) - priority(b.site));
   let failure: { error: unknown; rest: readonly ToFetch[] } | undefined;
   if (request.cacheOnly === true) {
@@ -271,7 +270,7 @@ async function loadForecasts(
       if (deps.signal?.aborted === true) throw new LoadAbortedError();
       const rest = queue.slice(start);
       if (onProgress !== undefined && loaded.size > 0) {
-        const partial = assemble(sites, loaded, source, priority);
+        const partial = assemble(ordered, loaded, source);
         if (partial !== undefined) {
           const loading = rest.map(({ site }) => site.id);
           onProgress({ ...partial, fallback: undefined, unloaded: undefined, rateLimitReason: undefined }, loading);
@@ -313,7 +312,7 @@ async function loadForecasts(
   }
   snapshot.commit({ saves, used, now });
 
-  const assembled = assemble(sites, loaded, source, priority);
+  const assembled = assemble(ordered, loaded, source);
   if (assembled === undefined) {
     throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
   }

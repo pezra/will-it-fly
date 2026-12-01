@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveDeviceZone, windowSuffix, zoneSuffix } from "../../src/ui/timeZone";
+import { resolveDeviceZone, windowText, zoneSuffix } from "../../src/ui/timeZone";
 
 describe("resolveDeviceZone", () => {
   it("prefers a valid debug zone", () => {
@@ -29,17 +29,20 @@ describe("zoneSuffix", () => {
   });
 });
 
-describe("windowSuffix", () => {
-  it("uses the window's start, not its end", () => {
+describe("windowText", () => {
+  it("names the zone from the window's start, not its end", () => {
     // DST begins in Los Angeles at 10:00Z: the start is 01:00 PST, the end 07:00 PDT.
     const best = {
       timeZone: "America/Los_Angeles",
       window: { start: Date.parse("2026-03-08T09:00:00Z"), end: Date.parse("2026-03-08T14:00:00Z") },
     };
-    expect(windowSuffix(best, "America/Denver", "en-US")).toBe(" PST");
+    expect(windowText(best, "America/Denver", "en-US")).toBe("01:00\u201307:00 PST");
   });
-  it("is empty in the device's zone", () => {
-    const best = { timeZone: "America/Denver", window: { start: Date.parse("2026-03-08T09:00:00Z") } };
-    expect(windowSuffix(best, "America/Denver", "en-US")).toBe("");
+  it("is just the label in the device's zone", () => {
+    const best = {
+      timeZone: "America/Denver",
+      window: { start: Date.parse("2026-03-08T09:00:00Z"), end: Date.parse("2026-03-08T14:00:00Z") },
+    };
+    expect(windowText(best, "America/Denver", "en-US")).toBe("03:00\u201308:00");
   });
 });
