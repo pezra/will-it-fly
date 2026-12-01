@@ -124,8 +124,8 @@ Sites come through the `SiteProvider` interface in `src/core/sites/siteProvider.
 
 ## Analytics and error tracking
 
-- Analytics: https://will-it-fly.goatcounter.com/
-- Errors: https://peter-williams.sentry.io/
+- Analytics: <https://will-it-fly.goatcounter.com/>
+- Errors: <https://will-it-fly.sentry.io>
 
 ## decisions.md
 
