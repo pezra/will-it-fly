@@ -6,14 +6,21 @@ import {
   parseForecasts,
   surfaceRequestURL,
 } from "../../../src/core/forecast/openMeteoClient";
-import type { ForecastRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
-import { createSiteForecastCache, dayKey, mainKey } from "../../../src/core/forecast/siteForecastCache";
+import type { ForecastRaw, Transport, TransportResponse } from "../../../src/core/forecast/openMeteoClient";
+import { LoadAbortedError, RateLimitHoldError } from "../../../src/core/forecast/fetchFailure";
+import {
+  MAX_CACHED_SITES,
+  createSiteForecastCache,
+  dayKey,
+  mainKey,
+} from "../../../src/core/forecast/siteForecastCache";
 import type { SiteForecastCache } from "../../../src/core/forecast/siteForecastCache";
 import type { RemovableStore } from "../../../src/core/keyValueStore";
 import { evaluateForecast } from "../../../src/core/recommendation/evaluateLaunch";
 import { withDistances } from "../../../src/core/recommendation/ranker";
 import {
   DayOutOfRangeError,
+  FETCH_BATCH_SITES,
   getRecommendations,
   resolveTargetDay,
 } from "../../../src/core/recommendation/recommendationService";
@@ -34,7 +41,7 @@ import surfaceJSON from "../../fixtures/openmeteo-surface.json?raw";
 import levelsURL from "../../fixtures/openmeteo-levels.url.txt?raw";
 import neighborsURL from "../../fixtures/openmeteo-neighbors.url.txt?raw";
 import surfaceURL from "../../fixtures/openmeteo-surface.url.txt?raw";
-import { FLYING_ONLY_KINDS, kinds, mapStore } from "../../support/builders";
+import { FLYING_ONLY_KINDS, kinds, mapStore, testSite } from "../../support/builders";
 import {
   BOULDER,
   BUTTE,
@@ -684,13 +691,23 @@ describe("getRecommendations per site", () => {
     expect(cachedAt(cache, BUTTE)).toBe(NOW - 3 * 60 * MIN_MS);
   });
 
-  it("aFailedFetchWithASiteMissingFromTheCacheThrows", async () => {
+  it("aFailedFetchLeavesASiteMissingFromTheCacheUnloaded", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const cache = newCache();
     seed(cache, NOW - 10 * MIN_MS, [GLENWOOD]);
     seed(cache, NOW - 3 * 60 * MIN_MS, [BOULDER]);
-    await expect(getRecommendations(request(), deps(throwingTransport(), cache))).rejects.toThrow(
-      "offline",
-    );
+    const result = await getRecommendations(request(), deps(throwingTransport(), cache));
+    expect(result.sites.map((r) => r.site.id).sort()).toEqual([BOULDER, COPPER, GLENWOOD].sort());
+    expect(result.fallback).toBe("other");
+    expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "other" });
+  });
+
+  it("aFailedFetchWithNoSiteLoadedThrows", async () => {
+    const cache = newCache();
+    seed(cache, NOW - 3 * 60 * MIN_MS, [BOULDER]);
+    await expect(
+      getRecommendations(request({ siteIds: [BUTTE] }), deps(throwingTransport(), cache)),
+    ).rejects.toThrow("offline");
   });
 
   it("aFreshEntryThatDoesntCoverTheDayIsRefetched", async () => {
@@ -726,12 +743,14 @@ describe("getRecommendations per site", () => {
       [GLENWOOD, [BUTTE, BOULDER]],
       [BOULDER, [GLENWOOD, BUTTE]],
     ] as const) {
-      for (const siteIds of [allIds(), [...allIds()].reverse()]) {
+      for (const reversed of [false, true]) {
+        const siteIds = reversed ? [...allIds()].reverse() : allIds();
         const cache = newCache();
         seed(cache, now - 50 * MIN_MS, [cached]);
+        // The fetch follows the request order.
         const result = await getRecommendations(
           request({ siteIds }),
-          deps(subsetTransport(fetched), cache, now),
+          deps(subsetTransport(reversed ? [...fetched].reverse() : fetched), cache, now),
         );
         const { day, dayOver, fetchedAt } = result;
         outcomes.push({ day, dayOver, fetchedAt });
@@ -796,6 +815,283 @@ describe("getRecommendations per site", () => {
     expect(stub.urls).toEqual([]);
     expect(store.gets).toBe(0);
     expect(store.sets).toBe(0);
+  });
+});
+
+const MINUTELY = "Minutely API request limit exceeded. Please try again in one minute.";
+const RATE_LIMITED: TransportResponse = { status: 429, body: JSON.stringify({ error: true, reason: MINUTELY }) };
+
+interface BatchStub extends Stub {
+  /** Each batch sent, as the site ids of its surface request, in the order they were sent. */
+  sent: string[][];
+}
+
+/**
+ * Serves the recorded slices for any of `batches` (each one batch's ids, in order), and fails any
+ * other request. `answer(n)` can replace the responses to the n-th batch sent (from 1), counted by
+ * its surface request, which a load sends before the batch's other two.
+ */
+function batchTransport(
+  batches: readonly (readonly string[])[],
+  answer: (n: number) => TransportResponse | undefined = () => undefined,
+): BatchStub {
+  const urls: string[] = [];
+  const sent: string[][] = [];
+  const launchesOf = (ids: readonly string[]): Launch[][] => ids.map((id) => site(id).launches);
+  const transport: Transport = async (url) => {
+    urls.push(url);
+    const surface = batches.find((ids) => url === surfaceRequestURL(launchesOf(ids)));
+    if (surface !== undefined) sent.push([...surface]);
+    const replaced = answer(sent.length);
+    if (replaced !== undefined) return replaced;
+    for (const ids of batches) {
+      const body = fixtureResponse(sites, ids, url);
+      if (body !== undefined) return { status: 200, body };
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+  return { transport, urls, sent };
+}
+
+/** One site per batch for each of these ids. */
+const singles = (...ids: string[]): string[][] => ids.map((id) => [id]);
+const idsOf = (sites: readonly SiteRecommendation[]): string[] => sites.map((r) => r.site.id).sort();
+
+describe("getRecommendations in batches", () => {
+  const nearestFirst = [BOULDER, GLENWOOD, BUTTE];
+
+  it("fetchesInBatchesInRequestOrderAndReportsProgressAfterEachButTheLast", async () => {
+    const stub = batchTransport(singles(...nearestFirst));
+    const progress: { ids: string[]; loading: readonly string[]; unloaded: unknown; fallback: unknown }[] = [];
+    const result = await getRecommendations(
+      request({ siteIds: nearestFirst }),
+      { ...deps(stub, newCache()), batchSize: 1 },
+      (partial, loading) =>
+        progress.push({ ids: idsOf(partial.sites), loading, unloaded: partial.unloaded, fallback: partial.fallback }),
+    );
+    expect(stub.sent).toEqual(singles(BOULDER, GLENWOOD, BUTTE));
+    expect(stub.urls).toHaveLength(9);
+    expect(progress).toEqual([
+      { ids: [BOULDER], loading: [GLENWOOD, BUTTE], unloaded: undefined, fallback: undefined },
+      { ids: [BOULDER, GLENWOOD].sort(), loading: [BUTTE], unloaded: undefined, fallback: undefined },
+    ]);
+    expect(idsOf(result.sites)).toEqual([...nearestFirst].sort());
+    expect(result.unloaded).toBeUndefined();
+    expect(result.fallback).toBeUndefined();
+  });
+
+  it("aBatchHoldsUpToBatchSizeSitesInRequestOrderNotCatalogOrder", async () => {
+    const stub = batchTransport([[BUTTE, BOULDER], [GLENWOOD]]);
+    const result = await getRecommendations(
+      request({ siteIds: [BUTTE, BOULDER, GLENWOOD] }),
+      { ...deps(stub, newCache()), batchSize: 2 },
+    );
+    expect(stub.sent).toEqual([[BUTTE, BOULDER], [GLENWOOD]]);
+    expect(idsOf(result.sites)).toEqual([BUTTE, BOULDER, GLENWOOD].sort());
+    expect(FETCH_BATCH_SITES).toBe(10);
+  });
+
+  it("aFullyFreshCacheMakesNoRequestAndNoProgressCall", async () => {
+    const cache = newCache();
+    seed(cache, NOW - 10 * MIN_MS);
+    const stub = batchTransport(singles(...nearestFirst));
+    const onProgress = vi.fn();
+    const result = await getRecommendations(
+      request({ siteIds: nearestFirst }),
+      { ...deps(stub, cache), batchSize: 1 },
+      onProgress,
+    );
+    expect(stub.urls).toEqual([]);
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(result.sites).toHaveLength(3);
+    expect(result.unloaded).toBeUndefined();
+  });
+
+  it("a429OnBatch2StopsTheLoadAndLeavesTheRestUnloaded", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // An open site with no launch is never fetched, and keeps its row as now.
+    const launchless = testSite({ id: "test/launchless", launches: [] });
+    const stub = batchTransport(singles(...nearestFirst), (n) => (n === 2 ? RATE_LIMITED : undefined));
+    const onProgress = vi.fn();
+    const result = await getRecommendations(
+      request({ siteIds: [...nearestFirst, COPPER, launchless.id] }),
+      { ...deps(stub, newCache()), siteProvider: { sites: async () => [...sites, launchless] }, batchSize: 1 },
+      onProgress,
+    );
+    // Batch 3 is never sent.
+    expect(stub.sent).toEqual(singles(BOULDER, GLENWOOD));
+    expect(stub.urls).toHaveLength(6);
+    expect(idsOf(result.sites)).toEqual([BOULDER, COPPER, launchless.id].sort());
+    expect(result.unloaded).toEqual({ siteIds: [GLENWOOD, BUTTE], kind: "rateLimited", reason: MINUTELY });
+    expect(result.fallback).toBeUndefined();
+    expect(result.fetchedAt).toBe(NOW);
+    expect(onProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it("a429OnBatch2UsesAStaleEntryForASiteThatHasOne", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cache = newCache();
+    seed(cache, NOW - 3 * 60 * MIN_MS, [GLENWOOD]);
+    const stub = batchTransport(singles(...nearestFirst), (n) => (n === 2 ? RATE_LIMITED : undefined));
+    const result = await getRecommendations(request({ siteIds: nearestFirst }), {
+      ...deps(stub, cache),
+      batchSize: 1,
+    });
+    expect(stub.sent).toEqual(singles(BOULDER, GLENWOOD));
+    expect(idsOf(result.sites)).toEqual([BOULDER, GLENWOOD].sort());
+    const glenwood = result.sites.find((r) => r.site.id === GLENWOOD) ?? never();
+    expect(glenwood.launches[0]?.daylight.length ?? 0).toBeGreaterThan(0);
+    expect(result.fallback).toBe("rateLimited");
+    expect(result.fetchedAt).toBe(NOW - 3 * 60 * MIN_MS);
+    expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "rateLimited", reason: MINUTELY });
+    // The stale entry is left as it was.
+    expect(cachedAt(cache, GLENWOOD)).toBe(NOW - 3 * 60 * MIN_MS);
+  });
+
+  it("a503OnBatch2IsAServerFailureWithNoReason", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cache = newCache();
+    seed(cache, NOW - 3 * 60 * MIN_MS, [GLENWOOD]);
+    const stub = batchTransport(singles(...nearestFirst), (n) => (n === 2 ? { status: 503, body: "{}" } : undefined));
+    const result = await getRecommendations(request({ siteIds: nearestFirst }), {
+      ...deps(stub, cache),
+      batchSize: 1,
+    });
+    expect(idsOf(result.sites)).toEqual([BOULDER, GLENWOOD].sort());
+    expect(result.fallback).toBe("server");
+    expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "server" });
+    expect(result.unloaded?.reason).toBeUndefined();
+  });
+
+  it("a429OnBatch1WithNothingLoadedRejectsWithThe429", async () => {
+    const stub = batchTransport(singles(...nearestFirst), (n) => (n === 1 ? RATE_LIMITED : undefined));
+    const error = await getRecommendations(request({ siteIds: nearestFirst }), {
+      ...deps(stub, newCache()),
+      batchSize: 1,
+    }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(OpenMeteoError);
+    expect((error as OpenMeteoError).status).toBe(429);
+    expect(stub.sent).toEqual(singles(BOULDER));
+  });
+
+  it("a429OnBatch1WithAFreshSiteIsAPartialResult", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cache = newCache();
+    seed(cache, NOW - 10 * MIN_MS, [BOULDER]);
+    const stub = batchTransport(singles(GLENWOOD, BUTTE), (n) => (n === 1 ? RATE_LIMITED : undefined));
+    const progress: [string[], readonly string[]][] = [];
+    const result = await getRecommendations(
+      request({ siteIds: nearestFirst }),
+      { ...deps(stub, cache), batchSize: 1 },
+      (partial, loading) => progress.push([idsOf(partial.sites), loading]),
+    );
+    expect(stub.sent).toEqual(singles(GLENWOOD));
+    // The cached site shows before the first batch.
+    expect(progress).toEqual([[[BOULDER], [GLENWOOD, BUTTE]]]);
+    expect(idsOf(result.sites)).toEqual([BOULDER]);
+    expect(result.fetchedAt).toBe(NOW - 10 * MIN_MS);
+    expect(result.unloaded).toEqual({ siteIds: [GLENWOOD, BUTTE], kind: "rateLimited", reason: MINUTELY });
+  });
+
+  it("cacheOnlyFetchesNothingAndUsesFreshThenStaleEntries", async () => {
+    const cache = newCache();
+    seed(cache, NOW - 10 * MIN_MS, [BOULDER]);
+    seed(cache, NOW - 3 * 60 * MIN_MS, [GLENWOOD]);
+    const stub = batchTransport(singles(...nearestFirst));
+    const onProgress = vi.fn();
+    const result = await getRecommendations(
+      request({ siteIds: nearestFirst, cacheOnly: true }),
+      { ...deps(stub, cache), batchSize: 1 },
+      onProgress,
+    );
+    expect(stub.urls).toEqual([]);
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(idsOf(result.sites)).toEqual([BOULDER, GLENWOOD].sort());
+    expect(result.fallback).toBe("rateLimited");
+    expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "rateLimited" });
+    expect(result.unloaded?.reason).toBeUndefined();
+  });
+
+  it("cacheOnlyWithNothingCachedRejectsWithRateLimitHoldError", async () => {
+    const stub = batchTransport(singles(...nearestFirst));
+    await expect(
+      getRecommendations(request({ siteIds: nearestFirst, cacheOnly: true }), deps(stub, newCache())),
+    ).rejects.toBeInstanceOf(RateLimitHoldError);
+    expect(stub.urls).toEqual([]);
+  });
+
+  it("forceRefreshRefetchesAnEntryPastTheRefreshIntervalInItsBatch", async () => {
+    const cache = newCache();
+    seed(cache, NOW - 30 * MIN_MS, [BOULDER]);
+    seed(cache, NOW - 2 * MIN_MS, [GLENWOOD]);
+    const stub = batchTransport(singles(...nearestFirst));
+    const result = await getRecommendations(request({ siteIds: nearestFirst, forceRefresh: true }), {
+      ...deps(stub, cache),
+      batchSize: 1,
+    });
+    expect(stub.sent).toEqual(singles(BOULDER, BUTTE));
+    expect(cachedAt(cache, BOULDER)).toBe(NOW);
+    expect(result.fetchedAt).toBe(NOW - 2 * MIN_MS);
+  });
+
+  it("anAbortStopsTheLoadBeforeTheNextBatch", async () => {
+    const signal = { aborted: false };
+    const cache = newCache();
+    const stub = batchTransport(singles(...nearestFirst), (n) => {
+      if (n === 1) signal.aborted = true;
+      return undefined;
+    });
+    const onProgress = vi.fn();
+    await expect(
+      getRecommendations(request({ siteIds: nearestFirst }), { ...deps(stub, cache), batchSize: 1, signal }, onProgress),
+    ).rejects.toBeInstanceOf(LoadAbortedError);
+    expect(stub.sent).toEqual(singles(BOULDER));
+    expect(onProgress).not.toHaveBeenCalled();
+    // What was fetched before the abort is kept.
+    expect(cachedAt(cache, BOULDER)).toBe(NOW);
+
+    // Aborted before it starts, nothing is sent.
+    const before = batchTransport(singles(...nearestFirst));
+    await expect(
+      getRecommendations(request({ siteIds: nearestFirst }), { ...deps(before, newCache()), signal }),
+    ).rejects.toBeInstanceOf(LoadAbortedError);
+    expect(before.urls).toEqual([]);
+  });
+
+  it("aFollowUpLoadAfterA429FetchesOnlyTheUnloadedSites", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cache = newCache();
+    const failing = batchTransport(singles(...nearestFirst), (n) => (n === 2 ? RATE_LIMITED : undefined));
+    await getRecommendations(request({ siteIds: nearestFirst }), { ...deps(failing, cache), batchSize: 1 });
+    expect(cachedAt(cache, BOULDER)).toBe(NOW);
+
+    const retry = batchTransport(singles(...nearestFirst));
+    const result = await getRecommendations(request({ siteIds: nearestFirst }), {
+      ...deps(retry, cache, NOW + MIN_MS),
+      batchSize: 1,
+    });
+    expect(retry.sent).toEqual(singles(GLENWOOD, BUTTE));
+    expect(idsOf(result.sites)).toEqual([...nearestFirst].sort());
+    expect(result.unloaded).toBeUndefined();
+  });
+
+  it("everyCommitKeepsEarlierBatchesSavesSoAFullCacheDoesntEvictThem", async () => {
+    // A full cache of other sites' entries, each used after this load's saves, so only a commit's
+    // own saves are safe from eviction.
+    const cache = newCache();
+    const fillers = Array.from({ length: MAX_CACHED_SITES }, (_, i) => ({
+      key: mainKey(`filler/${i}`),
+      launches: site(BOULDER).launches,
+      fetchedAt: NOW - MIN_MS,
+      raw: fixtureSlice(BOULDER),
+    }));
+    cache.open().commit({ saves: fillers, used: [], now: NOW + MIN_MS });
+    const stub = batchTransport(singles(...nearestFirst));
+    await getRecommendations(request({ siteIds: nearestFirst }), { ...deps(stub, cache), batchSize: 1 });
+    expect(nearestFirst.map((id) => cachedAt(cache, id))).toEqual([NOW, NOW, NOW]);
   });
 });
 

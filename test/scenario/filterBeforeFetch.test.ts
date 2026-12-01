@@ -124,19 +124,16 @@ function deadOSRM(): { transport: Transport; asked: string[][] } {
   return { transport, asked };
 }
 
-/** Every non-empty subset of the recorded sites, in catalog order. */
+/** Every non-empty subset of the recorded sites, in every order: a load fetches in request order. */
 function recordedSubsets(): string[][] {
-  const recorded = [GLENWOOD, BUTTE, BOULDER];
-  const subsets: string[][] = [];
-  for (let mask = 1; mask < 1 << recorded.length; mask++) {
-    subsets.push(recorded.filter((_, i) => (mask & (1 << i)) !== 0));
-  }
-  return subsets;
+  const orders = (ids: readonly string[]): string[][] =>
+    ids.flatMap((id) => [[id], ...orders(ids.filter((x) => x !== id)).map((rest) => [id, ...rest])]);
+  return orders([GLENWOOD, BUTTE, BOULDER]);
 }
 
 /**
- * Fake Open-Meteo: serves the recorded slices for any subset of the recorded sites of `sites` and
- * fails anything else. `fetched` has the site ids of each surface request; `urls` every request.
+ * Fake Open-Meteo: serves the recorded slices for any subset of the recorded sites of `sites`, in
+ * any order, and fails anything else. `fetched` has the site ids of each surface request; `urls` every request.
  */
 function countingWeather(sites: readonly Site[]): { transport: Transport; fetched: string[][]; urls: string[] } {
   const fetched: string[][] = [];
@@ -319,8 +316,9 @@ describe("filter before fetch", () => {
     expect(routed.inRange.sort()).toEqual([BOULDER, BUTTE, COPPER].sort());
     // FAR is past 160 mi, so it was never routed.
     expect(p.osrm.asked).toEqual([[GLENWOOD, BUTTE, BOULDER, COPPER]]);
-    // Glenwood is routed over 2 h and Copper is closed: only Butte and Boulder get weather.
-    expect(p.weather.fetched).toEqual([[BUTTE, BOULDER]]);
+    // Glenwood is routed over 2 h and Copper is closed: only Butte and Boulder get weather, nearest
+    // first.
+    expect(p.weather.fetched).toEqual([[BOULDER, BUTTE]]);
     expect(p.weather.urls).toHaveLength(3);
     const asked = latitudes(p.weather.urls[0] ?? "");
     for (const id of [GLENWOOD, COPPER, FAR]) expect(asked).not.toContain(first(id).latitude);
@@ -378,7 +376,7 @@ describe("filter before fetch", () => {
     // After five minutes Refresh refetches the same sites, still without routing.
     p.now = NOW + 6 * MIN_MS;
     await p.refresh();
-    expect(p.weather.fetched.at(-1)).toEqual([BUTTE, BOULDER]);
+    expect(p.weather.fetched.at(-1)).toEqual([BOULDER, BUTTE]);
     expect(p.osrm.asked).toHaveLength(osrmCalls);
   });
 

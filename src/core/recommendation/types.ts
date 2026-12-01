@@ -84,5 +84,15 @@ export interface RecommendationResult {
   fetchedAt: number;
   /** Set when a fetch failed and cached forecasts were used: why it failed. */
   fallback: FetchFailureKind | undefined;
+  /** Set when some open sites with launches got no forecast. `sites` leaves those sites out. */
+  unloaded?: Unloaded | undefined;
   sites: SiteRecommendation[];
+}
+
+/** The sites a load couldn't get a forecast for, and why. */
+export interface Unloaded {
+  siteIds: string[];
+  kind: FetchFailureKind;
+  /** Open-Meteo's reason, for a 429. It says which limit was hit. */
+  reason?: string | undefined;
 }
