@@ -10,10 +10,11 @@ import { ForecastStatus } from "./ForecastStatus";
 import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
-import type { DayKey } from "../core/time";
+import type { DayKey, TimeZone } from "../core/time";
+import { windowSuffix } from "./timeZone";
 import type { Recommendations, RecommendationsState } from "./useRecommendations";
 
-function LaunchSection({ site, evaluation }: { site: Site; evaluation: LaunchEvaluation }) {
+function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluation: LaunchEvaluation; deviceZone: TimeZone }) {
   const { launch, window } = evaluation;
   return (
     <section class="launch">
@@ -31,11 +32,11 @@ function LaunchSection({ site, evaluation }: { site: Site; evaluation: LaunchEva
         <dd>
           {window === undefined
             ? "none"
-            : `${windowLabel(window, evaluation.timeZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
+            : `${windowLabel(window, evaluation.timeZone)}${windowSuffix({ timeZone: evaluation.timeZone, window }, deviceZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
         </dd>
       </dl>
       {evaluation.fellBack && <p class="note">{launchFallbackNote}</p>}
-      <HourlyTable evaluation={evaluation} kind={site.kind} />
+      <HourlyTable evaluation={evaluation} kind={site.kind} deviceZone={deviceZone} />
     </section>
   );
 }
@@ -156,7 +157,7 @@ export function SiteDetail({
           <>
             <dt>Best window</dt>
             <dd>
-              <strong>{windowLabel(best.window, best.timeZone)}</strong> at {best.launch.name},{" "}
+              <strong>{windowLabel(best.window, best.timeZone)}{windowSuffix(best, recs.timeZone)}</strong> at {best.launch.name},{" "}
               {confidenceLabel(best.window.confidence, best.model)}
             </dd>
           </>
@@ -196,7 +197,7 @@ export function SiteDetail({
         </p>
       )}
       {rec.launches.map((evaluation) => (
-        <LaunchSection key={evaluation.launch.id} site={site} evaluation={evaluation} />
+        <LaunchSection key={evaluation.launch.id} site={site} evaluation={evaluation} deviceZone={recs.timeZone} />
       ))}
       {closedReason !== undefined && site.launches.length > 0 && (
         <section class="launch">

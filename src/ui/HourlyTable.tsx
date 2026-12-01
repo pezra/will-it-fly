@@ -8,6 +8,7 @@ import { compass } from "../core/units";
 import { ResultBadge } from "./CallBadge";
 import { approxFeet, hourlyColumns, oneDecimal, whole } from "./format";
 import type { HourlyColumn } from "./format";
+import { zoneSuffix } from "./timeZone";
 
 /** Launch-height wind this far from the model's 10 m wind (mph) gets a marker. */
 const LAUNCH_WIND_MARK_MPH = 1;
@@ -100,10 +101,20 @@ function Cell({ column, row, timeZone }: { column: HourlyColumn; row: DaylightRo
  * them, both named from the launch's model. Scrolls sideways on a phone with the time column
  * pinned. Reasons for each hour follow the table.
  */
-export function HourlyTable({ evaluation, kind }: { evaluation: LaunchEvaluation; kind: SiteKind }) {
+export function HourlyTable({
+  evaluation,
+  kind,
+  deviceZone,
+}: {
+  evaluation: LaunchEvaluation;
+  kind: SiteKind;
+  deviceZone: TimeZone;
+}) {
   const { launch, daylight, model, timeZone } = evaluation;
   const columns = hourlyColumns(model, kind);
-  if (daylight.length === 0) return <p class="note">No daylight hours left in this forecast.</p>;
+  const first = daylight[0];
+  if (first === undefined) return <p class="note">No daylight hours left in this forecast.</p>;
+  const suffix = zoneSuffix(timeZone, deviceZone, first.time);
 
   return (
     <>
@@ -112,7 +123,7 @@ export function HourlyTable({ evaluation, kind }: { evaluation: LaunchEvaluation
           <thead>
             <tr>
               {columns.map((column) => (
-                <th key={column.header} scope="col">{column.header}</th>
+                <th key={column.header} scope="col">{column.value === "time" ? `${column.header}${suffix}` : column.header}</th>
               ))}
             </tr>
           </thead>

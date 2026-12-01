@@ -187,7 +187,7 @@ export function SiteList({
       ) : (
         <ul class="rows">
           {travel.shown.map((rec) => (
-            <SiteRow key={rec.site.id} rec={rec} day={day} model={model} />
+            <SiteRow key={rec.site.id} rec={rec} day={day} model={model} deviceZone={timeZone} />
           ))}
         </ul>
       )}
