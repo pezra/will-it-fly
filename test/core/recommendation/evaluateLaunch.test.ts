@@ -4,7 +4,7 @@ import { evaluateForecast, evaluateLaunch } from "../../../src/core/recommendati
 import { findBestWindow } from "../../../src/core/scoring/windowFinder";
 import type { HourResult, ReasonKind } from "../../../src/core/scoring/hourEvaluator";
 import type { Launch, Site } from "../../../src/core/sites/site";
-import { byTime, denverDayKey, formatDenverTime } from "../../../src/core/time";
+import { DENVER, byTime, dayKeyIn, formatHourIn } from "../../../src/core/time";
 import { METERS_PER_FOOT } from "../../../src/core/units";
 import { kinds, testLaunch, testSite } from "../../support/builders";
 import { REFERENCE_TIME, perfectHour } from "../../support/hourBuilder";
@@ -75,7 +75,7 @@ describe("evaluateForecast", () => {
     expect(rrfs.map((r) => r.time)).toEqual([t(0), t(2), t(3)]);
     expect(rrfs.map((r) => r.call)).toEqual(["flyable", "noGo", "good"]);
     expect(rrfs[0]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe(
-      `storms forecast by ${formatDenverTime(t(2))}`,
+      `storms forecast by ${formatHourIn(t(2), DENVER)}`,
     );
   });
 
@@ -122,7 +122,7 @@ describe("evaluateLaunch", () => {
 
   it("joinsEachDaylightHourWithBothModelsByTime", () => {
     const f = forecast({ ecmwf: [0, 1, 2, 3, 4].map(hour), rrfs: [0, 2, 3, 4].map(hour), days: [day] });
-    const e = evaluateLaunch(site, launch, f, denverDayKey(t(0)), t(0), "ecmwf");
+    const e = evaluateLaunch(site, launch, f, dayKeyIn(t(0), DENVER), t(0), "ecmwf");
     const { ecmwf, rrfs } = evaluateForecast(site, launch, f, "ecmwf");
     expect(e.model).toBe("ecmwf");
     expect(e.fellBack).toBe(false);
@@ -138,7 +138,7 @@ describe("evaluateLaunch", () => {
   it("hasNoDaylightOrWindowWhenTheDayIsNotCovered", () => {
     const f = forecast({ ecmwf: [0, 1].map(hour), days: [] });
     for (const model of ["ecmwf", "rrfs"] as const) {
-      const e = evaluateLaunch(site, launch, f, denverDayKey(t(0)), t(0), model);
+      const e = evaluateLaunch(site, launch, f, dayKeyIn(t(0), DENVER), t(0), model);
       expect(e.model).toBe(model);
       expect(e.fellBack).toBe(false);
       expect(e.daylight).toEqual([]);
@@ -152,7 +152,7 @@ describe("evaluateLaunch with RRFS primary", () => {
   const day = { sunrise: t(0) - 30 * 60_000, sunset: t(4) };
   /** Twelve daylight hours, 0 to 11. */
   const longDay = { sunrise: t(0) - 30 * 60_000, sunset: t(12) };
-  const key = denverDayKey(t(0));
+  const key = dayKeyIn(t(0), DENVER);
   const range = (from: number, to: number): number[] =>
     Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const windy = (k: number, windMph: number): ModelHour =>
@@ -235,7 +235,7 @@ describe("evaluateLaunch with RRFS primary", () => {
     const f = forecast({ ecmwf: range(-6, 5).map(hour), rrfs: range(-6, -1).map(hour), days: [november] });
     const e = evaluateLaunch(site, launch, f, key, t(-6), "rrfs");
     expect(e.daylight.map((row) => row.time)).toEqual(range(-5, 4).map(t));
-    expect([formatDenverTime(t(-5)), formatDenverTime(t(-1)), formatDenverTime(t(4))]).toEqual([
+    expect([formatHourIn(t(-5), DENVER), formatHourIn(t(-1), DENVER), formatHourIn(t(4), DENVER)]).toEqual([
       "07:00",
       "11:00",
       "16:00",

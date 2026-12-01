@@ -31,7 +31,7 @@ import type {
 import type { SiteRecommendation } from "../../../src/core/recommendation/types";
 import { SCORING_DEFAULTS } from "../../../src/core/scoring/defaults";
 import type { ReasonKind } from "../../../src/core/scoring/hourEvaluator";
-import { byTime, denverDayKey } from "../../../src/core/time";
+import { DENVER, byTime, dayKeyIn } from "../../../src/core/time";
 import type { DayKey } from "../../../src/core/time";
 import { windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
@@ -485,7 +485,7 @@ describe("getRecommendations", () => {
     for (const r of open) {
       const daylight = r.launches[0]?.daylight ?? [];
       expect(daylight.length).toBeGreaterThan(0);
-      expect(daylight.every((h) => denverDayKey(h.time) === "2026-11-08")).toBe(true);
+      expect(daylight.every((h) => dayKeyIn(h.time, DENVER) === "2026-11-08")).toBe(true);
     }
   });
 
@@ -498,7 +498,7 @@ describe("getRecommendations", () => {
     expect(result.dayOver).toBe(false);
     const daylight = result.sites[0]?.launches[0]?.daylight ?? [];
     expect(daylight.length).toBeGreaterThan(0);
-    expect(daylight.every((h) => denverDayKey(h.time) === "2026-11-08")).toBe(true);
+    expect(daylight.every((h) => dayKeyIn(h.time, DENVER) === "2026-11-08")).toBe(true);
     // Switching back to today reuses the cached main forecast.
     const today = await getRecommendations(request({ day: "2026-11-07" }), deps(stub, cache));
     expect(stub.urls).toHaveLength(3);

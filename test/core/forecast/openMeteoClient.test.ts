@@ -13,7 +13,7 @@ import { rateLimitScope } from "../../../src/core/forecast/fetchFailure";
 import type { ForecastRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
 import type { LaunchForecast } from "../../../src/core/forecast/models";
 import type { Launch } from "../../../src/core/sites/site";
-import { denverDayKey, denverHour } from "../../../src/core/time";
+import { DENVER, dayKeyIn, hourIn } from "../../../src/core/time";
 import { testLaunch } from "../../support/builders";
 import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
 import neighborsJSON from "../../fixtures/openmeteo-neighbors.json?raw";
@@ -263,21 +263,21 @@ describe("OpenMeteoClient", () => {
   it("datesDecodeToDenverLocalTime", () => {
     const f = parsed()[0]!;
     const first = f.ecmwf[0]!.time;
-    expect(denverDayKey(first)).toBe("2026-11-07");
-    expect(denverHour(first)).toBe(0);
+    expect(dayKeyIn(first, DENVER)).toBe("2026-11-07");
+    expect(hourIn(first, DENVER)).toBe(0);
     expect(first % 3_600_000).toBe(0);
     expect(f.ecmwf[1]!.time - first).toBe(3_600_000);
     const last = f.ecmwf[47]!.time;
-    expect(denverDayKey(last)).toBe("2026-11-08");
-    expect(denverHour(last)).toBe(23);
+    expect(dayKeyIn(last, DENVER)).toBe("2026-11-08");
+    expect(hourIn(last, DENVER)).toBe(23);
     // Sunrise before sunset, both on the right local day, in the plausible range for Nov in Colorado.
     const day0 = f.days[0]!;
     expect(day0.sunrise).toBeLessThan(day0.sunset);
-    expect(denverHour(day0.sunrise)).toBeGreaterThanOrEqual(6);
-    expect(denverHour(day0.sunrise)).toBeLessThanOrEqual(8);
-    expect(denverHour(day0.sunset)).toBeGreaterThanOrEqual(16);
-    expect(denverHour(day0.sunset)).toBeLessThanOrEqual(18);
-    expect(denverDayKey(f.days[1]!.sunrise)).toBe("2026-11-08");
+    expect(hourIn(day0.sunrise, DENVER)).toBeGreaterThanOrEqual(6);
+    expect(hourIn(day0.sunrise, DENVER)).toBeLessThanOrEqual(8);
+    expect(hourIn(day0.sunset, DENVER)).toBeGreaterThanOrEqual(16);
+    expect(hourIn(day0.sunset, DENVER)).toBeLessThanOrEqual(18);
+    expect(dayKeyIn(f.days[1]!.sunrise, DENVER)).toBe("2026-11-08");
   });
 
   it("apiErrorBodyThrowsApiError", () => {

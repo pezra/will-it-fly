@@ -23,7 +23,7 @@ import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
 import type { DegreeArc, Launch, Site, WindLimits } from "../../../src/core/sites/site";
 import { DEFAULT_WIND_LIMITS, elevationM } from "../../../src/core/sites/site";
 import { bundledSiteProvider } from "../../../src/core/sites/siteProvider";
-import { formatDenverTime } from "../../../src/core/time";
+import { DENVER, formatHourIn } from "../../../src/core/time";
 import { METERS_PER_FOOT } from "../../../src/core/units";
 import {
   PERFECT_LAUNCH_ELEVATION_M,
@@ -1339,7 +1339,7 @@ describe("storm look-ahead", () => {
     const out = applyStormLookahead(results, hours);
     expect(marked(out)).toEqual([1, 2]);
     const reason = out[1]?.reasons.find((x) => x.kind === "stormsComing");
-    expect(reason?.text).toBe(`storms forecast by ${formatDenverTime(REFERENCE_TIME + 3 * HOUR_MS)}`);
+    expect(reason?.text).toBe(`storms forecast by ${formatHourIn(REFERENCE_TIME + 3 * HOUR_MS, DENVER)}`);
     expect(reason?.severity).toBe("caution");
   });
 
@@ -1444,7 +1444,7 @@ describe("storm look-ahead", () => {
     const out = applyStormLookahead(results, hours);
     expect(marked(out)).toEqual([0, 1]);
     expect(out[1]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe(
-      `storms forecast by ${formatDenverTime(REFERENCE_TIME + 2 * HOUR_MS)}`,
+      `storms forecast by ${formatHourIn(REFERENCE_TIME + 2 * HOUR_MS, DENVER)}`,
     );
   });
 
@@ -1458,7 +1458,7 @@ describe("storm look-ahead", () => {
     expect(out.map((r) => (r.time - REFERENCE_TIME) / HOUR_MS)).toEqual([0, 1, 3, 4, 5, 6]);
     expect(marked(out)).toEqual([1]);
     expect(out[1]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe(
-      `storms forecast by ${formatDenverTime(REFERENCE_TIME + 3 * HOUR_MS)}`,
+      `storms forecast by ${formatHourIn(REFERENCE_TIME + 3 * HOUR_MS, DENVER)}`,
     );
   });
 
@@ -1952,7 +1952,7 @@ describe("Nov 7 2026 at Golden North (gusts not scored)", () => {
     expect(north?.elevationFt).toBe(6770);
     expect(north?.directions).toEqual({ ok: [{ from: 0, to: 135 }], ideal: [{ from: 45, to: 90 }] });
     expect(north?.limits ?? golden?.limits).toEqual({ minMph: 0, maxMph: 15, idealMph: 7, gustFactorMph: 5 });
-    expect(hours.map((h) => formatDenverTime(h.time))).toEqual([
+    expect(hours.map((h) => formatHourIn(h.time, DENVER))).toEqual([
       "10:00", "11:00", "12:00", "13:00", "14:00", "15:00",
     ]);
     // The launch is below Z700, so the launch wind is the 10 m wind.
@@ -1966,10 +1966,10 @@ describe("Nov 7 2026 at Golden North (gusts not scored)", () => {
     // 10:00 and 11:00 are 3 mph from 3° and 37°: in the OK range, short of the ideal 45-90.
     expect(results.map((r) => r.call)).toEqual(["flyable", "flyable", "good", "good", "good", "good"]);
     for (const r of results) {
-      expect(r.reasons.filter((x) => /gust/i.test(x.text)), formatDenverTime(r.time)).toEqual([]);
+      expect(r.reasons.filter((x) => /gust/i.test(x.text)), formatHourIn(r.time, DENVER)).toEqual([]);
       const cautions = r.reasons.filter((x) => x.severity === "caution" || x.severity === "noGo");
       const expected = r.call === "flyable" ? ["directionNotIdeal"] : [];
-      expect(cautions.map((x) => x.kind), formatDenverTime(r.time)).toEqual(expected);
+      expect(cautions.map((x) => x.kind), formatHourIn(r.time, DENVER)).toEqual(expected);
     }
   });
 

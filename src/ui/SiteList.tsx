@@ -5,7 +5,7 @@ import { EXAMPLE_PLACE, offersExample } from "./useTravel";
 import type { Travel } from "./useTravel";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import { missingSiteIds } from "../core/travel/inRange";
-import { addDays, denverDayKey } from "../core/time";
+import { DENVER, addDays, dayKeyIn } from "../core/time";
 import type { DayKey } from "../core/time";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";
@@ -109,7 +109,7 @@ export function SiteList({
   // With no start, a loaded result can only be a site page's own site, so it is not the list.
   const noStart = travel.stage === "needsStart" || travel.stage === "locating";
   if (state.status !== "loaded" || noStart) {
-    const today = denverDayKey(now());
+    const today = dayKeyIn(now(), DENVER);
     const message = stageMessage(travel.stage);
     return (
       <>

@@ -1,7 +1,7 @@
 import { isRecord } from "./isRecord";
 import { tryParseJSON } from "./json";
 import type { KeyValueStore } from "./keyValueStore";
-import { denverDayKey, denverMonthKey, denverWeekKey } from "./time";
+import { DENVER, dayKeyIn, denverMonthKey, denverWeekKey } from "./time";
 
 /** A calendar period (Denver time, ISO weeks starting Monday) a device is counted active in once. */
 export type Period = "day" | "week" | "month";
@@ -36,7 +36,7 @@ const PERIODS: readonly Period[] = ["day", "week", "month"];
  */
 export function newPeriods(store: KeyValueStore, now: number): Period[] {
   const current: Record<Period, string> = {
-    day: denverDayKey(now),
+    day: dayKeyIn(now, DENVER),
     week: denverWeekKey(now),
     month: denverMonthKey(now),
   };

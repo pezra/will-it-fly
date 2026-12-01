@@ -9,7 +9,7 @@ import {
   windowLabel,
 } from "../../../src/core/scoring/windowFinder";
 import type { Confidence } from "../../../src/core/scoring/windowFinder";
-import { HOUR_MS, byTime, formatDenverTime } from "../../../src/core/time";
+import { DENVER, HOUR_MS, byTime, formatHourIn } from "../../../src/core/time";
 
 // 2026-06-15, MDT (UTC-6). Denver hour h is (h + 6):00Z.
 const at = (h: number): number => Date.UTC(2026, 5, 15, h + 6);
@@ -468,8 +468,8 @@ describe("DST fall-back (2026-11-01, 25-hour day)", () => {
     const w = findBestWindow(daylightHours(results, early, midnight), new Map());
     expect(w?.hours.map((h) => h.time)).toEqual(dayHours.slice(0, 4));
     expect(windowLabel(w!)).toBe("00:00–03:00");
-    expect(formatDenverTime(w!.hours[1]!.time)).toBe("01:00");
-    expect(formatDenverTime(w!.hours[2]!.time)).toBe("01:00");
+    expect(formatHourIn(w!.hours[1]!.time, DENVER)).toBe("01:00");
+    expect(formatHourIn(w!.hours[2]!.time, DENVER)).toBe("01:00");
   });
 
   it("daylight selection and day lookup use the Denver calendar", () => {

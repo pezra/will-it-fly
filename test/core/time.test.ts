@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  DENVER,
   addDays,
-  denverDayKey,
-  denverHour,
+  dayKeyIn,
   denverMonthKey,
   denverWeekKey,
   formatDayKey,
-  formatDenverTime,
+  formatHourIn,
   formatLongDayKey,
+  hourIn,
   isDayKey,
+  isTimeZone,
+  zoneAbbreviation,
 } from "../../src/core/time";
 
 const at = (iso: string) => Date.parse(iso);
@@ -16,39 +19,88 @@ const at = (iso: string) => Date.parse(iso);
 describe("time (America/Denver)", () => {
   it("handles a summer (MDT) instant", () => {
     const t = at("2026-07-15T18:00:00Z"); // 12:00 MDT
-    expect(denverDayKey(t)).toBe("2026-07-15");
-    expect(denverHour(t)).toBe(12);
+    expect(dayKeyIn(t, DENVER)).toBe("2026-07-15");
+    expect(hourIn(t, DENVER)).toBe(12);
   });
 
   it("handles a winter (MST) instant", () => {
     const t = at("2026-01-15T18:00:00Z"); // 11:00 MST
-    expect(denverDayKey(t)).toBe("2026-01-15");
-    expect(denverHour(t)).toBe(11);
+    expect(dayKeyIn(t, DENVER)).toBe("2026-01-15");
+    expect(hourIn(t, DENVER)).toBe(11);
   });
 
   it("handles the 2026-11-01 fall-back", () => {
-    expect(denverHour(at("2026-11-01T07:30:00Z"))).toBe(1); // 01:30 MDT
-    expect(denverHour(at("2026-11-01T08:30:00Z"))).toBe(1); // 01:30 MST
-    expect(denverHour(at("2026-11-01T09:30:00Z"))).toBe(2); // 02:30 MST
-    expect(denverDayKey(at("2026-11-01T08:30:00Z"))).toBe("2026-11-01");
+    expect(hourIn(at("2026-11-01T07:30:00Z"), DENVER)).toBe(1); // 01:30 MDT
+    expect(hourIn(at("2026-11-01T08:30:00Z"), DENVER)).toBe(1); // 01:30 MST
+    expect(hourIn(at("2026-11-01T09:30:00Z"), DENVER)).toBe(2); // 02:30 MST
+    expect(dayKeyIn(at("2026-11-01T08:30:00Z"), DENVER)).toBe("2026-11-01");
   });
 
   it("gives the previous day's key just before local midnight", () => {
     const t = at("2026-07-16T05:59:00Z"); // 23:59 MDT on the 15th
-    expect(denverDayKey(t)).toBe("2026-07-15");
-    expect(denverHour(t)).toBe(23);
+    expect(dayKeyIn(t, DENVER)).toBe("2026-07-15");
+    expect(hourIn(t, DENVER)).toBe(23);
   });
 
   it("rolls the day key over at local midnight", () => {
     const t = at("2026-07-16T06:00:00Z"); // 00:00 MDT on the 16th
-    expect(denverDayKey(t)).toBe("2026-07-16");
-    expect(denverHour(t)).toBe(0);
+    expect(dayKeyIn(t, DENVER)).toBe("2026-07-16");
+    expect(hourIn(t, DENVER)).toBe(0);
   });
 
   it("formats hours as HH:00", () => {
-    expect(formatDenverTime(at("2026-07-15T18:45:00Z"))).toBe("12:00");
-    expect(formatDenverTime(at("2026-07-16T06:10:00Z"))).toBe("00:00");
-    expect(formatDenverTime(at("2026-07-15T15:00:00Z"))).toBe("09:00");
+    expect(formatHourIn(at("2026-07-15T18:45:00Z"), DENVER)).toBe("12:00");
+    expect(formatHourIn(at("2026-07-16T06:10:00Z"), DENVER)).toBe("00:00");
+    expect(formatHourIn(at("2026-07-15T15:00:00Z"), DENVER)).toBe("09:00");
+  });
+});
+
+describe("time in other zones", () => {
+  const LA = "America/Los_Angeles";
+  const ZURICH = "Europe/Zurich";
+  const KOLKATA = "Asia/Kolkata";
+
+  it("puts the same instant on different days in different zones", () => {
+    const t = at("2026-01-15T07:30:00Z");
+    expect(dayKeyIn(t, LA)).toBe("2026-01-14");
+    expect(hourIn(t, LA)).toBe(23);
+    expect(dayKeyIn(t, DENVER)).toBe("2026-01-15");
+    expect(hourIn(t, DENVER)).toBe(0);
+  });
+
+  it("handles the Zurich fall-back on 2026-10-25", () => {
+    expect(hourIn(at("2026-10-25T00:30:00Z"), ZURICH)).toBe(2); // 02:30 CEST
+    expect(hourIn(at("2026-10-25T01:30:00Z"), ZURICH)).toBe(2); // 02:30 CET
+    expect(hourIn(at("2026-10-25T02:30:00Z"), ZURICH)).toBe(3);
+    expect(dayKeyIn(at("2026-10-25T00:30:00Z"), ZURICH)).toBe("2026-10-25");
+    expect(dayKeyIn(at("2026-10-25T01:30:00Z"), ZURICH)).toBe("2026-10-25");
+    expect(dayKeyIn(at("2026-10-25T02:30:00Z"), ZURICH)).toBe("2026-10-25");
+  });
+
+  it("handles a half-hour offset", () => {
+    const t = at("2026-07-15T18:45:00Z"); // 00:15 IST on the 16th
+    expect(dayKeyIn(t, KOLKATA)).toBe("2026-07-16");
+    expect(hourIn(t, KOLKATA)).toBe(0);
+  });
+
+  it("formats hours as HH:00 in the given zone", () => {
+    expect(formatHourIn(at("2026-07-15T18:45:00Z"), LA)).toBe("11:00");
+    expect(formatHourIn(at("2026-07-15T18:45:00Z"), ZURICH)).toBe("20:00");
+    expect(formatHourIn(at("2026-07-15T18:45:00Z"), KOLKATA)).toBe("00:00");
+  });
+
+  it("names zones with an explicit locale", () => {
+    expect(zoneAbbreviation(at("2026-01-15T12:00:00Z"), LA, "en-US")).toBe("PST");
+    expect(zoneAbbreviation(at("2026-07-15T12:00:00Z"), LA, "en-US")).toBe("PDT");
+    expect(zoneAbbreviation(at("2026-01-15T12:00:00Z"), ZURICH, "en-US")).toBe("GMT+1");
+    expect(zoneAbbreviation(at("2026-07-15T12:00:00Z"), ZURICH, "en-US")).toBe("GMT+2");
+    expect(zoneAbbreviation(at("2026-07-15T12:00:00Z"), KOLKATA, "en-US")).toBe("GMT+5:30");
+  });
+
+  it("recognizes time zone names", () => {
+    expect(isTimeZone("Europe/Zurich")).toBe(true);
+    expect(isTimeZone("Mars/Base")).toBe(false);
+    expect(isTimeZone("")).toBe(false);
   });
 });
 

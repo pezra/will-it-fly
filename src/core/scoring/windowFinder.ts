@@ -1,5 +1,5 @@
 import type { DaylightDay } from "../forecast/models";
-import { HOUR_MS, addDays, denverDayKey, formatDenverTime } from "../time";
+import { DENVER, HOUR_MS, addDays, dayKeyIn, formatHourIn } from "../time";
 import type { DayKey } from "../time";
 import { SCORING_DEFAULTS, runLengthWeight } from "./defaults";
 import type { ScoringDefaults } from "./defaults";
@@ -32,13 +32,13 @@ export interface FlyingWindow {
 
 /** Today's Denver day key, or tomorrow's when `now` is after today's sunset. */
 export function targetDay(now: number, sunsetToday: number): DayKey {
-  const today = denverDayKey(now);
+  const today = dayKeyIn(now, DENVER);
   return now > sunsetToday ? addDays(today, 1) : today;
 }
 
 /** The daylight entry for a day, matched by the Denver day key of its sunrise. */
 export function daylightDayFor(days: readonly DaylightDay[], key: DayKey): DaylightDay | undefined {
-  return days.find((d) => denverDayKey(d.sunrise) === key);
+  return days.find((d) => dayKeyIn(d.sunrise, DENVER) === key);
 }
 
 /**
@@ -57,7 +57,7 @@ export function daylightHours<T extends { time: number }>(
 
 /** "HH:00–HH:00" in Denver time. */
 export function windowLabel(w: Pick<FlyingWindow, "start" | "end">): string {
-  return `${formatDenverTime(w.start)}–${formatDenverTime(w.end)}`;
+  return `${formatHourIn(w.start, DENVER)}–${formatHourIn(w.end, DENVER)}`;
 }
 
 function buildWindow(

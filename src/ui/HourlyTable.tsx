@@ -1,7 +1,7 @@
 import type { ModelHour } from "../core/forecast/models";
 import type { DaylightRow, LaunchEvaluation } from "../core/recommendation/types";
 import type { HourResult } from "../core/scoring/hourEvaluator";
-import { formatDenverTime } from "../core/time";
+import { DENVER, formatHourIn } from "../core/time";
 import type { SiteKind } from "../core/sites/site";
 import { compass } from "../core/units";
 import { ResultBadge } from "./CallBadge";
@@ -68,7 +68,7 @@ function Cell({ column, row }: { column: HourlyColumn; row: DaylightRow }) {
   const side = column.side === "check" ? row.check : row.primary;
   switch (column.value) {
     case "time":
-      return <th scope="row">{formatDenverTime(row.time)}</th>;
+      return <th scope="row">{formatHourIn(row.time, DENVER)}</th>;
     case "call":
       return (
         <td>
@@ -137,7 +137,7 @@ export function HourlyTable({ evaluation, kind }: { evaluation: LaunchEvaluation
       <h4>Why, hour by hour</h4>
       <ul class="reasons">
         {daylight.map(({ time, primary }) => (
-          <ReasonList key={time} result={primary.result} label={formatDenverTime(time)} />
+          <ReasonList key={time} result={primary.result} label={formatHourIn(time, DENVER)} />
         ))}
       </ul>
     </>

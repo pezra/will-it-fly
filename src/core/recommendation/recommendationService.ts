@@ -15,7 +15,7 @@ import type { ModelName } from "../scoring/hourEvaluator";
 import { daylightDayFor, targetDay } from "../scoring/windowFinder";
 import type { SiteProvider } from "../sites/siteProvider";
 import type { Launch, Site } from "../sites/site";
-import { addDays, denverDayKey, formatDayKey } from "../time";
+import { DENVER, addDays, dayKeyIn, formatDayKey } from "../time";
 import type { DayKey } from "../time";
 import { evaluateLaunch } from "./evaluateLaunch";
 import { rankSites, recommendSite } from "./ranker";
@@ -74,7 +74,7 @@ export class DayOutOfRangeError extends Error {
 
 /** The default day, from the sunset of the first forecast that covers today (it decides for every site). */
 function defaultDay(forecasts: readonly LaunchForecast[], now: number): DayKey | undefined {
-  const todayKey = denverDayKey(now);
+  const todayKey = dayKeyIn(now, DENVER);
   for (const { days } of forecasts) {
     const today = daylightDayFor(days, todayKey);
     if (today !== undefined) return targetDay(now, today.sunset);
@@ -90,7 +90,7 @@ export function resolveTargetDay(
   forecasts: readonly LaunchForecast[],
   now: number,
 ): DayKey | undefined {
-  const todayKey = denverDayKey(now);
+  const todayKey = dayKeyIn(now, DENVER);
   for (const { days } of forecasts) {
     const today = daylightDayFor(days, todayKey);
     if (today === undefined) continue;
@@ -315,7 +315,7 @@ async function loadForecasts(
 
 /** Where the requested day comes from. Throws `DayOutOfRangeError` for a day that can't be asked for. */
 function sourceFor(request: RecommendationRequest, now: number): Source {
-  const today = denverDayKey(now);
+  const today = dayKeyIn(now, DENVER);
   const { day } = request;
   if (day === undefined) return { keyFor: mainKey, dayFor: (f) => resolveTargetDay(f, now) };
   if (day < today || day > addDays(today, MAX_DAYS_AHEAD)) throw new DayOutOfRangeError(day, today);
@@ -339,7 +339,7 @@ export async function getRecommendations(
   onProgress?: (result: RecommendationResult, loading: readonly string[]) => void,
 ): Promise<RecommendationResult> {
   const now = deps.now();
-  const today = denverDayKey(now);
+  const today = dayKeyIn(now, DENVER);
   const defaults = deps.defaults ?? SCORING_DEFAULTS;
   const { model } = request;
   const source = sourceFor(request, now);

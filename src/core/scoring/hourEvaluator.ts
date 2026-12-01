@@ -3,7 +3,7 @@ import { NEIGHBOR_DISTANCE_M } from "../forecast/openMeteoClient";
 import { angularDifference, arcsContain, degreesOutsideArcs } from "../sites/degreeArc";
 import type { DegreeArc, Launch, Site, WindLimits } from "../sites/site";
 import { effectiveLimits, elevationM } from "../sites/site";
-import { HOUR_MS, byTime, formatDenverTime } from "../time";
+import { DENVER, HOUR_MS, byTime, formatHourIn } from "../time";
 import { METERS_PER_FOOT, METERS_PER_MILE, compass, definedMax, mph } from "../units";
 import { SCORING_DEFAULTS, cloudBaseBonusM, lowCloudBaseCautionM } from "./defaults";
 import type { ScoringDefaults } from "./defaults";
@@ -664,7 +664,7 @@ export function applyStormLookahead(
     for (let k = 1; k <= defaults.stormLookaheadHours; k++) {
       const t = r.time + k * HOUR_MS;
       if (!convective(t)) continue;
-      const added = reason("stormsComing", `storms forecast by ${formatDenverTime(t)}`);
+      const added = reason("stormsComing", `storms forecast by ${formatHourIn(t, DENVER)}`);
       return finish(r, [...r.reasons, added], defaults);
     }
     return r;
