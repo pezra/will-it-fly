@@ -1,14 +1,20 @@
 // Stub Open-Meteo (and a dead OSRM) for checking the app's failure handling by hand.
-//   node stub.mjs <mode> [port]     modes: ok, 429, 503, hang-once, hang
+//   node stub.mjs <mode> [port]     modes: ok, 429, 429-once, 429-after-first, 503, hang-once, hang
 // driver.mjs imports startStub() and runs it in-process.
 //
 // Modes (for /v1/forecast):
 //   ok         answers every request with a synthesized, valid forecast
 //   429        answers 429 with Open-Meteo's JSON error body
+//   429-once   the FIRST set of requests (the first of each kind) gets a 429 with a Minutely reason;
+//              every later request is answered like `ok`
+//   429-after-first  the first set is answered like `ok`; every later request gets a 429 (Minutely)
 //   503        answers 503
 //   hang-once  the FIRST request of each kind (surface, levels, neighbors) never answers
 //              (socket kept open); every later request is answered like `ok`
 //   hang       every request never answers
+// A set is the three requests of one batch, which arrive in any order, so requests are counted per
+// kind: the n-th request of each kind belongs to set n. Each request's log entry has `set` and
+// `locations` (how many points the URL asks for). `setMode(mode)` changes the mode while running.
 // OSRM (/table/...) always answers 500, so the app falls back to estimated drive times.
 // Valid bodies are built from the recorded fixtures in test/fixtures, repeated for however many
 // locations the URL asks for and shifted so the first hour is local midnight of the requested day.
@@ -67,10 +73,13 @@ function synthesize(url) {
   return count === 1 ? locations[0] : locations;
 }
 
+const MINUTELY = "Minutely API request limit exceeded. Please try again in one minute.";
+
 export async function startStub({ mode, port = 0, log = () => {} }) {
-  const requests = []; // { t, kind, url, outcome }
+  const requests = []; // { t, kind, set, locations, outcome }
   const open = new Set();
   const hungKinds = new Set();
+  const seen = { surface: 0, levels: 0, neighbors: 0 };
   const server = createServer((req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     const url = new URL(req.url, "http://stub");
@@ -90,7 +99,8 @@ export async function startStub({ mode, port = 0, log = () => {} }) {
       return;
     }
     const kind = kindOf(url.searchParams);
-    const entry = { t, kind, outcome: "" };
+    const set = ++seen[kind];
+    const entry = { t, kind, set, locations: url.searchParams.get("latitude").split(",").length, outcome: "" };
     requests.push(entry);
     const hang = () => {
       entry.outcome = "hang";
@@ -104,10 +114,11 @@ export async function startStub({ mode, port = 0, log = () => {} }) {
     if (mode === "hang" || (mode === "hang-once" && !hungKinds.has(kind))) {
       hungKinds.add(kind);
       hang();
-    } else if (mode === "429") {
+    } else if (mode === "429" || (mode === "429-once" && set === 1) || (mode === "429-after-first" && set > 1)) {
       entry.outcome = "429";
       res.writeHead(429, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: true, reason: "Too many concurrent requests (stub)" }));
+      const reason = mode === "429" ? "Too many concurrent requests (stub)" : MINUTELY;
+      res.end(JSON.stringify({ error: true, reason }));
     } else if (mode === "503") {
       entry.outcome = "503";
       res.writeHead(503, { "content-type": "text/plain" }).end("Service Unavailable (stub)");
@@ -122,6 +133,7 @@ export async function startStub({ mode, port = 0, log = () => {} }) {
   return {
     port: server.address().port,
     requests,
+    setMode: (next) => { mode = next; },
     forecastRequests: () => requests.filter((r) => r.kind !== "osrm"),
     close: () => {
       for (const res of open) res.destroy();

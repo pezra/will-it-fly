@@ -68,6 +68,32 @@ describe("inRangeIds", () => {
   it("alwaysIncludesASiteWithNoLaunch", () => {
     expect(inRangeIds([noLaunch], new Map(), HOUR)).toEqual(["none"]);
   });
+
+  it("comesBackNearestFirstWhenCandidatesAreOutOfCatalogOrder", () => {
+    const t = routed({ near: 0.5, mid: 1.5, far: 3 });
+    expect(inRangeIds([far, near, mid], t, 4 * HOUR)).toEqual(["near", "mid", "far"]);
+  });
+
+  it("keepsCatalogOrderForATie", () => {
+    const a = siteAt("a", north(30));
+    const b = siteAt("b", north(31));
+    const t = routed({ a: 1, b: 1 });
+    expect(inRangeIds([b, a], t, 2 * HOUR)).toEqual(["b", "a"]);
+    expect(inRangeIds([a, b], t, 2 * HOUR)).toEqual(["a", "b"]);
+  });
+
+  it("putsASiteWithNoLaunchLast", () => {
+    const t = routed({ near: 1, mid: 0.5 });
+    expect(inRangeIds([noLaunch, near, mid], t, 2 * HOUR)).toEqual(["mid", "near", "none"]);
+  });
+
+  it("gives the same weatherLoadKey for the reordered ids", () => {
+    const t = routed({ near: 0.5, mid: 1.5, far: 3 });
+    const reordered = inRangeIds([far, near, mid], t, 4 * HOUR);
+    expect(weatherLoadKey(undefined, "ecmwf", reordered)).toBe(
+      weatherLoadKey(undefined, "ecmwf", ["far", "near", "mid"]),
+    );
+  });
 });
 
 describe("travelStage", () => {

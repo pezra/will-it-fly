@@ -203,32 +203,44 @@ export interface FetchOptions {
   day?: DayKey | undefined;
 }
 
-/** `sites` holds each site's launches. The forecasts are as `parseForecasts` returns them. */
+/**
+ * `sites` holds each site's launches. The forecasts are as `parseForecasts` returns them.
+ *
+ * All three requests settle before this fails. If any got a 429 that's the error thrown, because the
+ * 429 decides the hold, however the others failed. Otherwise the first failure in request order
+ * (surface, levels, neighbors) is thrown.
+ */
 export async function fetchForecasts(
   sites: readonly (readonly Launch[])[],
   options: FetchOptions,
 ): Promise<FetchResult> {
   const baseURL = options.baseURL ?? DEFAULT_BASE_URL;
-  const [surface, levels, neighbors] = await Promise.all([
+  const results = await Promise.allSettled([
     load(options.transport, surfaceRequestURL(sites, baseURL, options.day)),
     load(options.transport, levelsRequestURL(sites, baseURL, options.day)),
     load(options.transport, neighborRequestURL(sites, baseURL, options.day)),
   ]);
-  const raw = { surface, levels, neighbors };
-  return { forecasts: parseForecasts(raw, sites), raw };
+  const [surface, levels, neighbors] = results;
+  if (surface.status === "fulfilled" && levels.status === "fulfilled" && neighbors.status === "fulfilled") {
+    const raw = { surface: surface.value, levels: levels.value, neighbors: neighbors.value };
+    return { forecasts: parseForecasts(raw, sites), raw };
+  }
+  const reasons = results.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
+  throw reasons.find((reason) => reason instanceof OpenMeteoError && reason.status === 429) ?? reasons[0];
 }
 
 /**
  * Open-Meteo reports a bad request as a 400 with a JSON body, so that reason is preferred over the
  * bare status. Every other non-200 status is `http`, even when its body is error JSON: a 429 must be
- * recognizable as a rate limit.
+ * recognizable as a rate limit, and keeps the body's reason, which says which limit was hit.
  */
 async function load(transport: Transport, url: string): Promise<string> {
   const { status, body } = await transport(url);
-  if (status === 400) {
+  if (status === 400 || status === 429) {
     const parsed = tryParseJSON(body);
     const reason = parsed.ok ? apiErrorReason(parsed.value) : undefined;
-    if (reason !== undefined) throw new OpenMeteoError("api", reason);
+    if (status === 400 && reason !== undefined) throw new OpenMeteoError("api", reason);
+    if (status === 429) throw new OpenMeteoError("http", reason ?? "request failed", { status });
   }
   if (status !== 200) throw new OpenMeteoError("http", "request failed", { status });
   return body;

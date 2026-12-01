@@ -9,6 +9,7 @@ import {
   splitRaw,
   surfaceRequestURL,
 } from "../../../src/core/forecast/openMeteoClient";
+import { rateLimitScope } from "../../../src/core/forecast/fetchFailure";
 import type { ForecastRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
 import type { LaunchForecast } from "../../../src/core/forecast/models";
 import type { Launch } from "../../../src/core/sites/site";
@@ -422,6 +423,69 @@ describe("OpenMeteoClient", () => {
     expect(err.kind).toBe("http");
     expect(err.status).toBe(429);
     expect(err.message).toContain("429");
+    expect(err.detail).toBe("Too many requests");
+  });
+
+  it("rateLimitKeepsTheReasonAndItsScope", async () => {
+    const cases: [string, "minute" | "long"][] = [
+      ["Daily API request limit exceeded. Please try again tomorrow.", "long"],
+      ["Hourly API request limit exceeded. Please try again in the next hour.", "long"],
+      ["Minutely API request limit exceeded. Please try again in one minute.", "minute"],
+      ["Too many concurrent requests", "minute"],
+    ];
+    for (const [reason, scope] of cases) {
+      const transport: Transport = () =>
+        Promise.resolve({ status: 429, body: JSON.stringify({ error: true, reason }) });
+      const err = await rejection(fetchForecasts(recordedSites, { transport }));
+      expect(err.status).toBe(429);
+      expect(err.detail).toBe(reason);
+      expect(rateLimitScope(err)).toBe(scope);
+    }
+  });
+
+  it("rateLimitWithoutAJSONBodyIsRequestFailedAndMinutely", async () => {
+    const transport: Transport = () => Promise.resolve({ status: 429, body: "<html>slow down</html>" });
+    const err = await rejection(fetchForecasts(recordedSites, { transport }));
+    expect(err.status).toBe(429);
+    expect(err.detail).toBe("request failed");
+    expect(rateLimitScope(err)).toBe("minute");
+  });
+
+  it("a429WinsOverAnEarlierFailureInTheSameFetch", async () => {
+    const bodies = new Map([
+      [surfaceURL.trim(), surfaceJSON],
+      [levelsURL.trim(), levelsJSON],
+      [neighborsURL.trim(), neighborsJSON],
+    ]);
+    const transport: Transport = (url) => {
+      if (url === levelsURL.trim()) return Promise.resolve({ status: 503, body: "busy" });
+      if (url === surfaceURL.trim()) {
+        return new Promise((resolve) => setTimeout(() => resolve({ status: 429, body: "" }), 5));
+      }
+      return Promise.resolve({ status: 200, body: bodies.get(url) ?? "" });
+    };
+    const err = await rejection(fetchForecasts(recordedSites, { transport }));
+    expect(err.status).toBe(429);
+  });
+
+  it("a429BeatsATimeoutInTheSameFetch", async () => {
+    const transport: Transport = (url) => {
+      if (url === surfaceURL.trim()) return Promise.reject(new DOMException("x", "TimeoutError"));
+      if (url === neighborsURL.trim()) return Promise.resolve({ status: 429, body: "" });
+      return Promise.resolve({ status: 200, body: levelsJSON });
+    };
+    const err = await rejection(fetchForecasts(recordedSites, { transport }));
+    expect(err.status).toBe(429);
+  });
+
+  it("withoutA429TheFirstFailureInRequestOrderWins", async () => {
+    const transport: Transport = (url) => {
+      if (url === neighborsURL.trim()) return Promise.resolve({ status: 502, body: "" });
+      if (url === levelsURL.trim()) return Promise.resolve({ status: 503, body: "" });
+      return Promise.resolve({ status: 200, body: surfaceJSON });
+    };
+    const err = await rejection(fetchForecasts(recordedSites, { transport }));
+    expect(err.status).toBe(503);
   });
 
   it("errorJSONWithStatus200StillThrowsApi", async () => {

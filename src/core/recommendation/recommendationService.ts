@@ -1,5 +1,5 @@
 import type { LaunchForecast } from "../forecast/models";
-import { fetchFailureKind } from "../forecast/fetchFailure";
+import { fetchFailureKind, LoadAbortedError, RateLimitHoldError } from "../forecast/fetchFailure";
 import type { FetchFailureKind } from "../forecast/fetchFailure";
 import { fetchForecasts, OpenMeteoError, parseForecasts, splitRaw } from "../forecast/openMeteoClient";
 import type { Transport } from "../forecast/openMeteoClient";
@@ -19,11 +19,14 @@ import { addDays, denverDayKey, formatDayKey } from "../time";
 import type { DayKey } from "../time";
 import { evaluateLaunch } from "./evaluateLaunch";
 import { rankSites, recommendSite } from "./ranker";
-import type { RecommendationResult } from "./types";
+import type { RecommendationResult, Unloaded } from "./types";
 
 export interface RecommendationRequest {
   forceRefresh: boolean;
-  /** The sites to evaluate. Only these are fetched and returned; unknown ids are ignored. */
+  /**
+   * The sites to evaluate. Only these are fetched and returned; unknown ids are ignored. The order is
+   * the fetch priority: earlier sites go in earlier batches.
+   */
   siteIds: readonly string[];
   /**
    * The Denver day to evaluate. Undefined means the default: today, or tomorrow after today's sunset.
@@ -32,6 +35,11 @@ export interface RecommendationRequest {
   day?: DayKey | undefined;
   /** The primary model. With RRFS, a launch falls back to ECMWF where RRFS doesn't cover the day. */
   model: ModelName;
+  /**
+   * Fetch nothing, as during a rate-limit hold: a site with no fresh entry uses its stale one, or is
+   * unloaded as `rateLimited`.
+   */
+  cacheOnly?: boolean | undefined;
 }
 
 export interface RecommendationDeps {
@@ -42,7 +50,14 @@ export interface RecommendationDeps {
   cache: SiteForecastCache;
   now: () => number;
   defaults?: ScoringDefaults | undefined;
+  /** Checked before each batch. Once it is aborted, the load stops with a `LoadAbortedError`. */
+  signal?: { readonly aborted: boolean } | undefined;
+  /** Sites per batch. `FETCH_BATCH_SITES` unless set. */
+  batchSize?: number | undefined;
 }
+
+/** Sites fetched in one batch of three requests. */
+export const FETCH_BATCH_SITES = 10;
 
 /** How many days after today can be asked for. ECMWF runs about 15 days out. */
 export const MAX_DAYS_AHEAD = 14;
@@ -95,6 +110,10 @@ interface Loaded {
   day: DayKey;
   fetchedAt: number;
   fallback: FetchFailureKind | undefined;
+  /** The sites with a forecast. */
+  siteIds: ReadonlySet<string>;
+  unloaded: Unloaded | undefined;
+  rateLimitReason: string | undefined;
 }
 
 /** Which forecast to load: the main one or a single day, and the day it must cover. */
@@ -136,8 +155,69 @@ interface ToFetch {
 }
 
 /**
- * Loads each site's forecast from its fresh cache entry, and fetches the rest in one load of three
- * requests. If that fetch fails, each of those sites falls back to its stale entry, or the error is rethrown.
+ * The loaded sites' forecasts, in site order, the day they decide and the oldest fetch time.
+ * Undefined when they don't cover the day.
+ */
+function assemble(
+  sites: readonly Site[],
+  loaded: ReadonlyMap<string, Usable>,
+  source: Source,
+): Omit<Loaded, "fallback" | "unloaded" | "rateLimitReason"> | undefined {
+  // In site order, however they loaded: the first covering forecast decides the day.
+  const parts = sites.flatMap((site) => loaded.get(site.id) ?? []);
+  const forecasts = parts.flatMap((p) => p.forecasts);
+  const day = source.dayFor(forecasts);
+  if (day === undefined) return undefined;
+  const fetchedAt = Math.min(...parts.map((p) => p.fetchedAt));
+  return { forecasts, day, fetchedAt, siteIds: new Set(loaded.keys()) };
+}
+
+/** Fetches one batch into `loaded`, and its slices into `saves`. Throws if the fetch fails. */
+async function fetchBatch(
+  batch: readonly ToFetch[],
+  deps: RecommendationDeps,
+  now: number,
+  source: Source,
+  loaded: Map<string, Usable>,
+  saves: SiteForecastSave[],
+): Promise<void> {
+  const siteLaunches = batch.map(({ site }) => site.launches);
+  const { forecasts, raw } = await fetchForecasts(siteLaunches, {
+    transport: deps.transport,
+    baseURL: deps.baseURL,
+    day: source.fetchDay,
+  });
+  if (source.dayFor(forecasts) === undefined) {
+    throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
+  }
+  // One slice per site. `forecasts` is in site and launch order, so each site takes its next
+  // launch count. Splitting only feeds the cache: if it fails the fetched weather is still good,
+  // just unsaved.
+  let slices: ReturnType<typeof splitRaw> = [];
+  try {
+    slices = splitRaw(raw, siteLaunches);
+  } catch (splitError) {
+    console.warn("Could not split the forecast for the cache", splitError);
+  }
+  let start = 0;
+  batch.forEach(({ site, key }, i) => {
+    const end = start + site.launches.length;
+    loaded.set(site.id, { forecasts: forecasts.slice(start, end), fetchedAt: now });
+    start = end;
+    const slice = slices[i];
+    if (slice !== undefined) saves.push({ key, launches: site.launches, fetchedAt: now, raw: slice });
+  });
+}
+
+/**
+ * Loads each site's forecast from its fresh cache entry, and fetches the rest in batches of
+ * `batchSize`, one after another, in `request.siteIds` order. Before each batch, `onProgress` gets
+ * what has loaded so far, if anything has, and the ids still to fetch.
+ *
+ * A failed batch stops the load. Each site in it or a later batch falls back to its stale entry,
+ * or else is unloaded. With `cacheOnly`, every site to fetch is treated that way and nothing is
+ * fetched. When no site loads at all, the batch's error is rethrown, or a `RateLimitHoldError` in
+ * cache-only mode.
  */
 async function loadForecasts(
   request: RecommendationRequest,
@@ -146,6 +226,7 @@ async function loadForecasts(
   now: number,
   defaults: ScoringDefaults,
   source: Source,
+  onProgress: ((partial: Loaded, loading: readonly string[]) => void) | undefined,
 ): Promise<Loaded> {
   const snapshot = deps.cache.open();
   const maxAge = request.forceRefresh ? defaults.forcedRefreshMinIntervalMs : defaults.cacheMaxAgeMs;
@@ -167,58 +248,69 @@ async function loadForecasts(
     }
   }
 
-  let fallback: FetchFailureKind | undefined;
+  // Every commit carries all the saves and used keys so far, since a commit keeps only its own
+  // entries from eviction.
   const saves: SiteForecastSave[] = [];
-  if (toFetch.length > 0) {
-    try {
-      const siteLaunches = toFetch.map(({ site }) => site.launches);
-      const { forecasts, raw } = await fetchForecasts(siteLaunches, {
-        transport: deps.transport,
-        baseURL: deps.baseURL,
-        day: source.fetchDay,
-      });
-      if (source.dayFor(forecasts) === undefined) {
-        throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
+  // In request order, so the batches and the unloaded sites are nearest first.
+  const rank = new Map(request.siteIds.map((id, i) => [id, i]));
+  const priority = (site: Site): number => rank.get(site.id) ?? Infinity;
+  const queue = toFetch.sort((a, b) => priority(a.site) - priority(b.site));
+  let failure: { error: unknown; rest: readonly ToFetch[] } | undefined;
+  if (request.cacheOnly === true) {
+    if (queue.length > 0) failure = { error: new RateLimitHoldError(), rest: queue };
+  } else {
+    const size = deps.batchSize ?? FETCH_BATCH_SITES;
+    for (let start = 0; start < queue.length; start += size) {
+      if (deps.signal?.aborted === true) throw new LoadAbortedError();
+      const rest = queue.slice(start);
+      if (onProgress !== undefined && loaded.size > 0) {
+        const partial = assemble(sites, loaded, source);
+        if (partial !== undefined) {
+          const loading = rest.map(({ site }) => site.id);
+          onProgress({ ...partial, fallback: undefined, unloaded: undefined, rateLimitReason: undefined }, loading);
+        }
       }
-      // One slice per site. `forecasts` is in site and launch order, so each site takes its next
-      // launch count. Splitting only feeds the cache: if it fails the fetched weather is still good,
-      // just unsaved.
-      let slices: ReturnType<typeof splitRaw> = [];
       try {
-        slices = splitRaw(raw, siteLaunches);
-      } catch (splitError) {
-        console.warn("Could not split the forecast for the cache", splitError);
+        await fetchBatch(rest.slice(0, size), deps, now, source, loaded, saves);
+      } catch (error) {
+        failure = { error, rest };
+        break;
       }
-      let start = 0;
-      toFetch.forEach(({ site, key }, i) => {
-        const end = start + site.launches.length;
-        loaded.set(site.id, { forecasts: forecasts.slice(start, end), fetchedAt: now });
-        start = end;
-        const slice = slices[i];
-        if (slice !== undefined) saves.push({ key, launches: site.launches, fetchedAt: now, raw: slice });
-      });
-    } catch (error) {
-      for (const { site, key, stale } of toFetch) {
-        const usable = stale === undefined ? undefined : usableEntry(stale, site.launches, source);
-        if (usable === undefined) throw error;
+      if (start + size < queue.length) snapshot.commit({ saves, used, now });
+    }
+  }
+
+  let fallback: FetchFailureKind | undefined;
+  let unloaded: Unloaded | undefined;
+  let rateLimitReason: string | undefined;
+  if (failure !== undefined) {
+    const { error, rest } = failure;
+    const kind = fetchFailureKind(error);
+    const unloadedIds: string[] = [];
+    for (const { site, key, stale } of rest) {
+      const usable = stale === undefined ? undefined : usableEntry(stale, site.launches, source);
+      if (usable === undefined) {
+        unloadedIds.push(site.id);
+      } else {
         loaded.set(site.id, usable);
         used.push(key);
+        fallback = kind;
       }
-      console.warn("Forecast fetch failed, using the cached forecast", error);
-      fallback = fetchFailureKind(error);
     }
+    if (loaded.size === 0) throw error;
+    if (!(error instanceof RateLimitHoldError)) {
+      console.warn("Forecast fetch failed, using what loaded", error);
+    }
+    if (kind === "rateLimited" && error instanceof OpenMeteoError) rateLimitReason = error.detail;
+    if (unloadedIds.length > 0) unloaded = { siteIds: unloadedIds, kind };
   }
   snapshot.commit({ saves, used, now });
 
-  // In site order, whichever were cached: the first covering forecast decides the day.
-  const parts = sites.map((site) => loaded.get(site.id) ?? { forecasts: [], fetchedAt: now });
-  const forecasts = parts.flatMap((p) => p.forecasts);
-  const day = source.dayFor(forecasts);
-  if (day === undefined) {
+  const assembled = assemble(sites, loaded, source);
+  if (assembled === undefined) {
     throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
   }
-  const fetchedAt = Math.min(...parts.map((p) => p.fetchedAt));
-  return { forecasts, day, fetchedAt, fallback };
+  return { ...assembled, fallback, unloaded, rateLimitReason };
 }
 
 /** Where the requested day comes from. Throws `DayOutOfRangeError` for a day that can't be asked for. */
@@ -235,11 +327,16 @@ function sourceFor(request: RecommendationRequest, now: number): Source {
 
 /**
  * Loads the forecast (cache or network) for the requested sites, evaluates the open ones for the day
- * and ranks them. Unknown ids are ignored.
+ * and ranks them. Unknown ids are ignored. An open site left without a forecast has no row, and is
+ * listed in `unloaded`.
+ *
+ * `onProgress` gets a result, built the same way, for the sites loaded before each batch after the
+ * first (and before the first, when some were cached), with the ids still to fetch.
  */
 export async function getRecommendations(
   request: RecommendationRequest,
   deps: RecommendationDeps,
+  onProgress?: (result: RecommendationResult, loading: readonly string[]) => void,
 ): Promise<RecommendationResult> {
   const now = deps.now();
   const today = denverDayKey(now);
@@ -247,7 +344,8 @@ export async function getRecommendations(
   const { model } = request;
   const source = sourceFor(request, now);
   const wanted = new Set(request.siteIds);
-  // Catalog order, not request order: the request URL and the day don't depend on how ids were listed.
+  // Catalog order, not request order, so the day and the ranking don't depend on how ids were
+  // listed. The request order decides only which sites are fetched first.
   const sites = (await deps.siteProvider.sites()).filter((s) => wanted.has(s.id));
   // Only open sites are fetched. `recommendSite` drops any evaluations of a closed one.
   const open = sites.filter((s) => s.status.state === "open" && s.launches.length > 0);
@@ -258,24 +356,27 @@ export async function getRecommendations(
     return { model, day, today, dayOver: false, fetchedAt: now, fallback: undefined, sites: rankSites(recs) };
   }
 
-  const { forecasts, day, fetchedAt, fallback } = await loadForecasts(
-    request,
-    deps,
-    open,
-    now,
-    defaults,
-    source,
-  );
-  const byLaunch = new Map(forecasts.map((f) => [f.launchID, f] as const));
+  const openIds = new Set(open.map((s) => s.id));
+  const resultFor = ({ forecasts, day, fetchedAt, fallback, siteIds, unloaded, rateLimitReason }: Loaded): RecommendationResult => {
+    const byLaunch = new Map(forecasts.map((f) => [f.launchID, f] as const));
+    // An open site without a forecast, unloaded or still to fetch, has no row.
+    const recs = sites
+      .filter((site) => !openIds.has(site.id) || siteIds.has(site.id))
+      .map((site) => {
+        // Closed sites' launches weren't fetched, so they have no forecast here.
+        const evaluations = site.launches.flatMap((launch) => {
+          const forecast = byLaunch.get(launch.id);
+          return forecast === undefined ? [] : [evaluateLaunch(site, launch, forecast, day, now, model, defaults)];
+        });
+        return recommendSite(site, evaluations);
+      });
+    const dayOver = day === today && defaultDay(forecasts, now) !== today;
+    return { model, day, today, dayOver, fetchedAt, fallback, unloaded, rateLimitReason, sites: rankSites(recs) };
+  };
 
-  const recs = sites.map((site) => {
-    // Closed sites' launches weren't fetched, so they have no forecast here.
-    const evaluations = site.launches.flatMap((launch) => {
-      const forecast = byLaunch.get(launch.id);
-      return forecast === undefined ? [] : [evaluateLaunch(site, launch, forecast, day, now, model, defaults)];
-    });
-    return recommendSite(site, evaluations);
-  });
-  const dayOver = day === today && defaultDay(forecasts, now) !== today;
-  return { model, day, today, dayOver, fetchedAt, fallback, sites: rankSites(recs) };
+  const progress =
+    onProgress === undefined
+      ? undefined
+      : (partial: Loaded, loading: readonly string[]) => onProgress(resultFor(partial), loading);
+  return resultFor(await loadForecasts(request, deps, open, now, defaults, source, progress));
 }

@@ -7,11 +7,11 @@ import { BriefingSection } from "./BriefingSection";
 import { showsBriefing } from "./briefing";
 import { ResultBadge } from "./CallBadge";
 import { ForecastStatus } from "./ForecastStatus";
-import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, limitsLine, miles, siteModel, sourceLabel } from "./format";
+import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
 import type { DayKey } from "../core/time";
-import type { Recommendations } from "./useRecommendations";
+import type { Recommendations, RecommendationsState } from "./useRecommendations";
 
 function LaunchSection({ site, evaluation }: { site: Site; evaluation: LaunchEvaluation }) {
   const { launch, window } = evaluation;
@@ -38,6 +38,36 @@ function LaunchSection({ site, evaluation }: { site: Site; evaluation: LaunchEva
       <HourlyTable evaluation={evaluation} kind={site.kind} />
     </section>
   );
+}
+
+/**
+ * The status of a site page whose site isn't in the shown result. That result can be the list's
+ * while this site's own load starts or is in flight, so only a failed load with none running shows
+ * the failure. A site the load couldn't fetch shows as loading only while a retry of it runs;
+ * otherwise it waits for a scheduled retry or has failed (`retryNotice`).
+ */
+function pageStatus(
+  state: RecommendationsState,
+  siteId: string,
+  recs: Recommendations,
+): Exclude<RecommendationsState, { status: "loaded" }> {
+  if (state.status !== "loaded") return state;
+  const { result } = state;
+  const unloaded = result.unloaded?.siteIds.includes(siteId) === true ? result.unloaded : undefined;
+  if (unloaded !== undefined) {
+    const notice = retryNotice({
+      refreshing: state.refreshing,
+      autoRetry: recs.autoRetry,
+      kind: unloaded.kind,
+      reason: result.rateLimitReason ?? recs.rateLimitReason,
+    });
+    if (notice.form === "loading") return { status: "loading" };
+    // ForecastStatus decides the same way again, so a waiting notice stays waiting there.
+    const message = notice.form === "failed" ? notice.message : "";
+    return { status: "failed", kind: unloaded.kind, message };
+  }
+  if (state.refreshing || state.refreshError === undefined) return { status: "loading" };
+  return { status: "failed", ...state.refreshError };
 }
 
 /**
@@ -75,20 +105,16 @@ export function SiteDetail({
 
   const rec = state.status === "loaded" ? state.result.sites.find((r) => r.site.id === siteId) : undefined;
   if (state.status !== "loaded" || rec === undefined) {
-    // The shown result can be the list's while this site's own load starts or is in flight.
-    // Only a failed load with none running shows the failure.
-    const failure =
-      state.status === "failed"
-        ? state.message
-        : state.status === "loaded" && !state.refreshing
-          ? state.refreshError
-          : undefined;
-    const status =
-      failure === undefined ? { status: "loading" as const } : { status: "failed" as const, message: failure };
     return (
       <>
         {back}
-        <ForecastStatus state={status} retry={recs.retry} retryAt={recs.retryAt} />
+        <ForecastStatus
+          state={pageStatus(state, siteId, recs)}
+          retry={recs.retry}
+          retryAt={recs.retryAt}
+          autoRetry={recs.autoRetry}
+          rateLimitReason={recs.rateLimitReason}
+        />
       </>
     );
   }

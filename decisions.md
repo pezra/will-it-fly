@@ -2,6 +2,15 @@
 
 Architectural decisions that would be costly to reverse. Newest first.
 
+## Forecast loads are batched, and a rate limit holds every load and then retries (2026-12-01, `improve-rate-limit-handling`)
+
+Sites are fetched ten at a time, nearest first, one batch after another. A 429 stops the rest of the load: what loaded stays, and the rest wait. For 70 s after a rate limit every load is served from the cache only. Then the load re-runs by itself, up to three times while the page is visible, unless Open-Meteo's reason names an hourly, daily or monthly limit. Open-Meteo limits per IP and per minute, so a request during the hold only extends it, and one refused batch shouldn't cost the sites that already loaded.
+
+### Rejected
+- Parallel batches. They're faster, but the sites that survive a 429 would be random rather than the nearest.
+- The hook merging per-batch results. The ranking and the day would then be worked out in two layers.
+- Saving the hold across a reload. It needs the wall clock, and auto-retry makes reloading rare.
+
 ## Forecasts are fetched per site point, and each model only for what it's read for (2026-11-18, `cheaper-forecast-requests`)
 
 A site's launches share the forecast for its highest launch. Only a launch more than 1,000 ft below that gets its own forecast. Each site has one neighbor ring. Surface and pressure-level variables go in separate requests, so each model is asked only for what is read from it. A full load had cost about 560 of Open-Meteo's 600 weighted calls a minute per IP, most of it on duplicate points and model/variable pairs nobody read. Elevation is the one input that changes the forecast between a site's launches.
@@ -12,7 +21,7 @@ A site's launches share the forecast for its highest launch. Only a launch more 
 
 ## Failed forecast loads are retried once, only for network failures (2026-11-18, `improve-forecast-fetch-reliability`)
 
-A load that fails on a timeout or network error is retried once, after the page is visible again if it was hidden. HTTP errors aren't retried, and a 429 holds Retry and Refresh for 90 s. Requests give up after 5 s without headers, 20 s for the body. iOS freezes requests in a hidden page, and a full load costs about 560 of Open-Meteo's 600 weighted calls a minute per IP, so extra loads have to be rare.
+A load that fails on a timeout or network error is retried once, after the page is visible again if it was hidden. HTTP errors aren't retried, except that a 429 is retried by itself after a 70 s hold (updated 2026-12-01, `improve-rate-limit-handling`). Requests give up after 5 s without headers, 20 s for the body. iOS freezes requests in a hidden page, and a full load costs about 560 of Open-Meteo's 600 weighted calls a minute per IP, so extra loads have to be rare.
 
 ### Rejected
 - Restarting an in-flight load on resume: a second full load even when the first would land.

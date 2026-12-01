@@ -51,21 +51,25 @@ export function mergeTimes(
 }
 
 /**
- * The ids of the candidates within `maxSeconds`, in candidate order. A candidate with no time in
- * `times` is not in range; a site with no launch always is (it is never hidden, as in `applyTravel`).
+ * The ids of the candidates within `maxSeconds`, nearest first: by drive time ascending, ties in
+ * candidate order, and a site with no launch last. This order is the fetch priority, so the nearest
+ * sites are fetched first. A candidate with no time in `times` is not in range; a site with no
+ * launch always is (it is never hidden, as in `applyTravel`).
  */
 export function inRangeIds(
   candidates: readonly Site[],
   times: ReadonlyMap<string, DriveTime>,
   maxSeconds: number,
 ): string[] {
-  return candidates
-    .filter((site) => {
-      if (firstLaunchCoordinate(site) === undefined) return true;
-      const time = times.get(site.id);
-      return time !== undefined && time.seconds <= maxSeconds;
-    })
-    .map((site) => site.id);
+  const entries = candidates.flatMap((site) => {
+    if (firstLaunchCoordinate(site) === undefined) return [{ id: site.id, seconds: Infinity }];
+    const time = times.get(site.id);
+    return time !== undefined && time.seconds <= maxSeconds ? [{ id: site.id, seconds: time.seconds }] : [];
+  });
+  // Array.prototype.sort is stable, so equal times keep candidate order.
+  return entries
+    .sort((a, b) => (a.seconds < b.seconds ? -1 : a.seconds > b.seconds ? 1 : 0))
+    .map((entry) => entry.id);
 }
 
 /**
