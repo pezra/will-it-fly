@@ -1,5 +1,3 @@
-import type { TimeZone } from "../time";
-
 export type PressureLevel = 700 | 600 | 500;
 
 export const PRESSURE_LEVELS: readonly PressureLevel[] = [700, 600, 500];
@@ -11,9 +9,12 @@ export interface LevelData {
   heightM?: number | undefined;
 }
 
-/** One model's forecast for one launch for the hour starting at `time` (epoch ms). */
+/**
+ * One model's forecast for one launch for the hour starting at `time`, in the forecast point's zone.
+ * Every series of a site shares its `ZonedDateTime` instances (see `parseForecasts`).
+ */
 export interface ModelHour {
-  time: number;
+  time: Temporal.ZonedDateTime;
   tempC?: number | undefined;
   dewpointC?: number | undefined;
   precipMm?: number | undefined;
@@ -27,7 +28,7 @@ export interface ModelHour {
 }
 
 export interface NeighborWind {
-  time: number;
+  time: Temporal.ZonedDateTime;
   windMph?: number | undefined;
   windDir?: number | undefined;
 }
@@ -45,15 +46,14 @@ export interface NeighborForecast extends NeighborCenter {
   bearingDeg: number;
 }
 
+/** One day's sunrise and sunset, in the forecast point's zone. */
 export interface DaylightDay {
-  sunrise: number;
-  sunset: number;
+  sunrise: Temporal.ZonedDateTime;
+  sunset: Temporal.ZonedDateTime;
 }
 
 export interface LaunchForecast {
   launchID: string;
-  /** The zone of the launch's forecast point, which its days and hours are read in. */
-  timeZone: TimeZone;
   /** The elevation of the point these series are for: the launch's, or the higher launch's it shares. */
   pointElevationFt: number;
   ecmwf: ModelHour[];

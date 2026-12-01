@@ -87,7 +87,7 @@ describe("sendsUsage", () => {
   });
 });
 
-const NOW = Date.UTC(2026, 10, 18, 19, 0);
+const NOW = Temporal.Instant.from("2026-11-18T19:00Z");
 
 /** Fake deps that record each URL sent to the beacon and to the image fallback. */
 function fakeDeps(overrides: Partial<TrackerDeps> = {}) {

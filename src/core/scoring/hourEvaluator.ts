@@ -3,8 +3,7 @@ import { NEIGHBOR_DISTANCE_M } from "../forecast/openMeteoClient";
 import { angularDifference, arcsContain, degreesOutsideArcs } from "../sites/degreeArc";
 import type { DegreeArc, Launch, Site, WindLimits } from "../sites/site";
 import { effectiveLimits, elevationM } from "../sites/site";
-import { HOUR_MS, byTime, formatHourIn } from "../time";
-import type { TimeZone } from "../time";
+import { ONE_HOUR, byTime, formatHour, hourKey } from "../time";
 import { METERS_PER_FOOT, METERS_PER_MILE, compass, definedMax, mph } from "../units";
 import { SCORING_DEFAULTS, cloudBaseBonusM, lowCloudBaseCautionM } from "./defaults";
 import type { ScoringDefaults } from "./defaults";
@@ -142,8 +141,8 @@ export interface Reason {
 export type HourCondition = "soar" | "xc" | "sledder" | "kite";
 
 export interface HourResult {
-  /** Start of the flying hour (epoch ms), from the evaluated `ModelHour`. */
-  time: number;
+  /** Start of the flying hour, the evaluated `ModelHour`'s own `time`. */
+  time: Temporal.ZonedDateTime;
   call: HourCall;
   /** 0 to 100. No-go and no-data hours score `minScore`. */
   score: number;
@@ -642,32 +641,33 @@ export function evaluateHour(ctx: HourContext, defaults: ScoringDefaults = SCORI
  * `stormLookaheadHours` before a convective no-go at flyable ("storms forecast by HH:00").
  * A convective no-go has a precipitation no-go and max(CAPE h, CAPE h+1) at or above
  * `stormCapeJkg`. `results` are the evaluations of `hours`, matched by time; hour h+k is the result
- * at `time + k * HOUR_MS`, so a gap in the series is simply a missing hour. The reason names the hour
- * in `timeZone`, the launch's zone. No-go and no-data hours are left unchanged. Returns a new array in
- * the input order; the input is not mutated.
+ * k real hours after h, so a gap in the series is simply a missing hour, and a DST change still steps
+ * one hour at a time. The reason names the hour in the result's own zone, the launch's. No-go and
+ * no-data hours are left unchanged. Returns a new array in the input order; the input is not mutated.
  */
 export function applyStormLookahead(
   results: readonly HourResult[],
   hours: readonly ModelHour[],
-  timeZone: TimeZone,
   defaults: ScoringDefaults = SCORING_DEFAULTS,
 ): HourResult[] {
-  const resultAt = byTime(results);
   const hourAt = byTime(hours);
-  const convective = (t: number): boolean => {
-    const r = resultAt.get(t);
-    if (r === undefined || !r.reasons.some((x) => x.kind === "precipitation")) return false;
-    const cape = definedMax(hourAt.get(t)?.capeJkg, hourAt.get(t + HOUR_MS)?.capeJkg);
-    return cape !== undefined && cape >= defaults.stormCapeJkg;
-  };
+  // The convective hours, by `hourKey`. Most series have none, and then nothing is stepped through.
+  const convective = new Set<number>();
+  for (const [key, r] of byTime(results)) {
+    if (!r.reasons.some((x) => x.kind === "precipitation")) continue;
+    const next = hourAt.get(hourKey(r.time.add(ONE_HOUR)));
+    const cape = definedMax(hourAt.get(key)?.capeJkg, next?.capeJkg);
+    if (cape !== undefined && cape >= defaults.stormCapeJkg) convective.add(key);
+  }
+  if (convective.size === 0) return [...results];
 
   return results.map((r) => {
     if (r.call === "noGo" || r.call === "noData") return r;
     if (r.reasons.some((x) => x.kind === "stormsComing")) return r;
     for (let k = 1; k <= defaults.stormLookaheadHours; k++) {
-      const t = r.time + k * HOUR_MS;
-      if (!convective(t)) continue;
-      const added = reason("stormsComing", `storms forecast by ${formatHourIn(t, timeZone)}`);
+      const t = r.time.add({ hours: k });
+      if (!convective.has(hourKey(t))) continue;
+      const added = reason("stormsComing", `storms forecast by ${formatHour(t)}`);
       return finish(r, [...r.reasons, added], defaults);
     }
     return r;

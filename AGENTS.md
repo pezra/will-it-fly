@@ -16,7 +16,8 @@ npm run check
 ## Rules
 
 - `src/core` has no DOM or browser globals and imports nothing from `preact` or `src/ui`. It reaches the outside world only through the `Transport`, `KeyValueStore`, `now` and device time zone it's given.
-- Times in `src/core` are epoch milliseconds. Calendar logic goes through `src/core/time.ts`, whose helpers take a time zone, and nothing uses `Date`'s local-time getters.
+- Times are Temporal values: a time tied to a site is a `Temporal.ZonedDateTime` in the site's zone, and any other time a `Temporal.Instant`. Numbers appear only at I/O edges (Open-Meteo's unix times, stored `fetchedAt` and `usedAt`, `?now=`), converted there, and as `hourKey` map keys. Compare times with `.equals` or `compare`, never `===`, `<` or arithmetic, and never make one a `Map` or `Set` key, a preact `key` or a hook dependency. Days are `DayKey` strings, from the helpers in `src/core/time.ts`, which are the only code that uses `Date`.
+- In tests, `toEqual` and `toMatchObject` compare Temporal values with `equals`, through the equality tester in `test/support/temporal.ts`. Snapshots don't use it, so a snapshot holds plain data, with times as epoch milliseconds.
 - A change to `SCORING_DEFAULTS` or to a scoring rule updates the "How sites are scored" section of `README.md` in the same commit.
 - Tests read fixtures with Vite's `?raw` import, not `node:fs`. Open-Meteo fixtures are re-recorded with the commands in `CONTRIBUTING.md`, never edited by hand.
 - `README.md` describes the app as it is now: usage, and how it decides which sites are flyable. No history or plans, except safety caveats.

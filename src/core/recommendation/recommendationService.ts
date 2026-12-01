@@ -49,7 +49,7 @@ export interface RecommendationDeps {
   baseURL?: string | undefined;
   /** Holds each site's forecast: the main one (today and tomorrow) and single days after tomorrow. */
   cache: SiteForecastCache;
-  now: () => number;
+  now: () => Temporal.Instant;
   /** The device's time zone. Today is the device's date in it. */
   timeZone: TimeZone;
   defaults?: ScoringDefaults | undefined;
@@ -79,9 +79,13 @@ export class DayOutOfRangeError extends Error {
  * The default day, from the sunset of the first forecast that covers today (it decides for every
  * site). `todayKey` is the device's date.
  */
-function defaultDay(forecasts: readonly LaunchForecast[], now: number, todayKey: DayKey): DayKey | undefined {
-  for (const { days, timeZone } of forecasts) {
-    const today = daylightDayFor(days, todayKey, timeZone);
+function defaultDay(
+  forecasts: readonly LaunchForecast[],
+  now: Temporal.Instant,
+  todayKey: DayKey,
+): DayKey | undefined {
+  for (const { days } of forecasts) {
+    const today = daylightDayFor(days, todayKey);
     if (today !== undefined) return targetDay(now, today.sunset, todayKey);
   }
   return undefined;
@@ -93,27 +97,28 @@ function defaultDay(forecasts: readonly LaunchForecast[], now: number, todayKey:
  */
 export function resolveTargetDay(
   forecasts: readonly LaunchForecast[],
-  now: number,
+  now: Temporal.Instant,
   todayKey: DayKey,
 ): DayKey | undefined {
-  for (const { days, timeZone } of forecasts) {
-    const today = daylightDayFor(days, todayKey, timeZone);
+  for (const { days } of forecasts) {
+    const today = daylightDayFor(days, todayKey);
     if (today === undefined) continue;
     const which = targetDay(now, today.sunset, todayKey);
-    if (daylightDayFor(days, which, timeZone) !== undefined) return which;
+    if (daylightDayFor(days, which) !== undefined) return which;
   }
   return undefined;
 }
 
 /** True when some forecast has daylight for the day. */
 function covers(forecasts: readonly LaunchForecast[], day: DayKey): boolean {
-  return forecasts.some((f) => daylightDayFor(f.days, day, f.timeZone) !== undefined);
+  return forecasts.some((f) => daylightDayFor(f.days, day) !== undefined);
 }
 
 interface Loaded {
   forecasts: LaunchForecast[];
   day: DayKey;
-  fetchedAt: number;
+  /** The oldest fetch time among the loaded sites. */
+  fetchedAt: Temporal.Instant;
   fallback: FetchFailureKind | undefined;
   /** The sites with a forecast. */
   siteIds: ReadonlySet<string>;
@@ -133,7 +138,7 @@ interface Source {
 
 interface Usable {
   forecasts: LaunchForecast[];
-  fetchedAt: number;
+  fetchedAt: Temporal.Instant;
 }
 
 /** A cache entry is usable when it parses and covers the day. Otherwise it counts as no entry. */
@@ -172,8 +177,12 @@ function assemble(
   const parts = sites.flatMap((site) => loaded.get(site.id) ?? []);
   const forecasts = parts.flatMap((p) => p.forecasts);
   const day = source.dayFor(forecasts);
-  if (day === undefined) return undefined;
-  const fetchedAt = Math.min(...parts.map((p) => p.fetchedAt));
+  const [first, ...rest] = parts;
+  if (day === undefined || first === undefined) return undefined;
+  const fetchedAt = rest.reduce(
+    (oldest, p) => (Temporal.Instant.compare(p.fetchedAt, oldest) < 0 ? p.fetchedAt : oldest),
+    first.fetchedAt,
+  );
   return { forecasts, day, fetchedAt, siteIds: new Set(loaded.keys()) };
 }
 
@@ -181,7 +190,7 @@ function assemble(
 async function fetchBatch(
   batch: readonly ToFetch[],
   deps: RecommendationDeps,
-  now: number,
+  now: Temporal.Instant,
   source: Source,
   loaded: Map<string, Usable>,
   saves: SiteForecastSave[],
@@ -228,7 +237,7 @@ async function loadForecasts(
   request: RecommendationRequest,
   deps: RecommendationDeps,
   sites: readonly Site[],
-  now: number,
+  now: Temporal.Instant,
   defaults: ScoringDefaults,
   source: Source,
   onProgress: ((partial: Loaded, loading: readonly string[]) => void) | undefined,
@@ -245,7 +254,7 @@ async function loadForecasts(
     const key = source.keyFor(site.id);
     // Only a fresh entry is parsed up front. A stale one is parsed only if the fetch fails.
     const cached = snapshot.get(key, site.launches);
-    const age = cached === undefined ? undefined : now - cached.fetchedAt;
+    const age = cached === undefined ? undefined : now.since(cached.fetchedAt).total("milliseconds");
     const fresh = age !== undefined && age >= 0 && age < maxAge;
     const usable = fresh && cached !== undefined ? usableEntry(cached, site.launches, source) : undefined;
     if (usable !== undefined) {
@@ -323,7 +332,7 @@ async function loadForecasts(
  * Where the requested day comes from, given the device's `today`. Throws `DayOutOfRangeError` for a
  * day that can't be asked for.
  */
-function sourceFor(request: RecommendationRequest, now: number, today: DayKey): Source {
+function sourceFor(request: RecommendationRequest, now: Temporal.Instant, today: DayKey): Source {
   const { day } = request;
   const main = { start: today, end: addDays(today, 1) };
   if (day === undefined) return { keyFor: mainKey, dates: main, dayFor: (f) => resolveTargetDay(f, now, today) };

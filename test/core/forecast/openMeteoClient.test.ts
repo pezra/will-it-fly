@@ -13,7 +13,7 @@ import { rateLimitScope } from "../../../src/core/forecast/fetchFailure";
 import type { ForecastRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
 import type { LaunchForecast } from "../../../src/core/forecast/models";
 import type { Launch } from "../../../src/core/sites/site";
-import { DENVER, dayKeyIn, hourIn } from "../../../src/core/time";
+import { DENVER } from "../../../src/core/time";
 import { testLaunch } from "../../support/builders";
 import { RECORDED_DATES } from "../../support/fixtureWeather";
 import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
@@ -86,7 +86,10 @@ async function rejection(promise: Promise<unknown>): Promise<OpenMeteoError> {
   throw new Error("expected fetch to reject");
 }
 
-/** `value` through JSON, which writes -0 as 0 (`toEqual` tells them apart). */
+/**
+ * `value` through JSON, which writes -0 as 0 (`toEqual` tells them apart) and each Temporal value as
+ * its string, which `toEqual` can compare.
+ */
 function zeroSign(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value));
 }
@@ -246,9 +249,9 @@ describe("OpenMeteoClient", () => {
     )[0]!;
     expect(f.rrfs.map((h) => h.windMph)).toEqual([5, undefined]);
     expect(f.ecmwf.map((h) => h.windMph)).toEqual([undefined, undefined]);
-    expect(f.days).toEqual([
-      { sunrise: 1000, sunset: 4000 },
-      { sunrise: 2000, sunset: 5000 },
+    expect(f.days.map((d) => [d.sunrise.epochMilliseconds, d.sunset.epochMilliseconds])).toEqual([
+      [1000, 4000],
+      [2000, 5000],
     ]);
   });
 
@@ -256,46 +259,95 @@ describe("OpenMeteoClient", () => {
     const body = `[{"timezone":"America/Denver","hourly":{"time":[1794034800]},
       "daily":{"sunrise":[1],"sunset":[2],"sunrise_ecmwf_ifs":[10],"sunset_ecmwf_ifs":[20]}}]`;
     const f = parseForecasts(oneLaunch(body), [[launches[0]!]])[0]!;
-    expect(f.days).toEqual([{ sunrise: 10_000, sunset: 20_000 }]);
+    expect(f.days.map((d) => [d.sunrise.epochMilliseconds, d.sunset.epochMilliseconds])).toEqual([[10_000, 20_000]]);
   });
 
   it("wrongTypesAndNullTimesAreUnexpectedShape", () => {
     const one = [[launches[0]!]];
-    const parse = (surface: string): unknown => parseForecasts(oneLaunch(surface), one);
-    shapeError(() => parse('[{"hourly":{"time":[1],"wind_speed_10m_ecmwf_ifs":["x"]}}]'));
-    shapeError(() => parse('[{"hourly":{"time":[1,null]}}]'));
-    shapeError(() => parse('[{"hourly":{"wind_speed_10m_ecmwf_ifs":[1]}}]'));
-    shapeError(() => parse('[{"daily":{}}]'));
-    shapeError(() => parse('[{"hourly":{"time":[1]},"daily":{"sunrise":[null],"sunset":[2]}}]'));
-    // The levels body is held to the same checks.
-    shapeError(() =>
-      parseForecasts({ ...oneLaunch(locationsBody(1)), levels: '[{"hourly":{"time":[1794034800],"x":["x"]}}]' }, one),
+    /** The detail of the error parsing `surface`, with `levels` (the same body by default). */
+    const detail = (surface: string, levels = surface): string =>
+      shapeError(() => parseForecasts({ ...oneLaunch(surface), levels }, one)).detail;
+    const zone = '"timezone":"America/Denver"';
+    expect(detail(`[{${zone},"hourly":{"time":[1794034800],"wind_speed_10m_ecmwf_ifs":["x"]}}]`)).toContain(
+      "hourly.wind_speed_10m_ecmwf_ifs has a non-numeric value",
     );
-    shapeError(() => parseForecasts({ ...oneLaunch(locationsBody(1)), levels: '[{"daily":{}}]' }, one));
+    expect(detail(`[{${zone},"hourly":{"time":[1794034800,null]}}]`)).toBe("null timestamp");
+    expect(detail(`[{${zone},"hourly":{"wind_speed_10m_ecmwf_ifs":[1]}}]`)).toBe("point location 0 has no hourly time");
+    expect(detail(`[{${zone},"daily":{}}]`)).toBe("point location 0 has no hourly time");
+    const nullSunrise = `[{${zone},"hourly":{"time":[1794034800]},"daily":{"sunrise":[null],"sunset":[2]}}]`;
+    expect(detail(nullSunrise, locationsBody(1))).toBe("null timestamp");
+    // The levels body is held to the same checks.
+    expect(detail(locationsBody(1), `[{${zone},"hourly":{"time":[1794034800],"x":["x"]}}]`)).toContain(
+      "hourly.x has a non-numeric value",
+    );
+    expect(detail(locationsBody(1), `[{${zone},"daily":{}}]`)).toBe(
+      "point location 0 has no hourly time in the levels response",
+    );
+  });
+
+  it("aTimeThatIsNoInstantIsUnexpectedShape", () => {
+    const body = '[{"timezone":"America/Denver","hourly":{"time":[1794034800.0001]}}]';
+    const err = shapeError(() => parseForecasts({ ...oneLaunch(body), levels: body }, [[launches[0]!]]));
+    expect(err.detail).toContain("invalid timestamp");
   });
 
   it("datesDecodeToDenverLocalTime", () => {
     const f = parsed()[0]!;
     const first = f.ecmwf[0]!.time;
-    expect(dayKeyIn(first, DENVER)).toBe("2026-11-07");
-    expect(hourIn(first, DENVER)).toBe(0);
-    expect(first % 3_600_000).toBe(0);
-    expect(f.ecmwf[1]!.time - first).toBe(3_600_000);
+    expect(first.toString()).toBe("2026-11-07T00:00:00-07:00[America/Denver]");
+    expect(first.epochMilliseconds % 3_600_000).toBe(0);
+    expect(f.ecmwf[1]!.time.since(first).total("milliseconds")).toBe(3_600_000);
     const last = f.ecmwf[47]!.time;
-    expect(dayKeyIn(last, DENVER)).toBe("2026-11-08");
-    expect(hourIn(last, DENVER)).toBe(23);
+    expect(last.toString()).toBe("2026-11-08T23:00:00-07:00[America/Denver]");
     // Sunrise before sunset, both on the right local day, in the plausible range for Nov in Colorado.
     const day0 = f.days[0]!;
-    expect(day0.sunrise).toBeLessThan(day0.sunset);
-    expect(hourIn(day0.sunrise, DENVER)).toBeGreaterThanOrEqual(6);
-    expect(hourIn(day0.sunrise, DENVER)).toBeLessThanOrEqual(8);
-    expect(hourIn(day0.sunset, DENVER)).toBeGreaterThanOrEqual(16);
-    expect(hourIn(day0.sunset, DENVER)).toBeLessThanOrEqual(18);
-    expect(dayKeyIn(f.days[1]!.sunrise, DENVER)).toBe("2026-11-08");
+    expect(Temporal.ZonedDateTime.compare(day0.sunrise, day0.sunset)).toBe(-1);
+    expect(day0.sunrise.toPlainDate().toString()).toBe("2026-11-07");
+    expect(day0.sunrise.hour).toBeGreaterThanOrEqual(6);
+    expect(day0.sunrise.hour).toBeLessThanOrEqual(8);
+    expect(day0.sunset.hour).toBeGreaterThanOrEqual(16);
+    expect(day0.sunset.hour).toBeLessThanOrEqual(18);
+    expect(f.days[1]!.sunrise.toPlainDate().toString()).toBe("2026-11-08");
   });
 
-  it("eachForecastCarriesItsLocationsZone", () => {
-    expect(parsed().map((f) => f.timeZone)).toEqual(["America/Denver", "America/Denver", "America/Denver"]);
+  it("eachForecastsTimesAreInItsLocationsZone", () => {
+    for (const f of parsed()) {
+      const times = [...f.ecmwf, ...f.rrfs, ...f.neighborCenter.ecmwf, ...f.neighbors.flatMap((n) => n.rrfs)];
+      expect(new Set(times.map((h) => h.time.timeZoneId))).toEqual(new Set([DENVER]));
+      expect(new Set(f.days.flatMap((d) => [d.sunrise.timeZoneId, d.sunset.timeZoneId]))).toEqual(new Set([DENVER]));
+    }
+  });
+
+  it("aSitesSeriesShareOneSetOfTimes", () => {
+    const [glenwood, butte] = parsed();
+    const f = glenwood!;
+    expect(f.ecmwf).toHaveLength(48);
+    f.ecmwf.forEach((h, i) => {
+      expect(f.rrfs[i]!.time).toBe(h.time);
+      expect(f.neighborCenter.ecmwf[i]!.time).toBe(h.time);
+      expect(f.neighborCenter.rrfs[i]!.time).toBe(h.time);
+      for (const n of f.neighbors) {
+        expect(n.ecmwf[i]!.time).toBe(h.time);
+        expect(n.rrfs[i]!.time).toBe(h.time);
+      }
+    });
+    // Another site has its own, equal times.
+    expect(butte!.ecmwf[0]!.time).not.toBe(f.ecmwf[0]!.time);
+    expect(butte!.ecmwf[0]!.time.equals(f.ecmwf[0]!.time)).toBe(true);
+  });
+
+  it("aRingPointWithOtherHoursGetsItsOwnTimesJoinedByInstant", () => {
+    // Across a zone line, a ring point's dates start at another hour. Its winds keep their own
+    // times, in the site's zone, and match the site's hours by instant.
+    type Loc = { hourly: Record<string, (number | null)[]> };
+    const neighbors = JSON.parse(recorded.neighbors) as Loc[];
+    const east = neighbors[2]!;
+    east.hourly["time"] = east.hourly["time"]!.map((t) => (t ?? 0) + 3600);
+    const f = parseForecasts({ ...recorded, neighbors: JSON.stringify(neighbors) }, recordedSites)[0]!;
+    const shifted = f.neighbors[1]!.ecmwf;
+    expect(shifted[0]!.time).not.toBe(f.ecmwf[1]!.time);
+    expect(shifted[0]!.time.toString()).toBe(f.ecmwf[1]!.time.toString());
+    expect(f.neighbors[0]!.ecmwf[0]!.time).toBe(f.ecmwf[0]!.time);
   });
 
   it("aMissingInvalidOrMismatchedZoneIsUnexpectedShape", () => {
@@ -341,15 +393,25 @@ describe("OpenMeteoClient", () => {
   });
 
   it("wrongElementCountInAnyBodyIsUnexpectedShape", () => {
-    shapeError(() => parseForecasts(recorded, recordedSites.slice(0, 2)));
+    const detail = (raw: ForecastRaw, sites: Launch[][]): string => shapeError(() => parseForecasts(raw, sites)).detail;
+    expect(detail(recorded, recordedSites.slice(0, 2))).toBe(
+      "expected 2 surface, 2 levels and 10 neighbor locations, got 3, 3 and 15",
+    );
     // One site of all three launches: 3 points (they are far apart in elevation) but only 5 neighbors.
-    shapeError(() => parseForecasts(recorded, [launches]));
-    shapeError(() => parseForecasts({ ...recorded, surface: locationsBody(2) }, recordedSites));
-    shapeError(() => parseForecasts({ ...recorded, levels: locationsBody(2) }, recordedSites));
-    shapeError(() => parseForecasts({ ...recorded, neighbors: locationsBody(14) }, recordedSites));
+    expect(detail(recorded, [launches])).toBe("expected 3 surface, 3 levels and 5 neighbor locations, got 3, 3 and 15");
+    expect(detail({ ...recorded, surface: locationsBody(2) }, recordedSites)).toBe(
+      "expected 3 surface, 3 levels and 15 neighbor locations, got 2, 3 and 15",
+    );
+    expect(detail({ ...recorded, levels: locationsBody(2) }, recordedSites)).toBe(
+      "expected 3 surface, 3 levels and 15 neighbor locations, got 3, 2 and 15",
+    );
+    expect(detail({ ...recorded, neighbors: locationsBody(14) }, recordedSites)).toBe(
+      "expected 3 surface, 3 levels and 15 neighbor locations, got 3, 3 and 14",
+    );
     const err = shapeError(() => parseForecasts({ ...recorded, surface: "nonsense" }, recordedSites));
+    expect(err.detail).toBe("body is not valid JSON");
     expect(err.cause).toBeDefined();
-    shapeError(() => parseForecasts({ ...recorded, levels: "nonsense" }, recordedSites));
+    expect(detail({ ...recorded, levels: "nonsense" }, recordedSites)).toBe("body is not valid JSON");
   });
 
   it("differentSurfaceAndLevelsTimesAreUnexpectedShape", () => {
@@ -357,9 +419,10 @@ describe("OpenMeteoClient", () => {
     const one = [[launches[0]!]];
     const parse = (levels: string): unknown => parseForecasts({ ...oneLaunch(surface), levels }, one);
     parse('[{"timezone":"America/Denver","hourly":{"time":[1794034800,1794038400]}}]');
-    shapeError(() => parse('[{"hourly":{"time":[1794034800,1794042000]}}]'));
-    shapeError(() => parse('[{"hourly":{"time":[1794034800]}}]'));
-    shapeError(() => parse('[{"hourly":{"time":[1794034800,1794038400,1794042000]}}]'));
+    for (const times of ["[1794034800,1794042000]", "[1794034800]", "[1794034800,1794038400,1794042000]"]) {
+      const err = shapeError(() => parse(`[{"timezone":"America/Denver","hourly":{"time":${times}}}]`));
+      expect(err.detail).toBe("point location 0 has different times in the surface and levels responses");
+    }
   });
 
   it("everyHourFieldComesFromTheMatchingModelAndBody", () => {
@@ -386,17 +449,20 @@ describe("OpenMeteoClient", () => {
     );
     const t0 = 1794034800_000;
     const t1 = 1794038400_000;
+    expect([a!.ecmwf[0]!.time, a!.ecmwf[1]!.time, a!.rrfs[0]!.time, a!.rrfs[1]!.time].map((t) => t.epochMilliseconds)).toEqual(
+      [t0, t1, t0, t1],
+    );
     expect(a!.ecmwf[0]).toMatchObject({
-      time: t0, windMph: 11, tempC: 31, precipMm: 0.1, levels: { 700: { windMph: 51 } },
+      windMph: 11, tempC: 31, precipMm: 0.1, levels: { 700: { windMph: 51 } },
     });
     expect(a!.ecmwf[1]).toMatchObject({
-      time: t1, windMph: 12, tempC: 32, precipMm: 0.2, levels: { 700: { windMph: 52 } },
+      windMph: 12, tempC: 32, precipMm: 0.2, levels: { 700: { windMph: 52 } },
     });
     expect(a!.rrfs[0]).toMatchObject({
-      time: t0, windMph: 21, tempC: 41, precipMm: 0.3, levels: { 700: { windMph: 61 } },
+      windMph: 21, tempC: 41, precipMm: 0.3, levels: { 700: { windMph: 61 } },
     });
     expect(a!.rrfs[1]).toMatchObject({
-      time: t1, windMph: 22, tempC: 42, precipMm: 0.4, levels: { 700: { windMph: 62 } },
+      windMph: 22, tempC: 42, precipMm: 0.4, levels: { 700: { windMph: 62 } },
     });
     expect(b!.ecmwf[1]).toMatchObject({
       windMph: 112, tempC: 132, precipMm: 1.2, levels: { 700: { windMph: 152 } },
@@ -566,7 +632,7 @@ describe("OpenMeteoClient", () => {
     expect(rest).toEqual([]);
     expect(JSON.parse(slice!.surface)).toEqual([JSON.parse(body)]);
     expect(JSON.parse(slice!.levels)).toEqual([JSON.parse(body)]);
-    expect(parseForecasts(slice!, [[launches[0]!]])).toEqual(parseForecasts(raw, [[launches[0]!]]));
+    expect(zeroSign(parseForecasts(slice!, [[launches[0]!]]))).toEqual(zeroSign(parseForecasts(raw, [[launches[0]!]])));
   });
 
   it("splitRawCountMismatchIsUnexpectedShape", () => {
@@ -690,8 +756,35 @@ describe("OpenMeteoClient", () => {
             expect(n[model].map((h) => h.windMph)).toEqual(series(ring + 1 + k, model));
           });
         }
-        expect(f.days).toEqual([{ sunrise: (point * 1000 + 1) * 1000, sunset: (point * 1000 + 2) * 1000 }]);
+        expect(f.days.map((d) => [d.sunrise.epochMilliseconds, d.sunset.epochMilliseconds])).toEqual([
+          [(point * 1000 + 1) * 1000, (point * 1000 + 2) * 1000],
+        ]);
       });
+    });
+
+    it("aSitesPointsShareTheSitesTimes", () => {
+      const forecasts = parseForecasts(raw, sites);
+      // b/low is B's second point and b/top its first; A's launches share one point.
+      const [, low, top, , upper, lower] = forecasts;
+      low!.ecmwf.forEach((h, i) => expect(h.time).toBe(top!.ecmwf[i]!.time));
+      expect(low!.neighbors[0]!.rrfs[1]!.time).toBe(top!.rrfs[1]!.time);
+      expect(upper!.ecmwf).toBe(lower!.ecmwf);
+      expect(upper!.ecmwf[0]!.time).not.toBe(top!.ecmwf[0]!.time);
+    });
+
+    it("aPointInAnotherZoneKeepsItsOwnTimes", () => {
+      // B's second point (global point 2) reports Los Angeles, so its days start an hour later.
+      type Loc = { timezone: string; hourly: Record<string, unknown> };
+      const shift = (json: string): string => {
+        const locs = JSON.parse(json) as Loc[];
+        locs[2]!.timezone = "America/Los_Angeles";
+        locs[2]!.hourly["time"] = hours.map((t) => t + 3600);
+        return JSON.stringify(locs);
+      };
+      const [, low, top] = parseForecasts({ ...raw, surface: shift(raw.surface), levels: shift(raw.levels) }, sites);
+      expect(low!.ecmwf[0]!.time.toString()).toBe("2026-11-07T00:00:00-08:00[America/Los_Angeles]");
+      expect(top!.ecmwf[0]!.time.toString()).toBe("2026-11-07T00:00:00-07:00[America/Denver]");
+      expect(low!.days[0]!.sunrise.timeZoneId).toBe("America/Los_Angeles");
     });
 
     it("eachLaunchCarriesItsPointsElevation", () => {
@@ -725,7 +818,7 @@ describe("OpenMeteoClient", () => {
       let start = 0;
       slices.forEach((slice, i) => {
         const own = sites[i]!;
-        expect(parseForecasts(slice, [own])).toEqual(whole.slice(start, start + own.length));
+        expect(zeroSign(parseForecasts(slice, [own]))).toEqual(zeroSign(whole.slice(start, start + own.length)));
         start += own.length;
       });
     });

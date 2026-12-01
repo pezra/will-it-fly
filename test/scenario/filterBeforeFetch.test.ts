@@ -48,8 +48,7 @@ import {
  */
 
 /** 2026-11-07 11:00 MST, inside the recorded forecast. */
-const NOW = Date.UTC(2026, 10, 7, 18, 0, 0);
-const MIN_MS = 60_000;
+const NOW = Temporal.Instant.from("2026-11-07T18:00:00Z");
 const HOUR = SECONDS_PER_HOUR;
 const START: Coordinate = { latitude: 40.015, longitude: -105.27 };
 
@@ -379,12 +378,12 @@ describe("filter before fetch", () => {
     const osrmCalls = p.osrm.asked.length;
     const weatherCalls = p.weather.urls.length;
 
-    p.now = NOW + 4 * MIN_MS;
+    p.now = NOW.add({ minutes: 4 });
     await p.refresh();
     expect(p.weather.urls).toHaveLength(weatherCalls);
 
     // After five minutes Refresh refetches the same sites, still without routing.
-    p.now = NOW + 6 * MIN_MS;
+    p.now = NOW.add({ minutes: 6 });
     await p.refresh();
     expect(p.weather.fetched.at(-1)).toEqual([BOULDER, BUTTE]);
     expect(p.osrm.asked).toHaveLength(osrmCalls);

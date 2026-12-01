@@ -24,8 +24,8 @@ const USED_AT_RESOLUTION_MS = 60 * 60 * 1000;
 
 /** One site's slices of a load's responses (see `splitRaw`). */
 export interface CachedSiteForecast {
-  /** When the responses were fetched (epoch ms). */
-  fetchedAt: number;
+  /** When the responses were fetched. Stored as epoch ms. */
+  fetchedAt: Temporal.Instant;
   raw: ForecastRaw;
 }
 
@@ -38,7 +38,7 @@ export interface SiteForecastCommit {
   saves: readonly SiteForecastSave[];
   /** Keys read from this snapshot whose entries were used. */
   used: readonly string[];
-  now: number;
+  now: Temporal.Instant;
 }
 
 /** The cache as read once. Storage errors never escape. */
@@ -62,9 +62,24 @@ export function dayKey(day: DayKey, siteId: string): string {
 }
 
 interface Entry extends CachedSiteForecast {
-  /** When a load last used the entry (epoch ms), for least-recently-used eviction. */
-  usedAt: number;
+  /** When a load last used the entry, for least-recently-used eviction. Stored as epoch ms. */
+  usedAt: Temporal.Instant;
   launchesKey: string;
+}
+
+/** A stored epoch-ms time as an Instant, or undefined when it isn't one. */
+function storedInstant(value: unknown): Temporal.Instant | undefined {
+  if (typeof value !== "number" || !Number.isInteger(value)) return undefined;
+  try {
+    return Temporal.Instant.fromEpochMilliseconds(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** An entry as stored, with its times as epoch milliseconds, as `parseEntry` reads it. */
+function storedEntry({ fetchedAt, usedAt, launchesKey, raw }: Entry) {
+  return { fetchedAt: fetchedAt.epochMilliseconds, usedAt: usedAt.epochMilliseconds, launchesKey, raw };
 }
 
 /**
@@ -88,13 +103,10 @@ function launchesKey(launches: readonly Launch[]): string {
 
 function parseEntry(value: unknown): Entry | undefined {
   if (!isRecord(value)) return undefined;
-  const { fetchedAt, usedAt, launchesKey, raw } = value;
-  if (
-    typeof fetchedAt !== "number" ||
-    typeof usedAt !== "number" ||
-    typeof launchesKey !== "string" ||
-    !isRecord(raw)
-  ) {
+  const { launchesKey, raw } = value;
+  const fetchedAt = storedInstant(value["fetchedAt"]);
+  const usedAt = storedInstant(value["usedAt"]);
+  if (fetchedAt === undefined || usedAt === undefined || typeof launchesKey !== "string" || !isRecord(raw)) {
     return undefined;
   }
   const { surface, levels, neighbors } = raw;
@@ -126,7 +138,7 @@ function readEntries(store: RemovableStore): Map<string, Entry> {
 function evictionOrder([aKey, a]: [string, Entry], [bKey, b]: [string, Entry]): number {
   const aDay = aKey.startsWith("day:") ? 0 : 1;
   const bDay = bKey.startsWith("day:") ? 0 : 1;
-  return aDay - bDay || a.usedAt - b.usedAt || (aKey < bKey ? -1 : aKey > bKey ? 1 : 0);
+  return aDay - bDay || Temporal.Instant.compare(a.usedAt, b.usedAt) || (aKey < bKey ? -1 : aKey > bKey ? 1 : 0);
 }
 
 /**
@@ -155,7 +167,7 @@ export function createSiteForecastCache(store: RemovableStore): SiteForecastCach
         commit({ saves, used, now }) {
           const stale = used.some((key) => {
             const entry = snapshotEntries.get(key);
-            return entry !== undefined && now - entry.usedAt > USED_AT_RESOLUTION_MS;
+            return entry !== undefined && now.since(entry.usedAt).total("milliseconds") > USED_AT_RESOLUTION_MS;
           });
           if (saves.length === 0 && !stale) return;
 
@@ -179,8 +191,10 @@ export function createSiteForecastCache(store: RemovableStore): SiteForecastCach
             entries.delete(key);
           }
 
-          const write = (): void =>
-            store.set(SITE_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+          const write = (): void => {
+            const stored = [...entries].map(([key, entry]) => [key, storedEntry(entry)] as const);
+            store.set(SITE_CACHE_KEY, JSON.stringify(Object.fromEntries(stored)));
+          };
           try {
             write();
           } catch {

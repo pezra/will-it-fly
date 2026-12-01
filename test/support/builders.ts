@@ -1,12 +1,10 @@
 import type { RemovableStore } from "../../src/core/keyValueStore";
 import type { Reason, ReasonKind } from "../../src/core/scoring/hourEvaluator";
 import type { Launch, Site, WindLimits } from "../../src/core/sites/site";
-import { DENVER } from "../../src/core/time";
 import { METERS_PER_FOOT } from "../../src/core/units";
 import { PERFECT_LAUNCH_ELEVATION_M } from "./hourBuilder";
 
-/** The zone of every hand-built forecast: the fixture sites' zone. */
-export const TEST_ZONE = DENVER;
+export { TEST_ZONE } from "./time";
 
 /** Limits that put the perfect hour's 10 mph at ideal, with a min > 0. */
 export const TEST_LIMITS: Readonly<WindLimits> = Object.freeze({

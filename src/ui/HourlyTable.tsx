@@ -1,7 +1,7 @@
 import type { ModelHour } from "../core/forecast/models";
 import type { DaylightRow, LaunchEvaluation } from "../core/recommendation/types";
 import type { HourResult } from "../core/scoring/hourEvaluator";
-import { formatHourIn } from "../core/time";
+import { formatHour, hourKey } from "../core/time";
 import type { TimeZone } from "../core/time";
 import type { SiteKind } from "../core/sites/site";
 import { compass } from "../core/units";
@@ -66,11 +66,11 @@ function ReasonList({ result, label }: { result: HourResult; label: string }) {
 }
 
 /** One body cell: the column's value from the primary or check side of the row. */
-function Cell({ column, row, timeZone }: { column: HourlyColumn; row: DaylightRow; timeZone: TimeZone }) {
+function Cell({ column, row }: { column: HourlyColumn; row: DaylightRow }) {
   const side = column.side === "check" ? row.check : row.primary;
   switch (column.value) {
     case "time":
-      return <th scope="row">{formatHourIn(row.time, timeZone)}</th>;
+      return <th scope="row">{formatHour(row.time)}</th>;
     case "call":
       return (
         <td>
@@ -110,11 +110,11 @@ export function HourlyTable({
   kind: SiteKind;
   deviceZone: TimeZone;
 }) {
-  const { launch, daylight, model, timeZone } = evaluation;
+  const { launch, daylight, model } = evaluation;
   const columns = hourlyColumns(model, kind);
   const first = daylight[0];
   if (first === undefined) return <p class="note">No daylight hours left in this forecast.</p>;
-  const suffix = zoneSuffix(timeZone, deviceZone, first.time);
+  const suffix = zoneSuffix(first.time, deviceZone);
 
   return (
     <>
@@ -129,9 +129,9 @@ export function HourlyTable({
           </thead>
           <tbody>
             {daylight.map((row) => (
-              <tr key={row.time} class={row.primary.result.call === "noData" ? "no-data" : undefined}>
+              <tr key={hourKey(row.time)} class={row.primary.result.call === "noData" ? "no-data" : undefined}>
                 {columns.map((column) => (
-                  <Cell key={column.header} column={column} row={row} timeZone={timeZone} />
+                  <Cell key={column.header} column={column} row={row} />
                 ))}
               </tr>
             ))}
@@ -149,7 +149,7 @@ export function HourlyTable({
       <h4>Why, hour by hour</h4>
       <ul class="reasons">
         {daylight.map(({ time, primary }) => (
-          <ReasonList key={time} result={primary.result} label={formatHourIn(time, timeZone)} />
+          <ReasonList key={hourKey(time)} result={primary.result} label={formatHour(time)} />
         ))}
       </ul>
     </>

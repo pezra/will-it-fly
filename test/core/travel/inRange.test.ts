@@ -18,6 +18,7 @@ import {
 import type { TravelStage } from "../../../src/core/travel/inRange";
 import { SECONDS_PER_HOUR } from "../../../src/core/units";
 import { testLaunch, testSite } from "../../support/builders";
+import { instant } from "../../support/time";
 
 const START: Coordinate = { latitude: 40.015, longitude: -105.27 };
 const OTHER_START: Coordinate = { latitude: 39.19, longitude: -106.82 };
@@ -268,7 +269,7 @@ describe("containsSites", () => {
     day: "2026-11-07",
     today: "2026-11-07",
     dayOver: false,
-    fetchedAt: 0,
+    fetchedAt: instant("2026-11-07T18:00Z"),
     fallback: undefined,
     sites: sites.map((site) => ({ site, call: "noGo", launches: [] })),
   });

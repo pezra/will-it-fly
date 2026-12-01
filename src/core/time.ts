@@ -3,63 +3,26 @@ export type TimeZone = string;
 
 export const DENVER: TimeZone = "America/Denver";
 
-type PartType = "year" | "month" | "day" | "hour";
-
-const partsFormats = new Map<TimeZone, Intl.DateTimeFormat>();
-
-function partsFormat(zone: TimeZone): Intl.DateTimeFormat {
-  let format = partsFormats.get(zone);
-  if (format === undefined) {
-    format = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-    });
-    partsFormats.set(zone, format);
-  }
-  return format;
+/** Calendar day of `instant` in `zone`, as "YYYY-MM-DD". */
+export function dayKeyIn(instant: Temporal.Instant, zone: TimeZone): DayKey {
+  return instant.toZonedDateTimeISO(zone).toPlainDate().toString();
 }
 
-/** The calendar parts of ms in `zone`, from a single `formatToParts` call. */
-function parts(ms: number, zone: TimeZone): Record<PartType, string> {
-  const found = new Map<string, string>(
-    partsFormat(zone)
-      .formatToParts(ms)
-      .map((p) => [p.type, p.value]),
-  );
-  const get = (type: PartType): string => {
-    const value = found.get(type);
-    if (value === undefined) throw new Error(`Intl returned no ${type} part`);
-    return value;
-  };
-  return { year: get("year"), month: get("month"), day: get("day"), hour: get("hour") };
+/** "HH:00" for the hour containing `time`, in its own zone. */
+export function formatHour(time: Temporal.ZonedDateTime): string {
+  return `${String(time.hour).padStart(2, "0")}:00`;
 }
 
-/** Calendar day in `zone`, as "YYYY-MM-DD". */
-export function dayKeyIn(ms: number, zone: TimeZone): DayKey {
-  const { year, month, day } = parts(ms, zone);
-  return `${year}-${month}-${day}`;
-}
-
-/** Hour of day (0-23) in `zone`. */
-export function hourIn(ms: number, zone: TimeZone): number {
-  return Number(parts(ms, zone).hour);
-}
-
-/** "HH:00" for the hour containing ms in `zone`. */
-export function formatHourIn(ms: number, zone: TimeZone): string {
-  return `${String(hourIn(ms, zone)).padStart(2, "0")}:00`;
-}
-
-/** The short name of `zone` at ms ("PST", "GMT+1"), in `locale` (the runtime's default when omitted). */
-export function zoneAbbreviation(ms: number, zone: TimeZone, locale?: string): string {
-  const name = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "short" })
-    .formatToParts(ms)
+/**
+ * The short name of `time`'s zone at that time ("PST", "GMT+1"), in `locale` (the runtime's default
+ * when omitted).
+ */
+export function zoneAbbreviation(time: Temporal.ZonedDateTime, locale?: string): string {
+  // `Intl.DateTimeFormat` can't format a ZonedDateTime, so it gets the epoch milliseconds.
+  const name = new Intl.DateTimeFormat(locale, { timeZone: time.timeZoneId, timeZoneName: "short" })
+    .formatToParts(time.epochMilliseconds)
     .find((p) => p.type === "timeZoneName");
-  if (name === undefined) throw new Error(`Intl returned no time zone name for ${zone}`);
+  if (name === undefined) throw new Error(`Intl returned no time zone name for ${time.timeZoneId}`);
   return name.value;
 }
 
@@ -74,12 +37,23 @@ export function isTimeZone(value: string): boolean {
   }
 }
 
-/** One hour in milliseconds. */
-export const HOUR_MS = 3_600_000;
+/**
+ * One hour of exact time, to step a `ZonedDateTime` by, so a DST change still steps one real hour.
+ * A `Duration` rather than `{ hours: 1 }`, which the polyfill parses on every call.
+ */
+export const ONE_HOUR = Temporal.Duration.from({ hours: 1 });
 
-/** Indexes items by their `time`. A later item with the same time wins. */
-export function byTime<T extends { time: number }>(items: readonly T[]): Map<number, T> {
-  return new Map(items.map((item) => [item.time, item] as const));
+/**
+ * The key that indexes an hour by its time in a map or set: its epoch milliseconds. Temporal values
+ * compare by identity there, so they are never keys themselves. Never stored as a value.
+ */
+export function hourKey(time: Temporal.ZonedDateTime): number {
+  return time.epochMilliseconds;
+}
+
+/** Indexes items by the `hourKey` of their `time`. A later item with the same time wins. */
+export function byTime<T extends { time: Temporal.ZonedDateTime }>(items: readonly T[]): Map<number, T> {
+  return new Map(items.map((item) => [hourKey(item.time), item] as const));
 }
 
 /** A "YYYY-MM-DD" calendar day in some time zone, as from `dayKeyIn`. */
@@ -112,21 +86,24 @@ export function isDayKey(key: string): boolean {
   return utcNoon(key) !== undefined;
 }
 
+/** One calendar day in milliseconds, for stepping a UTC noon. */
+const DAY_MS = 86_400_000;
+
 /** The day key `days` calendar days after `key` (calendar arithmetic, so DST never shifts it). */
 export function addDays(key: DayKey, days: number): DayKey {
-  return new Date(dayKeyNoon(key) + days * 24 * HOUR_MS).toISOString().slice(0, 10);
+  return new Date(dayKeyNoon(key) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** The Monday of the Denver week (ISO, Monday start) containing ms, as a day key. */
-export function denverWeekKey(ms: number): DayKey {
-  const key = dayKeyIn(ms, DENVER);
+/** The Monday of the Denver week (ISO, Monday start) containing `instant`, as a day key. */
+export function denverWeekKey(instant: Temporal.Instant): DayKey {
+  const key = dayKeyIn(instant, DENVER);
   const sinceMonday = (new Date(dayKeyNoon(key)).getUTCDay() + 6) % 7;
   return addDays(key, -sinceMonday);
 }
 
-/** The Denver calendar month containing ms, as "YYYY-MM". */
-export function denverMonthKey(ms: number): string {
-  return dayKeyIn(ms, DENVER).slice(0, 7);
+/** The Denver calendar month containing `instant`, as "YYYY-MM". */
+export function denverMonthKey(instant: Temporal.Instant): string {
+  return dayKeyIn(instant, DENVER).slice(0, 7);
 }
 
 const dayLabelFormat = new Intl.DateTimeFormat("en-US", {

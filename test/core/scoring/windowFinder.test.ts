@@ -9,12 +9,12 @@ import {
   windowLabel,
 } from "../../../src/core/scoring/windowFinder";
 import type { Confidence } from "../../../src/core/scoring/windowFinder";
-import { DENVER, HOUR_MS, byTime, formatHourIn } from "../../../src/core/time";
-import { TEST_ZONE } from "../../support/builders";
+import { DENVER, byTime, formatHour } from "../../../src/core/time";
+import { instant, zdt } from "../../support/time";
 
 // 2026-06-15, MDT (UTC-6). Denver hour h is (h + 6):00Z.
-const at = (h: number): number => Date.UTC(2026, 5, 15, h + 6);
-const DAY = { sunrise: at(6) + 40 * 60_000, sunset: at(20) + 10 * 60_000 };
+const at = (h: number): Temporal.ZonedDateTime => zdt("2026-06-15T06:00Z").add({ hours: h });
+const DAY = { sunrise: at(6).add({ minutes: 40 }), sunset: at(20).add({ minutes: 10 }) };
 
 function hr(
   h: number,
@@ -39,53 +39,56 @@ function rrfsHr(h: number, agrees: boolean, call: HourCall = "good"): HourResult
   return hr(h, call, 80, { speedMph: 10, dirDeg: agrees ? 270 : 90 });
 }
 
-const NOW_EARLY = at(0);
+const NOW_EARLY = at(0).toInstant();
 
 describe("windowLabel", () => {
-  it("labels the window's hours in the given zone", () => {
+  it("labels the window's hours in its own zone", () => {
     // 2026-01-15 18:00Z to 21:00Z is 10:00 to 13:00 in Los Angeles and 11:00 to 14:00 in Denver.
-    const w = { start: Date.UTC(2026, 0, 15, 18), end: Date.UTC(2026, 0, 15, 21) };
-    expect(windowLabel(w, "America/Los_Angeles")).toBe("10:00–13:00");
-    expect(windowLabel(w, DENVER)).toBe("11:00–14:00");
+    const windowIn = (zone: string) => ({ start: zdt("2026-01-15T18:00Z", zone), end: zdt("2026-01-15T21:00Z", zone) });
+    expect(windowLabel(windowIn("America/Los_Angeles"))).toBe("10:00–13:00");
+    expect(windowLabel(windowIn(DENVER))).toBe("11:00–14:00");
   });
 });
 
 describe("targetDay", () => {
   it("is today before sunset and at sunset, tomorrow after", () => {
-    expect(targetDay(DAY.sunset - 1, DAY.sunset, "2026-06-15")).toBe("2026-06-15");
-    expect(targetDay(DAY.sunset, DAY.sunset, "2026-06-15")).toBe("2026-06-15");
-    expect(targetDay(DAY.sunset + 1, DAY.sunset, "2026-06-15")).toBe("2026-06-16");
+    const sunset = DAY.sunset.toInstant();
+    expect(targetDay(sunset.subtract({ milliseconds: 1 }), DAY.sunset, "2026-06-15")).toBe("2026-06-15");
+    expect(targetDay(sunset, DAY.sunset, "2026-06-15")).toBe("2026-06-15");
+    expect(targetDay(sunset.add({ milliseconds: 1 }), DAY.sunset, "2026-06-15")).toBe("2026-06-16");
   });
 });
 
 describe("daylightDayFor", () => {
-  const tomorrow = { sunrise: DAY.sunrise + 24 * HOUR_MS, sunset: DAY.sunset + 24 * HOUR_MS };
+  const tomorrow = { sunrise: DAY.sunrise.add({ hours: 24 }), sunset: DAY.sunset.add({ hours: 24 }) };
   const days = [DAY, tomorrow];
 
   it("picks the entry by Denver day key", () => {
-    expect(daylightDayFor(days, "2026-06-15", TEST_ZONE)).toBe(DAY);
-    expect(daylightDayFor(days, "2026-06-16", TEST_ZONE)).toBe(tomorrow);
+    expect(daylightDayFor(days, "2026-06-15")).toBe(DAY);
+    expect(daylightDayFor(days, "2026-06-16")).toBe(tomorrow);
   });
 
   it("is undefined when the day isn't in the response", () => {
-    expect(daylightDayFor([DAY], "2026-06-16", TEST_ZONE)).toBeUndefined();
-    expect(daylightDayFor([tomorrow], "2026-06-15", TEST_ZONE)).toBeUndefined();
-    expect(daylightDayFor([], "2026-06-15", TEST_ZONE)).toBeUndefined();
-    expect(daylightDayFor(days, "2026-06-17", TEST_ZONE)).toBeUndefined();
+    expect(daylightDayFor([DAY], "2026-06-16")).toBeUndefined();
+    expect(daylightDayFor([tomorrow], "2026-06-15")).toBeUndefined();
+    expect(daylightDayFor([], "2026-06-15")).toBeUndefined();
+    expect(daylightDayFor(days, "2026-06-17")).toBeUndefined();
   });
 
-  it("matches the sunrise's day key in the given zone", () => {
+  it("matches the sunrise's day key in the sunrise's own zone", () => {
     // 07:30Z is 23:30 on Jan 14 in Los Angeles but 00:30 on Jan 15 in Denver.
-    const la = { sunrise: Date.UTC(2026, 0, 15, 7, 30), sunset: Date.UTC(2026, 0, 15, 17) };
-    expect(daylightDayFor([la], "2026-01-14", "America/Los_Angeles")).toBe(la);
-    expect(daylightDayFor([la], "2026-01-15", "America/Los_Angeles")).toBeUndefined();
-    expect(daylightDayFor([la], "2026-01-15", DENVER)).toBe(la);
+    const dayIn = (zone: string) => ({ sunrise: zdt("2026-01-15T07:30Z", zone), sunset: zdt("2026-01-15T17:00Z", zone) });
+    const la = dayIn("America/Los_Angeles");
+    const denver = dayIn(DENVER);
+    expect(daylightDayFor([la], "2026-01-14")).toBe(la);
+    expect(daylightDayFor([la], "2026-01-15")).toBeUndefined();
+    expect(daylightDayFor([denver], "2026-01-15")).toBe(denver);
   });
 });
 
 describe("daylightHours", () => {
   const all = Array.from({ length: 24 }, (_, h) => hr(h, "good"));
-  const hoursOf = (rs: HourResult[]): number[] => rs.map((r) => (r.time - at(0)) / HOUR_MS);
+  const hoursOf = (rs: HourResult[]): number[] => rs.map((r) => r.time.since(at(0)).hours);
 
   it("before sunrise, all of today's daylight counts: start >= sunrise and < sunset", () => {
     // Sunrise 06:40, so the 06:00 hour starts before sunrise and is out. Sunset 20:10 keeps 20:00.
@@ -100,28 +103,28 @@ describe("daylightHours", () => {
   });
 
   it("at 11:30 the hour containing now counts and hour 10 doesn't", () => {
-    const got = hoursOf(daylightHours(all, DAY, at(11) + 30 * 60_000));
+    const got = hoursOf(daylightHours(all, DAY, at(11).add({ minutes: 30 }).toInstant()));
     expect(got[0]).toBe(11);
     expect(got).not.toContain(10);
   });
 
   it("at exactly 11:00 hour 11 is the first", () => {
-    expect(hoursOf(daylightHours(all, DAY, at(11)))[0]).toBe(11);
+    expect(hoursOf(daylightHours(all, DAY, at(11).toInstant()))[0]).toBe(11);
   });
 
   it("now between sunrise and the first whole hour doesn't revive the pre-sunrise hour", () => {
-    expect(hoursOf(daylightHours(all, DAY, at(6) + 50 * 60_000))[0]).toBe(7);
+    expect(hoursOf(daylightHours(all, DAY, at(6).add({ minutes: 50 }).toInstant()))[0]).toBe(7);
   });
 
   it("after sunset the target is tomorrow, using tomorrow's daylight hours", () => {
-    const tomorrow = { sunrise: DAY.sunrise + 24 * HOUR_MS, sunset: DAY.sunset + 24 * HOUR_MS };
-    const now = DAY.sunset + 30 * 60_000;
+    const tomorrow = { sunrise: DAY.sunrise.add({ hours: 24 }), sunset: DAY.sunset.add({ hours: 24 }) };
+    const now = DAY.sunset.add({ minutes: 30 }).toInstant();
     const which = targetDay(now, DAY.sunset, "2026-06-15");
     expect(which).toBe("2026-06-16");
-    const day = daylightDayFor([DAY, tomorrow], which, TEST_ZONE);
+    const day = daylightDayFor([DAY, tomorrow], which);
     expect(day).toBe(tomorrow);
     const twoDays = Array.from({ length: 48 }, (_, h) => hr(h, "good"));
-    const got = daylightHours(twoDays, tomorrow, now).map((r) => (r.time - at(0)) / HOUR_MS);
+    const got = daylightHours(twoDays, tomorrow, now).map((r) => r.time.since(at(0)).hours);
     expect(got[0]).toBe(31);
     expect(got[got.length - 1]).toBe(44);
   });
@@ -145,8 +148,8 @@ describe("findBestWindow", () => {
 
   it("an all-flyable run is a window", () => {
     const w = find([hr(10, "flyable"), hr(11, "flyable"), hr(12, "flyable")]);
-    expect(w?.start).toBe(at(10));
-    expect(w?.end).toBe(at(13));
+    expect(w?.start.toString()).toBe(at(10).toString());
+    expect(w?.end.toString()).toBe(at(13).toString());
   });
 
   it("a higher-scoring good run beats a lower-scoring flyable run", () => {
@@ -159,7 +162,7 @@ describe("findBestWindow", () => {
       hr(14, "good", 80),
       hr(15, "good", 80),
     ]);
-    expect(w?.start).toBe(at(13));
+    expect(w?.start.toString()).toBe(at(13).toString());
   });
 
   it("an all-noGo day has no window", () => {
@@ -168,15 +171,15 @@ describe("findBestWindow", () => {
 
   it("a run with one good hour among flyable hours is a window, flyable edges kept", () => {
     const w = find([hr(9, "flyable"), hr(10, "good"), hr(11, "flyable")]);
-    expect(w?.start).toBe(at(9));
-    expect(w?.end).toBe(at(12));
+    expect(w?.start.toString()).toBe(at(9).toString());
+    expect(w?.end.toString()).toBe(at(12).toString());
     expect(w?.hours.length).toBe(3);
   });
 
   it("start is the first hour's start, end is the last hour's start plus an hour", () => {
     const w = find([hr(11, "good"), hr(12, "good"), hr(13, "good")]);
-    expect(w?.start).toBe(at(11));
-    expect(w?.end).toBe(at(14));
+    expect(w?.start.toString()).toBe(at(11).toString());
+    expect(w?.end.toString()).toBe(at(14).toString());
   });
 
   it("a 1-hour run gets weight 0.6", () => {
@@ -206,7 +209,7 @@ describe("findBestWindow", () => {
       hr(13, "good", 90),
       hr(14, "good", 90),
     ]);
-    expect(w?.start).toBe(at(12));
+    expect(w?.start.toString()).toBe(at(12).toString());
   });
 
   it("a short high-scoring run can lose to a longer run", () => {
@@ -217,7 +220,7 @@ describe("findBestWindow", () => {
       hr(11, "good", 70),
       hr(12, "good", 70),
     ]);
-    expect(w?.start).toBe(at(10));
+    expect(w?.start.toString()).toBe(at(10).toString());
   });
 
   it("when two runs tie, the earlier one wins", () => {
@@ -230,7 +233,7 @@ describe("findBestWindow", () => {
       hr(13, "good", 70),
       hr(14, "good", 70),
     ]);
-    expect(w?.start).toBe(at(8));
+    expect(w?.start.toString()).toBe(at(8).toString());
   });
 
   it("a noGo hour splits a run", () => {
@@ -240,14 +243,14 @@ describe("findBestWindow", () => {
 
   it("a no-data hour splits a run", () => {
     const w = find([hr(10, "good"), hr(11, "good"), hr(12, "noData"), hr(13, "good")]);
-    expect(w?.start).toBe(at(10));
-    expect(w?.end).toBe(at(12));
+    expect(w?.start.toString()).toBe(at(10).toString());
+    expect(w?.end.toString()).toBe(at(12).toString());
   });
 
   it("a missing hour (gap in the array) splits a run", () => {
     const w = find([hr(10, "good", 80), hr(11, "good", 80), hr(13, "good", 80), hr(14, "good", 50)]);
-    expect(w?.start).toBe(at(10));
-    expect(w?.end).toBe(at(12));
+    expect(w?.start.toString()).toBe(at(10).toString());
+    expect(w?.end.toString()).toBe(at(12).toString());
   });
 
   it("only daylight hours are considered", () => {
@@ -255,8 +258,8 @@ describe("findBestWindow", () => {
   });
 
   it("only hours from now onward are considered today", () => {
-    const w = find([hr(9, "good"), hr(10, "good"), hr(11, "good"), hr(12, "good")], [], at(11) + 30 * 60_000);
-    expect(w?.start).toBe(at(11));
+    const w = find([hr(9, "good"), hr(10, "good"), hr(11, "good"), hr(12, "good")], [], at(11).add({ minutes: 30 }).toInstant());
+    expect(w?.start.toString()).toBe(at(11).toString());
   });
 
   describe("confidence", () => {
@@ -340,7 +343,7 @@ describe("findBestWindow", () => {
   it("takes the daylight hours as given and doesn't reselect them", () => {
     // Hours 3 and 4 are before DAY's sunrise; daylightHours would drop them, findBestWindow doesn't.
     const w = findBestWindow([hr(3, "good"), hr(4, "good")], new Map());
-    expect(w?.start).toBe(at(3));
+    expect(w?.start.toString()).toBe(at(3).toString());
     expect(w?.hours.length).toBe(2);
   });
 
@@ -376,7 +379,7 @@ describe("findBestWindow", () => {
         withReasons(11, "flyable", [caution]),
         hr(12, "good", 90),
       ]);
-      expect(w?.start).toBe(at(10));
+      expect(w?.start.toString()).toBe(at(10).toString());
       expect(w?.warnings).toEqual([]);
     });
   });
@@ -453,9 +456,9 @@ describe("findBestWindow", () => {
 describe("DST fall-back (2026-11-01, 25-hour day)", () => {
   // Denver midnight is 06:00Z (MDT). At 02:00 MDT clocks go back to 01:00 MST, so local hours
   // run 0,1,1,2,...,23. Sunrise 06:20 MST (13:20Z), sunset 16:50 MST (23:50Z).
-  const midnight = Date.UTC(2026, 10, 1, 6);
-  const dayHours = Array.from({ length: 25 }, (_, i) => midnight + i * HOUR_MS);
-  const day = { sunrise: Date.UTC(2026, 10, 1, 13, 20), sunset: Date.UTC(2026, 10, 1, 23, 50) };
+  const midnight = zdt("2026-11-01T06:00Z");
+  const dayHours = Array.from({ length: 25 }, (_, i) => midnight.add({ hours: i }));
+  const day = { sunrise: zdt("2026-11-01T13:20Z"), sunset: zdt("2026-11-01T23:50Z") };
   const results = dayHours.map((time): HourResult => ({
     time,
     call: "good",
@@ -467,42 +470,46 @@ describe("DST fall-back (2026-11-01, 25-hour day)", () => {
   }));
 
   it("labels a window from 18Z to 21Z as 11:00-14:00 local", () => {
-    const sel = results.filter((r) => r.time >= Date.UTC(2026, 10, 1, 18) && r.time < Date.UTC(2026, 10, 1, 21));
-    const w = findBestWindow(daylightHours(sel, day, Date.UTC(2026, 10, 1, 7)), new Map());
+    const from = zdt("2026-11-01T18:00Z");
+    const to = zdt("2026-11-01T21:00Z");
+    const sel = results.filter(
+      (r) => Temporal.ZonedDateTime.compare(r.time, from) >= 0 && Temporal.ZonedDateTime.compare(r.time, to) < 0,
+    );
+    const w = findBestWindow(daylightHours(sel, day, instant("2026-11-01T07:00Z")), new Map());
     expect(w).toBeDefined();
-    expect(windowLabel(w!, TEST_ZONE)).toBe("11:00–14:00");
+    expect(windowLabel(w!)).toBe("11:00–14:00");
   });
 
   it("labels the daylight hours after the change in MST", () => {
-    const w = findBestWindow(daylightHours(results, day, midnight), new Map());
+    const w = findBestWindow(daylightHours(results, day, midnight.toInstant()), new Map());
     // First daylight hour is 14Z (07:00 MST); last is 23Z (16:00 MST).
-    expect(windowLabel(w!, TEST_ZONE)).toBe("07:00–17:00");
+    expect(windowLabel(w!)).toBe("07:00–17:00");
     expect(w!.hours.length).toBe(10);
   });
 
   it("a window across the repeated hour: 06Z-09Z labels 00:00-03:00 and shows 01:00 twice", () => {
     // 06Z is 00:00 MDT, 07Z is 01:00 MDT, 08Z is 01:00 MST (the change), 09Z is 02:00 MST.
-    const early = { sunrise: midnight, sunset: midnight + 4 * HOUR_MS };
-    const w = findBestWindow(daylightHours(results, early, midnight), new Map());
-    expect(w?.hours.map((h) => h.time)).toEqual(dayHours.slice(0, 4));
-    expect(windowLabel(w!, TEST_ZONE)).toBe("00:00–03:00");
-    expect(formatHourIn(w!.hours[1]!.time, DENVER)).toBe("01:00");
-    expect(formatHourIn(w!.hours[2]!.time, DENVER)).toBe("01:00");
+    const early = { sunrise: midnight, sunset: midnight.add({ hours: 4 }) };
+    const w = findBestWindow(daylightHours(results, early, midnight.toInstant()), new Map());
+    expect(w?.hours.map((h) => h.time.toString())).toEqual(dayHours.slice(0, 4).map((t) => t.toString()));
+    expect(windowLabel(w!)).toBe("00:00–03:00");
+    expect(formatHour(w!.hours[1]!.time)).toBe("01:00");
+    expect(formatHour(w!.hours[2]!.time)).toBe("01:00");
   });
 
   it("daylight selection and day lookup use the Denver calendar", () => {
-    const nextDay = { sunrise: day.sunrise + 24 * HOUR_MS, sunset: day.sunset + 24 * HOUR_MS };
-    const now = Date.UTC(2026, 10, 1, 5, 30); // 23:30 MDT on Oct 31
-    expect(daylightDayFor([nextDay, day], "2026-11-01", TEST_ZONE)).toBe(day);
-    expect(daylightDayFor([day, nextDay], "2026-10-31", TEST_ZONE)).toBeUndefined();
+    const nextDay = { sunrise: day.sunrise.add({ hours: 24 }), sunset: day.sunset.add({ hours: 24 }) };
+    const now = instant("2026-11-01T05:30Z"); // 23:30 MDT on Oct 31
+    expect(daylightDayFor([nextDay, day], "2026-11-01")).toBe(day);
+    expect(daylightDayFor([day, nextDay], "2026-10-31")).toBeUndefined();
     const sel = daylightHours(results, day, now);
     expect(sel.length).toBe(10);
   });
 
   it("after sunset on Oct 31 the target is Nov 1", () => {
-    const oct31 = { sunrise: Date.UTC(2026, 9, 31, 13, 20), sunset: Date.UTC(2026, 9, 31, 23, 55) };
-    const now = oct31.sunset + 3 * HOUR_MS;
+    const oct31 = { sunrise: zdt("2026-10-31T13:20Z"), sunset: zdt("2026-10-31T23:55Z") };
+    const now = oct31.sunset.add({ hours: 3 }).toInstant();
     expect(targetDay(now, oct31.sunset, "2026-10-31")).toBe("2026-11-01");
-    expect(daylightDayFor([oct31, day], "2026-11-01", TEST_ZONE)).toBe(day);
+    expect(daylightDayFor([oct31, day], "2026-11-01")).toBe(day);
   });
 });

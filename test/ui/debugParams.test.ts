@@ -20,10 +20,18 @@ describe("parseDebugParams", () => {
     });
   });
   it("reads now as an ISO time and ignores a bad one", () => {
-    expect(parseDebugParams("?now=2026-11-08T15:00:00Z")).toEqual({
-      now: Date.parse("2026-11-08T15:00:00Z"),
-    });
+    const { now, ...rest } = parseDebugParams("?now=2026-11-08T15:00:00Z");
+    expect(rest).toEqual({});
+    expect(now?.toString()).toBe("2026-11-08T15:00:00Z");
     expect(parseDebugParams("?now=yesterday")).toEqual({});
+  });
+  it("reads now with an offset as the instant it names", () => {
+    // 18:30 at -07:00 is 01:30Z the next day.
+    expect(parseDebugParams("?now=2026-11-08T18:30:00-07:00").now?.toString()).toBe("2026-11-09T01:30:00Z");
+    expect(parseDebugParams("?now=2026-11-08T18:30:00-07:00").now?.epochMilliseconds).toBe(1_794_187_800_000);
+  });
+  it("ignores a now with no offset, which names no instant", () => {
+    expect(parseDebugParams("?now=2026-11-08T18:30:00")).toEqual({});
   });
   it("reads a fake location only when both parts are numbers", () => {
     expect(parseDebugParams("?lat=40.015&lon=-105.27")).toEqual({

@@ -13,13 +13,14 @@ import neighborsURL from "../../fixtures/openmeteo-neighbors.url.txt?raw";
 import surfaceURL from "../../fixtures/openmeteo-surface.url.txt?raw";
 import { TEST_ZONE, mapStore } from "../../support/builders";
 import { BOULDER, BUTTE, GLENWOOD, fixtureSites } from "../../support/fixtureWeather";
+import { instant } from "../../support/time";
 
 // Pins the ECMWF-primary output (calls, scores, reasons, windows, ranking) of the recorded forecast
 // so a change to how the models' roles are chosen can't move it by accident. The snapshot must not
 // change except to follow a rename or a deliberate scoring change.
 
 /** 2026-11-07 11:00 MST. The fixture covers Nov 7 and Nov 8. */
-const NOW = Date.UTC(2026, 10, 7, 18, 0, 0);
+const NOW = instant("2026-11-07T18:00:00Z");
 const DAYS = ["2026-11-07", "2026-11-08"] as const;
 
 // Hourly index 0 is 2026-11-07 00:00 MST, so Nov 8 07:00 MST (14:00 UTC) is index 31.
@@ -114,9 +115,22 @@ function pinHour(r: HourResult | undefined): { call: string; score: number; kind
   return r === undefined ? null : { call: r.call, score: r.score, kinds: r.reasons.map((x) => x.kind) };
 }
 
+/**
+ * Throws unless `value` is plain data: primitives, arrays and plain objects. A Temporal value has no
+ * own enumerable fields, so it would snapshot as an empty object and pin nothing.
+ */
+function plainData<T>(value: T, path = "pin"): T {
+  if (value === null || typeof value !== "object") return value;
+  const proto = Object.getPrototypeOf(value) as unknown;
+  if (Array.isArray(value)) value.forEach((v, i) => plainData(v, `${path}[${i}]`));
+  else if (proto === Object.prototype) for (const [k, v] of Object.entries(value)) plainData(v, `${path}.${k}`);
+  else throw new Error(`${path} is not plain data`);
+  return value;
+}
+
 /** Plain data only, with epoch milliseconds, so the snapshot doesn't depend on the time zone. */
 function pin(result: RecommendationResult) {
-  return result.sites.map((s) => ({
+  const pinned = result.sites.map((s) => ({
     id: s.site.id,
     call: s.call,
     mainReason: s.mainReason === undefined ? null : { kind: s.mainReason.kind, text: s.mainReason.text },
@@ -127,22 +141,29 @@ function pin(result: RecommendationResult) {
         l.window === undefined
           ? null
           : {
-              start: l.window.start,
-              end: l.window.end,
+              start: l.window.start.epochMilliseconds,
+              end: l.window.end.epochMilliseconds,
               score: l.window.score,
               confidence: l.window.confidence,
               cautions: l.window.cautions.map((c) => c.kind),
             },
       hours: l.daylight.map((row) => ({
-        time: row.time,
+        time: row.time.epochMilliseconds,
         ecmwf: pinHour(sides(row).ecmwf),
         rrfs: pinHour(sides(row).rrfs),
       })),
     })),
   }));
+  return plainData(pinned);
 }
 
 describe("ECMWF-primary characterization", () => {
+  it("pin's guard rejects anything but plain data", () => {
+    expect(plainData({ a: [1, "x", null, { b: true }] })).toEqual({ a: [1, "x", null, { b: true }] });
+    expect(() => plainData({ a: [NOW] })).toThrow("pin.a[0] is not plain data");
+    expect(() => plainData(NOW.toZonedDateTimeISO("UTC"))).toThrow();
+  });
+
   for (const day of DAYS) {
     it(`pins the recorded forecast for ${day}`, async () => {
       expect(pin(await recommend({ surface: surfaceJSON, levels: levelsJSON }, day))).toMatchSnapshot();

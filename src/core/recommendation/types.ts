@@ -3,7 +3,7 @@ import type { ModelHour } from "../forecast/models";
 import type { HourResult, ModelName, ReasonKind, Severity } from "../scoring/hourEvaluator";
 import type { FlyingWindow } from "../scoring/windowFinder";
 import type { Launch, Site } from "../sites/site";
-import type { DayKey, TimeZone } from "../time";
+import type { DayKey } from "../time";
 import type { DriveTime } from "../travel/driveTime";
 
 /**
@@ -27,7 +27,8 @@ export interface ModelRow {
  * from `LaunchEvaluation.model`.
  */
 export interface DaylightRow {
-  time: number;
+  /** The hour's start, in the launch's zone. */
+  time: Temporal.ZonedDateTime;
   primary: ModelRow;
   /** Undefined when the check model has no hour at this time. */
   check?: ModelRow | undefined;
@@ -36,8 +37,6 @@ export interface DaylightRow {
 /** One launch's forecast, evaluated for the detail view. */
 export interface LaunchEvaluation {
   launch: Launch;
-  /** The launch's time zone, from its forecast. Its hours and window are read in this zone. */
-  timeZone: TimeZone;
   /** The primary model this launch was evaluated with. */
   model: ModelName;
   /** True when RRFS was asked for but doesn't cover the day, so the launch uses ECMWF. */
@@ -50,8 +49,6 @@ export interface LaunchEvaluation {
 
 export interface BestWindow {
   launch: Launch;
-  /** The launch's time zone, from its forecast. */
-  timeZone: TimeZone;
   /** The launch's primary model. */
   model: ModelName;
   window: FlyingWindow;
@@ -84,8 +81,8 @@ export interface RecommendationResult {
   today: DayKey;
   /** True when `day` is today and today's sunset has passed, so no hour is left to fly. */
   dayOver: boolean;
-  /** When the forecast was fetched (epoch ms). */
-  fetchedAt: number;
+  /** When the forecast was fetched: the oldest fetch among the sites. */
+  fetchedAt: Temporal.Instant;
   /** Set when a fetch failed and cached forecasts were used: why it failed. */
   fallback: FetchFailureKind | undefined;
   /** Set when some open sites with launches got no forecast. `sites` leaves those sites out. */

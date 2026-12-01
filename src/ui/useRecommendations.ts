@@ -56,7 +56,7 @@ export type RecommendationsState =
 export interface ForecastLoad {
   state: RecommendationsState;
   /** The clock the UI should use for ages (the debug `now` when set). */
-  now: () => number;
+  now: () => Temporal.Instant;
   /** The device's time zone (the debug `tz` when set). Today is the device's date in it. */
   timeZone: TimeZone;
   /** A forced reload of the same sites. */
@@ -440,7 +440,9 @@ export function useRecommendations(
   const latestIds = useRef({ key, siteIds });
   latestIds.current = { key, siteIds };
 
-  const now = useCallback(() => debug.now ?? Date.now(), [debug.now]);
+  // Keyed on the string: a Temporal value is never a hook dependency.
+  const debugNow = debug.now?.toString();
+  const now = useCallback(() => debug.now ?? Temporal.Now.instant(), [debugNow]);
   const timeZone = useMemo(() => deviceTimeZone(debug), [debug.tz]);
   const deps = useMemo(
     () => ({

@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { KeyValueStore } from "../../src/core/keyValueStore";
 import { USAGE_KEY, countURL, newPeriods } from "../../src/core/usage";
 import { mapStore } from "../support/builders";
+import { instant } from "../support/time";
 
-const at = (iso: string) => Date.parse(iso);
+const at = instant;
 const BASE = "https://example.goatcounter.com/count";
 
 describe("countURL", () => {

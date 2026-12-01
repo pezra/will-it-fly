@@ -6,19 +6,18 @@ import type { HourContext, HourResult, ModelName } from "../scoring/hourEvaluato
 import { daylightDayFor, daylightHours, findBestWindow } from "../scoring/windowFinder";
 import { elevationM } from "../sites/site";
 import type { Launch, Site } from "../sites/site";
-import { HOUR_MS, byTime } from "../time";
-import type { DayKey, TimeZone } from "../time";
+import { ONE_HOUR, byTime, hourKey } from "../time";
+import type { DayKey } from "../time";
 import type { DaylightRow, LaunchEvaluation } from "./types";
 
 /** Evaluates the hours in time order, then runs the storm look-ahead (which matches by time). */
 function evaluateSeries(
   hours: readonly ModelHour[],
   evaluate: (hour: ModelHour) => HourResult,
-  timeZone: TimeZone,
   defaults: ScoringDefaults,
 ): HourResult[] {
-  const sorted = [...byTime(hours).values()].sort((a, b) => a.time - b.time);
-  return applyStormLookahead(sorted.map(evaluate), sorted, timeZone, defaults);
+  const sorted = [...byTime(hours).values()].sort((a, b) => Temporal.ZonedDateTime.compare(a.time, b.time));
+  return applyStormLookahead(sorted.map(evaluate), sorted, defaults);
 }
 
 /**
@@ -39,7 +38,7 @@ export function evaluateForecast(
 
 interface Evaluated {
   results: Record<ModelName, HourResult[]>;
-  /** Both models' input hours by time, for the caller to reuse. */
+  /** Both models' input hours by `hourKey`, for the caller to reuse. */
   hours: Record<ModelName, Map<number, ModelHour>>;
 }
 
@@ -66,14 +65,26 @@ function evaluateForecastIndexed(
     rrfs: byTime(n.rrfs),
   }));
 
+  // Both models' hours share their times, so each next hour is stepped to once.
+  const nextKeys = new Map<number, number>();
+  function nextKey(time: Temporal.ZonedDateTime, key: number): number {
+    let next = nextKeys.get(key);
+    if (next === undefined) {
+      next = hourKey(time.add(ONE_HOUR));
+      nextKeys.set(key, next);
+    }
+    return next;
+  }
+
   function context(model: ModelName, hour: ModelHour): HourContext {
-    const t = hour.time;
+    const t = hourKey(hour.time);
+    const next = nextKey(hour.time, t);
     const other = hours[CHECK_MODEL[model]];
     return {
       model,
       hour,
-      next: hours[model].get(t + HOUR_MS),
-      other: model === primary ? { hour: other.get(t), next: other.get(t + HOUR_MS) } : undefined,
+      next: hours[model].get(next),
+      other: model === primary ? { hour: other.get(t), next: other.get(next) } : undefined,
       neighborCenter: { ecmwf: centers.ecmwf.get(t), rrfs: centers.rrfs.get(t) },
       neighbors: neighbors.map((n) => ({
         bearingDeg: n.bearingDeg,
@@ -87,7 +98,7 @@ function evaluateForecastIndexed(
   }
 
   function run(model: ModelName, series: readonly ModelHour[]): HourResult[] {
-    return evaluateSeries(series, (h) => evaluateHour(context(model, h), defaults), forecast.timeZone, defaults);
+    return evaluateSeries(series, (h) => evaluateHour(context(model, h), defaults), defaults);
   }
 
   return { results: { ecmwf: run("ecmwf", forecast.ecmwf), rrfs: run("rrfs", forecast.rrfs) }, hours };
@@ -102,10 +113,11 @@ function rrfsCoversDay(
   launch: Launch,
   forecast: LaunchForecast,
   day: DaylightDay,
-  now: number,
+  now: Temporal.Instant,
   defaults: ScoringDefaults,
 ): boolean {
-  const times = (hours: readonly ModelHour[]) => new Set(daylightHours(hours, day, now).map((h) => h.time));
+  const times = (hours: readonly ModelHour[]) =>
+    new Set(daylightHours(hours, day, now).map((h) => hourKey(h.time)));
   const windowHours = times([...forecast.ecmwf, ...forecast.rrfs]);
   if (windowHours.size === 0) return true;
   const covered = times(forecast.rrfs.filter((h) => hasCoreData(h, launch)));
@@ -115,22 +127,22 @@ function rrfsCoversDay(
 /** The daylight rows and best window, with `primary` deciding and the other model as the check. */
 function launchEvaluation(
   launch: Launch,
-  timeZone: TimeZone,
   primary: ModelName,
   fellBack: boolean,
   { results, hours }: Evaluated,
   day: DaylightDay,
-  now: number,
+  now: Temporal.Instant,
   defaults: ScoringDefaults,
 ): LaunchEvaluation {
   const check = CHECK_MODEL[primary];
   const primaryResults = daylightHours(results[primary], day, now);
   const checkByTime = byTime(results[check]);
   const daylight = primaryResults.flatMap((result): DaylightRow[] => {
-    const hour = hours[primary].get(result.time);
+    const key = hourKey(result.time);
+    const hour = hours[primary].get(key);
     if (hour === undefined) return [];
-    const checkResult = checkByTime.get(result.time);
-    const checkHour = hours[check].get(result.time);
+    const checkResult = checkByTime.get(key);
+    const checkHour = hours[check].get(key);
     return [
       {
         time: result.time,
@@ -144,7 +156,6 @@ function launchEvaluation(
   });
   return {
     launch,
-    timeZone,
     model: primary,
     fellBack,
     daylight,
@@ -162,16 +173,14 @@ export function evaluateLaunch(
   launch: Launch,
   forecast: LaunchForecast,
   day: DayKey,
-  now: number,
+  now: Temporal.Instant,
   model: ModelName,
   defaults: ScoringDefaults = SCORING_DEFAULTS,
 ): LaunchEvaluation {
-  const daylightDay = daylightDayFor(forecast.days, day, forecast.timeZone);
-  if (daylightDay === undefined) {
-    return { launch, timeZone: forecast.timeZone, model, fellBack: false, daylight: [], window: undefined };
-  }
+  const daylightDay = daylightDayFor(forecast.days, day);
+  if (daylightDay === undefined) return { launch, model, fellBack: false, daylight: [], window: undefined };
   const fellBack = model === "rrfs" && !rrfsCoversDay(launch, forecast, daylightDay, now, defaults);
   const primary = fellBack ? "ecmwf" : model;
   const evaluated = evaluateForecastIndexed(site, launch, forecast, primary, defaults);
-  return launchEvaluation(launch, forecast.timeZone, primary, fellBack, evaluated, daylightDay, now, defaults);
+  return launchEvaluation(launch, primary, fellBack, evaluated, daylightDay, now, defaults);
 }

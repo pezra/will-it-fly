@@ -1,4 +1,5 @@
 import type { LevelData, ModelHour, PressureLevel } from "../../src/core/forecast/models";
+import { zdt } from "./time";
 
 /**
  * Builds `ModelHour`s for tests, starting from a "perfect hour" and applying modifiers.
@@ -17,8 +18,8 @@ import type { LevelData, ModelHour, PressureLevel } from "../../src/core/forecas
  */
 export const PERFECT_LAUNCH_ELEVATION_M = 2000;
 
-/** 2026-07-15 18:00 UTC (noon MDT), in epoch ms. Fixed, never `Date.now()`. */
-export const REFERENCE_TIME = 1_784_138_400_000;
+/** 2026-07-15 18:00 UTC (noon MDT), in the test zone. Fixed, never the clock. */
+export const REFERENCE_TIME = zdt("2026-07-15T18:00:00Z");
 
 function copyHour(hour: ModelHour): ModelHour {
   const levels: ModelHour["levels"] = {};
@@ -62,7 +63,7 @@ function builderFor(hour: ModelHour): HourBuilder {
   return self;
 }
 
-export function perfectHour(time: number = REFERENCE_TIME): HourBuilder {
+export function perfectHour(time: Temporal.ZonedDateTime = REFERENCE_TIME): HourBuilder {
   return builderFor({
     time,
     tempC: 20,

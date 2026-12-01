@@ -130,8 +130,8 @@ export function sourceLabel(sourceURL: string): string {
 }
 
 /** "Forecast from 3 h ago", "12 min ago", "just now". Negative ages count as just now. */
-export function forecastAge(fetchedAt: number, now: number): string {
-  const minutes = Math.floor(Math.max(0, now - fetchedAt) / 60_000);
+export function forecastAge(fetchedAt: Temporal.Instant, now: Temporal.Instant): string {
+  const minutes = Math.floor(Math.max(0, now.since(fetchedAt).total("minutes")));
   if (minutes < 1) return "Forecast from just now";
   if (minutes < 60) return `Forecast from ${minutes} min ago`;
   const hours = Math.floor(minutes / 60);

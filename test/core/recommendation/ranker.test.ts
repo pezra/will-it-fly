@@ -17,10 +17,13 @@ import type { HourResult, ModelName, ReasonKind } from "../../../src/core/scorin
 import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import { distanceM } from "../../../src/core/sites/coordinate";
-import { TEST_ZONE, testLaunch, testSite } from "../../support/builders";
+import { testLaunch, testSite } from "../../support/builders";
+import { zdt } from "../../support/time";
 
-const HOUR_MS = 3_600_000;
-const T0 = 1_784_138_400_000;
+const T0 = zdt("2026-07-15T18:00Z");
+/** `k` hours after `T0`. */
+const at = (k: number): Temporal.ZonedDateTime => T0.add({ hours: k });
+const FETCHED_AT = T0.toInstant();
 
 function launch(id: string, latitude = 39.5, longitude = -106): Launch {
   return testLaunch({ id, name: id, coordinate: { latitude, longitude }, elevationFt: 8000 });
@@ -37,7 +40,7 @@ function site(name: string, o: { closed?: boolean; launches?: Launch[] } = {}): 
 }
 
 function window(score: number, hours: HourResult[] = []): FlyingWindow {
-  return { start: T0, end: T0 + HOUR_MS, hours, score, confidence: "high", warnings: [], conditions: [], cautions: [] };
+  return { start: T0, end: at(1), hours, score, confidence: "high", warnings: [], conditions: [], cautions: [] };
 }
 
 function rec(
@@ -54,7 +57,7 @@ function rec(
     best:
       o.score === undefined
         ? undefined
-        : { launch: first, timeZone: TEST_ZONE, model: "ecmwf", window: window(o.score) },
+        : { launch: first, model: "ecmwf", window: window(o.score) },
     launches: [],
   };
 }
@@ -122,7 +125,7 @@ describe("withDistances", () => {
     day: "2026-11-08",
     today: "2026-11-08",
     dayOver: false,
-    fetchedAt: T0,
+    fetchedAt: FETCHED_AT,
     fallback: undefined,
     sites,
   });
@@ -138,7 +141,7 @@ describe("withDistances", () => {
     expect(names(after.sites)).toEqual(["near", "far"]);
     expect(after.sites[0]?.distanceM).toBeCloseTo(distanceM(where, { latitude: 39.6, longitude: -106 }), 3);
     expect(after.day).toBe("2026-11-08");
-    expect(after.fetchedAt).toBe(T0);
+    expect(after.fetchedAt).toBe(FETCHED_AT);
     expect(before.sites[0]?.distanceM).toBeUndefined();
   });
 
@@ -156,7 +159,7 @@ describe("withDistances", () => {
   });
 });
 
-function hourResult(time: number, kinds: ReasonKind[], call: HourResult["call"] = "noGo"): HourResult {
+function hourResult(time: Temporal.ZonedDateTime, kinds: ReasonKind[], call: HourResult["call"] = "noGo"): HourResult {
   return {
     time,
     call,
@@ -178,7 +181,6 @@ function evaluation(
 ): LaunchEvaluation {
   return {
     launch: launch(id),
-    timeZone: TEST_ZONE,
     model,
     fellBack: false,
     daylight: daylight.map((result) => ({ time: result.time, primary: modelRow(result) })),
@@ -210,9 +212,11 @@ describe("bestWindow", () => {
     );
   });
 
-  it("carriesTheBestLaunchsTimeZone", () => {
-    const la = { ...evaluation("la", [], 70), timeZone: "America/Los_Angeles" };
-    expect(bestWindow([evaluation("denver", [], 40), la])?.timeZone).toBe("America/Los_Angeles");
+  it("carriesTheBestLaunchsWindowInItsZone", () => {
+    const LA = "America/Los_Angeles";
+    const laWindow = { ...window(70), start: T0.withTimeZone(LA), end: at(1).withTimeZone(LA) };
+    const la = { ...evaluation("la", [], 70), window: laWindow };
+    expect(bestWindow([evaluation("denver", [], 40), la])?.window.start.timeZoneId).toBe(LA);
   });
 
   it("noWindowsGivesUndefined", () => {
@@ -225,11 +229,11 @@ describe("mainReason", () => {
   it("isTheMostFrequentNoGoKindAcrossAllLaunches", () => {
     const a = evaluation("a", [
       hourResult(T0, ["precipitation"]),
-      hourResult(T0 + HOUR_MS, ["precipitation", "windTooStrong"]),
+      hourResult(at(1), ["precipitation", "windTooStrong"]),
     ]);
     const b = evaluation("b", [
       hourResult(T0, ["windTooStrong"]),
-      hourResult(T0 + HOUR_MS, ["windTooStrong"]),
+      hourResult(at(1), ["windTooStrong"]),
     ]);
     // precipitation 2, windTooStrong 3.
     expect(mainReason([a, b])).toEqual({
@@ -240,7 +244,7 @@ describe("mainReason", () => {
   });
 
   it("breaksCountTiesByReasonKindOrder", () => {
-    const hours = [hourResult(T0, ["wrongDirection"]), hourResult(T0 + HOUR_MS, ["precipitation"])];
+    const hours = [hourResult(T0, ["wrongDirection"]), hourResult(at(1), ["precipitation"])];
     expect(REASON_KIND_ORDER.indexOf("precipitation")).toBeLessThan(
       REASON_KIND_ORDER.indexOf("wrongDirection"),
     );
@@ -250,8 +254,8 @@ describe("mainReason", () => {
   it("noGoOutranksAMoreFrequentCautionKind", () => {
     const hours = [
       hourResult(T0, ["overdevelopment"], "flyable"),
-      hourResult(T0 + HOUR_MS, ["overdevelopment"], "flyable"),
-      hourResult(T0 + 2 * HOUR_MS, ["windTooWeak"]),
+      hourResult(at(1), ["overdevelopment"], "flyable"),
+      hourResult(at(2), ["windTooWeak"]),
     ];
     expect(mainReason([evaluation("a", hours)]).kind).toBe("windTooWeak");
   });
@@ -259,8 +263,8 @@ describe("mainReason", () => {
   it("fallsBackToTheMostFrequentCautionKind", () => {
     const hours = [
       hourResult(T0, ["lowCloud", "sledder", "capeUnavailable"], "flyable"),
-      hourResult(T0 + HOUR_MS, ["lowCloud", "sledder", "overdevelopment"], "flyable"),
-      hourResult(T0 + 2 * HOUR_MS, ["overdevelopment", "sledder", "capeUnavailable"], "flyable"),
+      hourResult(at(1), ["lowCloud", "sledder", "overdevelopment"], "flyable"),
+      hourResult(at(2), ["overdevelopment", "sledder", "capeUnavailable"], "flyable"),
     ];
     // overdevelopment 2, lowCloud 2: overdevelopment is declared first. Penalty and info kinds
     // are ignored.
@@ -284,7 +288,7 @@ describe("mainReason", () => {
   it("ignoresWarnings", () => {
     const gusty = evaluation("a", [
       hourResult(T0, ["highGusts"], "flyable"),
-      hourResult(T0 + HOUR_MS, ["highGusts", "lowCloud"], "flyable"),
+      hourResult(at(1), ["highGusts", "lowCloud"], "flyable"),
     ]);
     expect(mainReason([gusty]).kind).toBe("lowCloud");
     const onlyWarnings = evaluation("a", [hourResult(T0, ["highGusts"], "good")]);
@@ -295,14 +299,13 @@ describe("mainReason", () => {
     // The check side has more no-go hours, of a kind declared earlier. Reading it would give
     // precipitation.
     const rows = [0, 1, 2].map((k) => ({
-      time: T0 + k * HOUR_MS,
-      primary: modelRow(hourResult(T0 + k * HOUR_MS, k === 0 ? ["windTooStrong"] : [], k === 0 ? "noGo" : "flyable")),
-      check: modelRow(hourResult(T0 + k * HOUR_MS, ["precipitation"])),
+      time: at(k),
+      primary: modelRow(hourResult(at(k), k === 0 ? ["windTooStrong"] : [], k === 0 ? "noGo" : "flyable")),
+      check: modelRow(hourResult(at(k), ["precipitation"])),
     }));
     for (const model of ["ecmwf", "rrfs"] as const) {
       const e: LaunchEvaluation = {
         launch: launch("a"),
-        timeZone: TEST_ZONE,
         model,
         fellBack: false,
         daylight: rows,
@@ -335,8 +338,8 @@ describe("recommendSite", () => {
   it("anOffDirectionNeighborCanBeTheMainReason", () => {
     const hours = [
       hourResult(T0, ["neighborOffDirectionStrong"]),
-      hourResult(T0 + HOUR_MS, ["neighborOffDirectionStrong", "neighborOffDirection"]),
-      hourResult(T0 + 2 * HOUR_MS, ["windTooWeak"]),
+      hourResult(at(1), ["neighborOffDirectionStrong", "neighborOffDirection"]),
+      hourResult(at(2), ["windTooWeak"]),
     ];
     const r = recommendSite(site("s"), [evaluation("x", hours)]);
     expect(r.best).toBeUndefined();
@@ -359,7 +362,7 @@ describe("recommendSite", () => {
       day: "2026-11-08",
       today: "2026-11-08",
       dayOver: false,
-      fetchedAt: 0,
+      fetchedAt: FETCHED_AT,
       fallback: undefined,
       sites: [r],
     };
@@ -368,7 +371,7 @@ describe("recommendSite", () => {
 
   it("callsTheSiteGoodWhenTheWindowHasAGoodHour", () => {
     const good = hourResult(T0, [], "good");
-    const flyable = hourResult(T0 + HOUR_MS, ["nearMaxWind"], "flyable");
+    const flyable = hourResult(at(1), ["nearMaxWind"], "flyable");
     const s = site("s");
     expect(recommendSite(s, [evaluation("x", [], 60, [good])]).call).toBe("good");
     expect(recommendSite(s, [evaluation("x", [], 60, [good, flyable])]).call).toBe("good");

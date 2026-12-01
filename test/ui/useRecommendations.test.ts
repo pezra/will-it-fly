@@ -31,7 +31,7 @@ function result(model: ModelName, ids: readonly string[]): RecommendationResult 
     day: DAY,
     today: "2026-11-09",
     dayOver: false,
-    fetchedAt: 0,
+    fetchedAt: Temporal.Instant.fromEpochMilliseconds(0),
     fallback: undefined,
     sites: ids.map((id) => ({ site: testSite({ id }), call: "noGo", launches: [] })),
   };

@@ -20,7 +20,7 @@ src/core/            all logic, with no DOM or browser globals
   recommendation/    per-launch evaluation, ranking, getRecommendations
   travel/            straight-line prefilter, drive times (OSRM, with estimates), place search,
                      which sites are in range
-  time.ts            calendar helpers that take a time zone
+  time.ts            day keys, hour labels, zone names and `hourKey`
   usage.ts           GoatCounter URLs, first-open-of-day/week/month markers
 src/ui/              Preact components, location, storage, debug params
 sites.json           the curated site catalog
@@ -31,7 +31,9 @@ scripts/             make-icons.mjs
 
 `src/core` talks to the outside world only through what it's given: a `Transport` for HTTP, a `KeyValueStore` for the cache, a `now` function and the device's time zone. It's type-checked with `tsconfig.core.json`, which has no DOM types, and `test/coreBoundary.test.ts` fails if it imports `preact` or anything from `src/ui`. Keep it that way, so the logic stays testable in Node.
 
-Times in `src/core` are epoch milliseconds. All calendar logic (days, hours, labels) goes through `src/core/time.ts`, whose helpers take the zone to read a time in: the device's for today, and each site's own for its hours. Only the usage markers use America/Denver. Don't use `Date`'s local-time getters.
+Times are [Temporal](https://tc39.es/proposal-temporal/docs/) values. A time tied to a site (a forecast hour, sunrise and sunset, a window's start and end) is a `Temporal.ZonedDateTime` in the site's zone, as Open-Meteo reports it, so its hours and labels read in that zone with no zone passed around. Any other time (`now`, `fetchedAt`) is a `Temporal.Instant`. The parser builds one set of `ZonedDateTime`s per site and every series of the site shares them. Numbers appear only at the edges, converted there: Open-Meteo's unix times, the cache's stored `fetchedAt` and `usedAt` (epoch ms), and `?now=`. Maps and sets that index hours by time key them by `hourKey` (epoch ms), since two equal Temporal values are different objects, so a Temporal value is never a `Map` or `Set` key, a preact `key` or a hook dependency. Compare times with `.equals` or `compare`, never `===`, `<` or arithmetic. Today is the device's date, `dayKeyIn(now, deviceZone)`. Days are `DayKey` strings, and their helpers in `src/core/time.ts` are the only code that uses `Date`. Only the usage markers use America/Denver.
+
+`Temporal` is the browser's own where it has one. `src/ui/startup.ts`, the first import of `src/main.tsx`, loads `temporal-polyfill` in its own chunk only where it's missing (Safari), before anything else runs. The Vitest setup file, `test/support/temporal.ts`, does the same on Node.
 
 ## Testing
 
@@ -44,6 +46,8 @@ npm run build                # production build into dist/
 ```
 
 Tests read fixture files with Vite's `?raw` import rather than `node:fs`.
+
+Tests build times with `instant(iso)` and `zdt(iso, zone)` from `test/support/time.ts`. A Temporal value has no enumerable fields, so the setup file adds an equality tester: `toEqual` and `toMatchObject` compare two values of the same kind with `equals` (a `ZonedDateTime` needs the same zone too), even nested, and a Temporal value never equals anything else. Snapshots don't use the tester, so a snapshot holds plain data, with times as epoch milliseconds.
 
 `bash scripts/e2e-error-reporting/run.sh` checks what a production build actually sends to Sentry. It builds the app with a fake DSN, opens it in headless Chrome with the weather and routing APIs unreachable, and asserts on the events a fake Sentry server receives: the API-failure fields, the per-load limits, and that nothing personal (coordinates, the page's query string, cookies, a user) is in them. It needs Chrome (`CHROME=/path/to/chrome` overrides the macOS default), takes about 20 seconds, and uses ports 4173, 9333 and 9999. It isn't part of `npm test`, and `npm run check` doesn't type-check `.mjs` scripts.
 
@@ -62,7 +66,7 @@ Tests read fixture files with Vite's `?raw` import rather than `node:fs`.
 
 | Parameter | Effect |
 |---|---|
-| `?now=2026-11-08T18:30:00-07:00` | fixes the clock (after sunset shows tomorrow). The picker's range follows it |
+| `?now=2026-11-08T18:30:00-07:00` | fixes the clock (after sunset shows tomorrow). It needs an offset or `Z`. The picker's range follows it |
 | `?tz=Europe/Zurich` | fakes the device's time zone, which decides today's date. An invalid zone is ignored |
 | `?routeBase=https://invalid.example` | points at a dead OSRM host. Drive times fall back to the "≈" estimates |
 | `?lat=39.74&lon=-104.99` | fakes a location |

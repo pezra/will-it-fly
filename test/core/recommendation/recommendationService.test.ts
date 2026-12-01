@@ -8,6 +8,7 @@ import {
 } from "../../../src/core/forecast/openMeteoClient";
 import type { ForecastRaw, Transport, TransportResponse } from "../../../src/core/forecast/openMeteoClient";
 import { LoadAbortedError, RateLimitHoldError } from "../../../src/core/forecast/fetchFailure";
+import type { LaunchForecast } from "../../../src/core/forecast/models";
 import {
   MAX_CACHED_SITES,
   createSiteForecastCache,
@@ -31,7 +32,7 @@ import type {
 import type { SiteRecommendation } from "../../../src/core/recommendation/types";
 import { SCORING_DEFAULTS } from "../../../src/core/scoring/defaults";
 import type { ReasonKind } from "../../../src/core/scoring/hourEvaluator";
-import { DENVER, byTime, dayKeyIn, formatDayKey } from "../../../src/core/time";
+import { byTime, formatDayKey, hourKey } from "../../../src/core/time";
 import { windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
@@ -54,6 +55,12 @@ import {
 } from "../../support/fixtureWeather";
 
 const MIN_MS = 60_000;
+
+// The clock times below are epoch milliseconds, so a test can step them by minutes. `ms` makes the
+// Instant the service gets, and the results are compared by `epochMilliseconds`.
+
+/** The Instant `n` epoch milliseconds in. */
+const ms = (n: number): Temporal.Instant => Temporal.Instant.fromEpochMilliseconds(n);
 
 const recorded: ForecastRaw = { surface: surfaceJSON, levels: levelsJSON, neighbors: neighborsJSON };
 /** The three recorded request URLs, in the order a load sends them. */
@@ -179,7 +186,7 @@ function deps(stub: Stub, cache: SiteForecastCache, now = NOW, timeZone = TEST_Z
     siteProvider: { sites: async () => sites },
     transport: stub.transport,
     cache,
-    now: () => now,
+    now: () => ms(now),
     timeZone,
   };
 }
@@ -192,13 +199,14 @@ function seed(
   key: (id: string) => string = mainKey,
   slice: (id: string) => ForecastRaw = fixtureSlice,
 ): void {
-  const saves = ids.map((id) => ({ key: key(id), launches: site(id).launches, fetchedAt, raw: slice(id) }));
-  cache.open().commit({ saves, used: [], now: fetchedAt });
+  const at = ms(fetchedAt);
+  const saves = ids.map((id) => ({ key: key(id), launches: site(id).launches, fetchedAt: at, raw: slice(id) }));
+  cache.open().commit({ saves, used: [], now: at });
 }
 
 /** The cached entry's fetch time, if any. */
 function cachedAt(cache: SiteForecastCache, id: string, key: (id: string) => string = mainKey): number | undefined {
-  return cache.open().get(key(id), site(id).launches)?.fetchedAt;
+  return cache.open().get(key(id), site(id).launches)?.fetchedAt.epochMilliseconds;
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -215,7 +223,7 @@ describe("getRecommendations", () => {
     expect(result.day).toBe("2026-11-07");
     expect(result.today).toBe("2026-11-07");
     expect(result.dayOver).toBe(false);
-    expect(result.fetchedAt).toBe(NOW);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
     expect(result.fallback).toBeUndefined();
     expect(result.sites.map((r) => r.site.id).sort()).toEqual(sites.map((s) => s.id).sort());
     const last = result.sites[result.sites.length - 1];
@@ -238,7 +246,7 @@ describe("getRecommendations", () => {
     // Gusts aren't scored: with the real limits, the recorded day's ECMWF gust factors (up to
     // 14 mph) no longer cap Boulder at flyable, so it gets its window.
     const boulder = result.sites.find((r) => r.site.id === "rmhpa/boulder-wonderland");
-    expect(windowLabel(boulder?.best?.window ?? never(), TEST_ZONE)).toBe("11:00\u201317:00");
+    expect(windowLabel(boulder?.best?.window ?? never())).toBe("11:00\u201317:00");
 
   });
 
@@ -265,13 +273,13 @@ describe("getRecommendations", () => {
     expect(boulder?.best?.launch.id).toBe("rmhpa/boulder-wonderland/upper");
     expect(boulder?.best?.window.confidence).toBe("high");
     expect(glenwood?.best?.window.confidence).toBe("medium");
-    expect(windowLabel(boulder?.best?.window ?? never(), TEST_ZONE)).toBe("11:00\u201317:00");
+    expect(windowLabel(boulder?.best?.window ?? never())).toBe("11:00\u201317:00");
     expect((boulder?.best?.window.score ?? 0) > (glenwood?.best?.window.score ?? 1)).toBe(true);
     expect(boulder?.mainReason).toBeUndefined();
     // A sledder all afternoon costs points but doesn't cap the call.
     expect(butte?.call).toBe("good");
     expect(butte?.best?.window.hours.every((h) => h.reasons.some((r) => r.kind === "sledder"))).toBe(true);
-    expect(windowLabel(butte?.best?.window ?? never(), TEST_ZONE)).toBe("11:00\u201318:00");
+    expect(windowLabel(butte?.best?.window ?? never())).toBe("11:00\u201318:00");
     // The fixture has no ridge lift or strong thermals, so each window is a sledder; only Glenwood
     // has a caution.
     expect(boulder?.best?.window.conditions).toEqual(["sledder"]);
@@ -325,7 +333,9 @@ describe("getRecommendations", () => {
     const cache = newCache();
     await getRecommendations(request(), deps(fixtureTransport(), cache));
     for (const { id, launches } of openSites()) {
-      expect(cache.open().get(mainKey(id), launches)).toEqual({ raw: fixtureSlice(id), fetchedAt: NOW });
+      const entry = cache.open().get(mainKey(id), launches);
+      expect(entry?.raw).toEqual(fixtureSlice(id));
+      expect(entry?.fetchedAt.epochMilliseconds).toBe(NOW);
     }
     // The closed site is never cached.
     expect(cache.open().get(mainKey(COPPER), site(COPPER).launches)).toBeUndefined();
@@ -337,7 +347,7 @@ describe("getRecommendations", () => {
     const stub = fixtureTransport();
     const result = await getRecommendations(request(), deps(stub, cache));
     expect(stub.urls).toEqual([]);
-    expect(result.fetchedAt).toBe(NOW - 59 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 59 * MIN_MS);
     expect(result.fallback).toBeUndefined();
     expect(result.sites).toHaveLength(4);
   });
@@ -356,7 +366,7 @@ describe("getRecommendations", () => {
     const stub = fixtureTransport();
     const result = await getRecommendations(request(), deps(stub, cache));
     expect(stub.urls).toHaveLength(3);
-    expect(result.fetchedAt).toBe(NOW);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
     expect(openSites().map((s) => cachedAt(cache, s.id))).toEqual([NOW, NOW, NOW]);
   });
 
@@ -379,7 +389,7 @@ describe("getRecommendations", () => {
     const result = await getRecommendations(request(), deps(stub, cache));
     expect(stub.urls.length).toBeGreaterThan(0);
     expect(result.fallback).toBe("other");
-    expect(result.fetchedAt).toBe(NOW - 3 * 60 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 3 * 60 * MIN_MS);
     expect(result.sites).toHaveLength(4);
     // The failed fetch must not clobber the cache.
     expect(cachedAt(cache, BOULDER)).toBe(NOW - 3 * 60 * MIN_MS);
@@ -415,7 +425,7 @@ describe("getRecommendations", () => {
     const stub = fixtureTransport();
     const result = await getRecommendations(request({ forceRefresh: true }), deps(stub, cache));
     expect(stub.urls).toHaveLength(3);
-    expect(result.fetchedAt).toBe(NOW);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
   });
 
   it("forceRefreshWithinFiveMinutesOfTheLastFetchUsesTheCache", async () => {
@@ -424,7 +434,7 @@ describe("getRecommendations", () => {
     const stub = fixtureTransport();
     const result = await getRecommendations(request({ forceRefresh: true }), deps(stub, cache));
     expect(stub.urls).toEqual([]);
-    expect(result.fetchedAt).toBe(NOW - 4 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 4 * MIN_MS);
     expect(result.fallback).toBeUndefined();
   });
 
@@ -442,10 +452,10 @@ describe("getRecommendations", () => {
     const saves = openSites().map(({ id, launches }) => ({
       key: mainKey(id),
       launches: launches.map((l) => ({ ...l, elevationFt: l.elevationFt + 1 })),
-      fetchedAt: NOW - MIN_MS,
+      fetchedAt: ms(NOW - MIN_MS),
       raw: fixtureSlice(id),
     }));
-    cache.open().commit({ saves, used: [], now: NOW - MIN_MS });
+    cache.open().commit({ saves, used: [], now: ms(NOW - MIN_MS) });
     const stub = fixtureTransport();
     await getRecommendations(request(), deps(stub, cache));
     expect(stub.urls).toHaveLength(3);
@@ -458,7 +468,7 @@ describe("getRecommendations", () => {
     const stub = fixtureTransport();
     const result = await getRecommendations(request(), deps(stub, cache));
     expect(stub.urls).toHaveLength(3);
-    expect(result.fetchedAt).toBe(NOW);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
   });
 
   it("aCacheMissingTheTargetDayIsNotUsed", async () => {
@@ -512,7 +522,7 @@ describe("getRecommendations", () => {
     for (const r of open) {
       const daylight = r.launches[0]?.daylight ?? [];
       expect(daylight.length).toBeGreaterThan(0);
-      expect(daylight.every((h) => dayKeyIn(h.time, DENVER) === "2026-11-08")).toBe(true);
+      expect(daylight.every((h) => h.time.toPlainDate().toString() === "2026-11-08")).toBe(true);
     }
   });
 
@@ -525,7 +535,7 @@ describe("getRecommendations", () => {
     expect(result.dayOver).toBe(false);
     const daylight = result.sites[0]?.launches[0]?.daylight ?? [];
     expect(daylight.length).toBeGreaterThan(0);
-    expect(daylight.every((h) => dayKeyIn(h.time, DENVER) === "2026-11-08")).toBe(true);
+    expect(daylight.every((h) => h.time.toPlainDate().toString() === "2026-11-08")).toBe(true);
     // Switching back to today reuses the cached main forecast.
     const today = await getRecommendations(request({ day: "2026-11-07" }), deps(stub, cache));
     expect(stub.urls).toHaveLength(3);
@@ -560,7 +570,7 @@ describe("getRecommendations", () => {
     }
     // Not today, so the morning counts too (at 11:00 on the day itself, the window started at 11:00).
     const boulder = result.sites.find((r) => r.site.id === "rmhpa/boulder-wonderland");
-    expect(windowLabel(boulder?.best?.window ?? never(), TEST_ZONE)).toBe("09:00\u201317:00");
+    expect(windowLabel(boulder?.best?.window ?? never())).toBe("09:00\u201317:00");
 
     // The same day again is served from the day entries.
     await getRecommendations(later, deps(stub, cache, NOW_EARLIER + MIN_MS));
@@ -667,7 +677,7 @@ describe("getRecommendations per site", () => {
       expect(url).not.toContain("39.5428");
       expect(url).not.toContain("40.0562");
     }
-    expect(result.fetchedAt).toBe(NOW - 20 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 20 * MIN_MS);
     expect(result.fallback).toBeUndefined();
     const open = result.sites.filter((r) => r.site.status.state === "open");
     expect(open.every((r) => (r.launches[0]?.daylight.length ?? 0) > 0)).toBe(true);
@@ -686,7 +696,7 @@ describe("getRecommendations per site", () => {
     const stub = fixtureTransport();
     const result = await getRecommendations(request(), deps(stub, cache));
     expect(stub.urls).toEqual([]);
-    expect(result.fetchedAt).toBe(NOW - 50 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 50 * MIN_MS);
   });
 
   it("refreshRefetchesOnlyEntriesFiveMinutesOldOrMore", async () => {
@@ -697,7 +707,7 @@ describe("getRecommendations per site", () => {
     const stub = subsetTransport([BOULDER]);
     const result = await getRecommendations(request({ forceRefresh: true }), deps(stub, cache));
     expect(stub.urls).toHaveLength(3);
-    expect(result.fetchedAt).toBe(NOW - 4 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 4 * MIN_MS);
 
     // With every entry under five minutes old, Refresh makes no request.
     const again = fixtureTransport();
@@ -714,7 +724,7 @@ describe("getRecommendations per site", () => {
     const result = await getRecommendations(request(), deps(stub, cache));
     expect(stub.urls.every((u) => latitudes(u).includes("38.8897"))).toBe(true);
     expect(result.fallback).toBe("other");
-    expect(result.fetchedAt).toBe(NOW - 3 * 60 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 3 * 60 * MIN_MS);
     const butte = result.sites.find((r) => r.site.id === BUTTE);
     expect(butte?.launches[0]?.daylight.length ?? 0).toBeGreaterThan(0);
     expect(cachedAt(cache, BUTTE)).toBe(NOW - 3 * 60 * MIN_MS);
@@ -759,7 +769,7 @@ describe("getRecommendations per site", () => {
     const stub = subsetTransport([BUTTE]);
     const result = await getRecommendations(request(), deps(stub, cache));
     expect(stub.urls).toHaveLength(3);
-    expect(result.fetchedAt).toBe(NOW - 10 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 10 * MIN_MS);
     expect(cachedAt(cache, BUTTE)).toBe(NOW);
   });
 
@@ -783,7 +793,7 @@ describe("getRecommendations per site", () => {
           deps(subsetTransport(reversed ? [...fetched].reverse() : fetched), cache, now),
         );
         const { day, dayOver, fetchedAt } = result;
-        outcomes.push({ day, dayOver, fetchedAt });
+        outcomes.push({ day, dayOver, fetchedAt: fetchedAt.epochMilliseconds });
       }
     }
     const glenwoodFirst = { day: "2026-11-07", dayOver: false, fetchedAt: now - 50 * MIN_MS };
@@ -801,7 +811,7 @@ describe("getRecommendations per site", () => {
     const result = await getRecommendations(request({ day: "2026-11-07" }), deps(stub, cache, NOW_EARLIER));
     expect(stub.urls).toHaveLength(3);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-07"))).toBe(true);
-    expect(result.fetchedAt).toBe(NOW_EARLIER - 2 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW_EARLIER - 2 * MIN_MS);
     expect(cachedAt(cache, BUTTE, onDay)).toBe(NOW_EARLIER);
     for (const { id } of openSites()) expect(cachedAt(cache, id)).toBe(NOW_EARLIER - MIN_MS);
   });
@@ -824,7 +834,7 @@ describe("getRecommendations per site", () => {
     );
     expect(stub.urls).toHaveLength(3);
     expect(result.sites.map((r) => r.site.id)).toEqual([BOULDER]);
-    expect(result.fetchedAt).toBe(NOW);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
   });
 
   it("noSiteIdsMeansNoRequestAndNoStorage", async () => {
@@ -832,13 +842,13 @@ describe("getRecommendations per site", () => {
     const cache = createSiteForecastCache(store);
     const stub = fixtureTransport();
     for (const day of [undefined, "2026-11-08"]) {
-      const result = await getRecommendations(request({ siteIds: [], day }), deps(stub, cache));
+      const { fetchedAt, ...result } = await getRecommendations(request({ siteIds: [], day }), deps(stub, cache));
+      expect(fetchedAt.epochMilliseconds).toBe(NOW);
       expect(result).toEqual({
         model: "ecmwf",
         day: day ?? "2026-11-07",
         today: "2026-11-07",
         dayOver: false,
-        fetchedAt: NOW,
         fallback: undefined,
         sites: [],
       });
@@ -956,7 +966,7 @@ describe("getRecommendations in batches", () => {
     expect(result.unloaded).toEqual({ siteIds: [GLENWOOD, BUTTE], kind: "rateLimited" });
     expect(result.rateLimitReason).toBe(MINUTELY);
     expect(result.fallback).toBeUndefined();
-    expect(result.fetchedAt).toBe(NOW);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
     expect(onProgress).toHaveBeenCalledTimes(1);
   });
 
@@ -974,7 +984,7 @@ describe("getRecommendations in batches", () => {
     const glenwood = result.sites.find((r) => r.site.id === GLENWOOD) ?? never();
     expect(glenwood.launches[0]?.daylight.length ?? 0).toBeGreaterThan(0);
     expect(result.fallback).toBe("rateLimited");
-    expect(result.fetchedAt).toBe(NOW - 3 * 60 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 3 * 60 * MIN_MS);
     expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "rateLimited" });
     expect(result.rateLimitReason).toBe(MINUTELY);
     // The stale entry is left as it was.
@@ -1044,7 +1054,7 @@ describe("getRecommendations in batches", () => {
     // The cached site shows before the first batch.
     expect(progress).toEqual([[[BOULDER], [GLENWOOD, BUTTE]]]);
     expect(idsOf(result.sites)).toEqual([BOULDER]);
-    expect(result.fetchedAt).toBe(NOW - 10 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 10 * MIN_MS);
     expect(result.unloaded).toEqual({ siteIds: [GLENWOOD, BUTTE], kind: "rateLimited" });
     expect(result.rateLimitReason).toBe(MINUTELY);
   });
@@ -1102,7 +1112,7 @@ describe("getRecommendations in batches", () => {
     });
     expect(stub.sent).toEqual(singles(BOULDER, BUTTE));
     expect(cachedAt(cache, BOULDER)).toBe(NOW);
-    expect(result.fetchedAt).toBe(NOW - 2 * MIN_MS);
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 2 * MIN_MS);
   });
 
   it("anAbortStopsTheLoadBeforeTheNextBatch", async () => {
@@ -1153,10 +1163,10 @@ describe("getRecommendations in batches", () => {
     const fillers = Array.from({ length: MAX_CACHED_SITES }, (_, i) => ({
       key: mainKey(`filler/${i}`),
       launches: site(BOULDER).launches,
-      fetchedAt: NOW - MIN_MS,
+      fetchedAt: ms(NOW - MIN_MS),
       raw: fixtureSlice(BOULDER),
     }));
-    cache.open().commit({ saves: fillers, used: [], now: NOW + MIN_MS });
+    cache.open().commit({ saves: fillers, used: [], now: ms(NOW + MIN_MS) });
     const stub = batchTransport(singles(...nearestFirst));
     await getRecommendations(request({ siteIds: nearestFirst }), { ...deps(stub, cache), batchSize: 1 });
     expect(nearestFirst.map((id) => cachedAt(cache, id))).toEqual([NOW, NOW, NOW]);
@@ -1184,7 +1194,7 @@ describe("getRecommendations for a site with several launches", () => {
       siteProvider: { sites: async () => [twoLaunch] },
       transport,
       cache,
-      now: () => NOW,
+      now: () => ms(NOW),
       timeZone: TEST_ZONE,
     });
 
@@ -1237,12 +1247,12 @@ describe("getRecommendations with RRFS primary", () => {
         const rrfs = byTime(evaluated.rrfs);
         const ecmwf = byTime(evaluated.ecmwf);
         expect(l.daylight.length).toBeGreaterThan(0);
-        expect(l.daylight.map((row) => row.primary.result)).toEqual(l.daylight.map((row) => rrfs.get(row.time)));
-        expect(l.daylight.map((row) => row.check?.result)).toEqual(l.daylight.map((row) => ecmwf.get(row.time)));
+        expect(l.daylight.map((row) => row.primary.result)).toEqual(l.daylight.map((row) => rrfs.get(hourKey(row.time))));
+        expect(l.daylight.map((row) => row.check?.result)).toEqual(l.daylight.map((row) => ecmwf.get(hourKey(row.time))));
         const hours = l.window?.hours ?? [];
-        expect(hours).toEqual(hours.map((h) => rrfs.get(h.time)));
+        expect(hours).toEqual(hours.map((h) => rrfs.get(hourKey(h.time))));
         if (l.window !== undefined) windows += 1;
-        if (hours.some((h) => h.score !== ecmwf.get(h.time)?.score)) differsFromECMWF = true;
+        if (hours.some((h) => h.score !== ecmwf.get(hourKey(h.time))?.score)) differsFromECMWF = true;
       }
     }
     // The test can tell the models apart.
@@ -1265,6 +1275,9 @@ describe("getRecommendations with RRFS primary", () => {
       launches: rec.launches.map((l) => ({ ...l, fellBack: false })),
     }));
     expect(unflagged).toEqual(ecmwf.sites);
+    const windowTimes = (recs: readonly SiteRecommendation[]) =>
+      recs.map((rec) => [rec.best?.window.start.toString(), rec.best?.window.end.toString()]);
+    expect(windowTimes(unflagged)).toEqual(windowTimes(ecmwf.sites));
 
     // Nov 7 still has RRFS, so it stays primary there.
     const nov7 = await getRecommendations(
@@ -1298,8 +1311,8 @@ describe("resolveTargetDay", () => {
   it("uses the first forecast that has daylight days", () => {
     const [a, b] = parseForecasts(recorded, openSiteLaunches());
     if (a === undefined || b === undefined) never();
-    expect(resolveTargetDay([{ ...a, days: [] }, b], NOW, "2026-11-07")).toBe("2026-11-07");
-    expect(resolveTargetDay([{ ...a, days: [] }, { ...b, days: [] }], NOW, "2026-11-07")).toBeUndefined();
+    expect(resolveTargetDay([{ ...a, days: [] }, b], ms(NOW), "2026-11-07")).toBe("2026-11-07");
+    expect(resolveTargetDay([{ ...a, days: [] }, { ...b, days: [] }], ms(NOW), "2026-11-07")).toBeUndefined();
   });
 
   it("reads each forecast's sunrise in that forecast's zone", () => {
@@ -1307,13 +1320,19 @@ describe("resolveTargetDay", () => {
     if (a === undefined || b === undefined) never();
     // The recorded sunrises are in the morning in Denver. In Auckland they fall a calendar day later,
     // so no forecast has a sunrise on Denver's today.
-    const auckland = "Pacific/Auckland";
-    expect(resolveTargetDay([{ ...a, timeZone: auckland }, { ...b, timeZone: auckland }], NOW, "2026-11-07")).toBeUndefined();
-    expect(resolveTargetDay([{ ...a, timeZone: auckland }, b], NOW, "2026-11-07")).toBe("2026-11-07");
+    const auckland = (f: LaunchForecast): LaunchForecast => ({
+      ...f,
+      days: f.days.map((d) => ({
+        sunrise: d.sunrise.withTimeZone("Pacific/Auckland"),
+        sunset: d.sunset.withTimeZone("Pacific/Auckland"),
+      })),
+    });
+    expect(resolveTargetDay([auckland(a), auckland(b)], ms(NOW), "2026-11-07")).toBeUndefined();
+    expect(resolveTargetDay([auckland(a), b], ms(NOW), "2026-11-07")).toBe("2026-11-07");
     // After sunset the target is Nov 8, whose Auckland-zone key the shifted sunrises also have, so
     // only the lookup of today keeps this one out.
-    expect(resolveTargetDay([{ ...a, timeZone: auckland }], NOW_EVENING, "2026-11-07")).toBeUndefined();
-    expect(resolveTargetDay([{ ...a, timeZone: auckland }, b], NOW_EVENING, "2026-11-07")).toBe("2026-11-08");
+    expect(resolveTargetDay([auckland(a)], ms(NOW_EVENING), "2026-11-07")).toBeUndefined();
+    expect(resolveTargetDay([auckland(a), b], ms(NOW_EVENING), "2026-11-07")).toBe("2026-11-08");
   });
 });
 
@@ -1449,7 +1468,7 @@ describe("getRecommendations in the device's zone", () => {
     const boulder = result.sites.find((r) => r.site.id === BOULDER) ?? never();
     const daylight = boulder.launches[0]?.daylight ?? [];
     expect(daylight.length).toBeGreaterThan(0);
-    expect(daylight.every((h) => dayKeyIn(h.time, TEST_ZONE) === "2026-11-08")).toBe(true);
+    expect(daylight.every((h) => h.time.toPlainDate().toString() === "2026-11-08")).toBe(true);
     expect(boulder.best).toBeDefined();
   });
 

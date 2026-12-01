@@ -34,7 +34,7 @@ const PERIODS: readonly Period[] = ["day", "week", "month"];
  * When any is new, records the current keys for all three. A store that can't be written is logged
  * and ignored, so the periods are still reported.
  */
-export function newPeriods(store: KeyValueStore, now: number): Period[] {
+export function newPeriods(store: KeyValueStore, now: Temporal.Instant): Period[] {
   const current: Record<Period, string> = {
     day: dayKeyIn(now, DENVER),
     week: denverWeekKey(now),

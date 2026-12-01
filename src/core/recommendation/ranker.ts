@@ -16,7 +16,7 @@ export function bestWindow(launches: readonly LaunchEvaluation[]): BestWindow | 
   let best: BestWindow | undefined;
   for (const l of launches) {
     if (l.window !== undefined && (best === undefined || l.window.score > best.window.score)) {
-      best = { launch: l.launch, timeZone: l.timeZone, model: l.model, window: l.window };
+      best = { launch: l.launch, model: l.model, window: l.window };
     }
   }
   return best;

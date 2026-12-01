@@ -1,6 +1,6 @@
 import type { DaylightDay } from "../forecast/models";
-import { HOUR_MS, addDays, dayKeyIn, formatHourIn } from "../time";
-import type { DayKey, TimeZone } from "../time";
+import { ONE_HOUR, addDays, formatHour } from "../time";
+import type { DayKey } from "../time";
 import { SCORING_DEFAULTS, runLengthWeight } from "./defaults";
 import type { ScoringDefaults } from "./defaults";
 import { sortedReasons } from "./hourEvaluator";
@@ -13,10 +13,10 @@ export type { Confidence } from "./modelAgreement";
 export type { DayKey } from "../time";
 
 export interface FlyingWindow {
-  /** Start of the first hour (epoch ms). */
-  start: number;
-  /** Start of the last hour plus one hour (epoch ms). */
-  end: number;
+  /** Start of the first hour, in the launch's zone. */
+  start: Temporal.ZonedDateTime;
+  /** Start of the last hour plus one hour, in the launch's zone. */
+  end: Temporal.ZonedDateTime;
   /** The run's primary-model hour results, in time order. */
   hours: HourResult[];
   /** Mean hour score x run-length weight x confidence weight. */
@@ -31,36 +31,38 @@ export interface FlyingWindow {
 }
 
 /** `today`, or tomorrow when `now` is after today's sunset. */
-export function targetDay(now: number, sunsetToday: number, today: DayKey): DayKey {
-  return now > sunsetToday ? addDays(today, 1) : today;
+export function targetDay(now: Temporal.Instant, sunsetToday: Temporal.ZonedDateTime, today: DayKey): DayKey {
+  return Temporal.Instant.compare(now, sunsetToday.toInstant()) > 0 ? addDays(today, 1) : today;
 }
 
-/** The daylight entry for a day, matched by the day key of its sunrise in `zone`. */
-export function daylightDayFor(
-  days: readonly DaylightDay[],
-  key: DayKey,
-  zone: TimeZone,
-): DaylightDay | undefined {
-  return days.find((d) => dayKeyIn(d.sunrise, zone) === key);
+/** The daylight entry for a day, matched by the date of its sunrise in the sunrise's own zone. */
+export function daylightDayFor(days: readonly DaylightDay[], key: DayKey): DaylightDay | undefined {
+  return days.find((d) => d.sunrise.toPlainDate().toString() === key);
 }
 
 /**
  * Results for the day's daylight hours, sorted by time. An hour counts when its start is >= sunrise
  * and < sunset, and it hasn't finished before `now` (so today starts at the hour containing `now`).
  */
-export function daylightHours<T extends { time: number }>(
+export function daylightHours<T extends { time: Temporal.ZonedDateTime }>(
   results: readonly T[],
   day: DaylightDay,
-  now: number,
+  now: Temporal.Instant,
 ): T[] {
+  const compare = (a: Temporal.ZonedDateTime, b: Temporal.ZonedDateTime): number =>
+    Temporal.ZonedDateTime.compare(a, b);
+  // An hour has finished by `now` unless it started less than an hour before it.
+  const hourAgo = now.subtract({ hours: 1 }).toZonedDateTimeISO(day.sunrise.timeZoneId);
   return results
-    .filter((r) => r.time >= day.sunrise && r.time < day.sunset && r.time + HOUR_MS > now)
-    .sort((a, b) => a.time - b.time);
+    .filter(
+      (r) => compare(r.time, day.sunrise) >= 0 && compare(r.time, day.sunset) < 0 && compare(r.time, hourAgo) > 0,
+    )
+    .sort((a, b) => compare(a.time, b.time));
 }
 
-/** "HH:00–HH:00" in `zone`. */
-export function windowLabel(w: Pick<FlyingWindow, "start" | "end">, zone: TimeZone): string {
-  return `${formatHourIn(w.start, zone)}–${formatHourIn(w.end, zone)}`;
+/** "HH:00–HH:00", in the window's own zone. */
+export function windowLabel(w: Pick<FlyingWindow, "start" | "end">): string {
+  return `${formatHour(w.start)}–${formatHour(w.end)}`;
 }
 
 function buildWindow(
@@ -75,7 +77,7 @@ function buildWindow(
   if (first === undefined || last === undefined) throw new Error("empty run");
   return {
     start: first.time,
-    end: last.time + HOUR_MS,
+    end: last.time.add(ONE_HOUR),
     hours: run,
     score: mean * runLengthWeight(run.length, defaults) * confidenceWeight(confidence, defaults),
     confidence,
@@ -105,7 +107,7 @@ function firstPerKind(run: readonly HourResult[], severity: Reason["severity"]):
  * The highest-scoring run of consecutive good or flyable primary-model hours, from `daylight` (the
  * target day's primary-model results from `daylightHours`, in time order). A no-go, no-data or
  * missing hour breaks a run. Ties go to the earlier run. `checkByTime` is the check model's results,
- * for the window's confidence.
+ * by `hourKey`, for the window's confidence.
  */
 export function findBestWindow(
   daylight: readonly HourResult[],
@@ -125,7 +127,7 @@ export function findBestWindow(
 
   for (const h of daylight) {
     const prev = run[run.length - 1];
-    if (prev !== undefined && h.time !== prev.time + HOUR_MS) close();
+    if (prev !== undefined && !h.time.equals(prev.time.add(ONE_HOUR))) close();
     if (h.call === "noGo" || h.call === "noData") close();
     else run.push(h);
   }

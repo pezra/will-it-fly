@@ -16,12 +16,15 @@ export function resolveDeviceZone(debugTz: string | undefined, resolved: string 
 
 /** The device's time zone for this page load. Today is the device's date in it. */
 export function deviceTimeZone(debug: Pick<DebugParams, "tz">): TimeZone {
-  return resolveDeviceZone(debug.tz, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return resolveDeviceZone(debug.tz, Temporal.Now.timeZoneId());
 }
 
-/** `""` in the device's zone, else " " and the abbreviation of the site's zone at `atMs` ("PST"). */
-export function zoneSuffix(zone: TimeZone, deviceZone: TimeZone, atMs: number, locale?: string): string {
-  return zone === deviceZone ? "" : ` ${zoneAbbreviation(atMs, zone, locale)}`;
+/**
+ * `""` when `time` is in the device's zone, else " " and the abbreviation of its zone at that time
+ * ("PST").
+ */
+export function zoneSuffix(time: Temporal.ZonedDateTime, deviceZone: TimeZone, locale?: string): string {
+  return time.timeZoneId === deviceZone ? "" : ` ${zoneAbbreviation(time, locale)}`;
 }
 
 /**
@@ -29,9 +32,9 @@ export function zoneSuffix(zone: TimeZone, deviceZone: TimeZone, atMs: number, l
  * abbreviation is taken at the window's start, so a window crossing a DST change is named by its first hour.
  */
 export function windowText(
-  x: { timeZone: TimeZone; window: Pick<FlyingWindow, "start" | "end"> },
+  w: Pick<FlyingWindow, "start" | "end">,
   deviceZone: TimeZone,
   locale?: string,
 ): string {
-  return windowLabel(x.window, x.timeZone) + zoneSuffix(x.timeZone, deviceZone, x.window.start, locale);
+  return windowLabel(w) + zoneSuffix(w.start, deviceZone, locale);
 }

@@ -354,18 +354,52 @@ export function splitRaw(raw: ForecastRaw, sites: readonly (readonly Launch[])[]
   });
 }
 
+/**
+ * A run of hours as `ZonedDateTime`s in one zone, built once and shared by every series with the same
+ * times, so a site's series hold the same instances.
+ */
+interface Axis {
+  /** The unix seconds the times were built from. */
+  unix: Series;
+  zone: TimeZone;
+  times: readonly Temporal.ZonedDateTime[];
+}
+
+/** `shared` when `unix` are its times in its zone, else a new axis for them. */
+function axisFor(shared: Axis | undefined, unix: Series, zone: TimeZone): Axis {
+  if (shared !== undefined && shared.zone === zone && sameTimes(shared.unix, unix)) return shared;
+  return { unix, zone, times: unix.map((t) => zonedTime(t, zone)) };
+}
+
+function sameTimes(a: Series, b: Series): boolean {
+  return a.length === b.length && a.every((t, i) => t === b[i]);
+}
+
+/** Unix seconds as a `ZonedDateTime` in `zone`. */
+function zonedTime(unix: number | null | undefined, zone: TimeZone): Temporal.ZonedDateTime {
+  if (unix === null || unix === undefined) throw shape("null timestamp");
+  try {
+    return Temporal.Instant.fromEpochMilliseconds(unix * 1000).toZonedDateTimeISO(zone);
+  } catch (error) {
+    throw shape(`invalid timestamp ${unix}`, error);
+  }
+}
+
 /** One forecast point's series, from its surface and levels locations. */
 interface PointForecast {
-  timeZone: TimeZone;
+  /** The point's hours. */
+  axis: Axis;
   ecmwf: ModelHour[];
   rrfs: ModelHour[];
   days: DaylightDay[];
 }
 
+/** The point's series, on `shared` (the site's first point's hours) when its hours are the same. */
 function pointForecast(
   surfaceLoc: Location | undefined,
   levelLoc: Location | undefined,
   where: string,
+  shared: Axis | undefined,
 ): PointForecast {
   const surface = surfaceLoc?.hourly;
   const times = surface?.["time"];
@@ -380,17 +414,17 @@ function pointForecast(
   if (levelTimes.length !== times.length || levelTimes.some((t, i) => t !== times[i])) {
     throw shape(`${where} has different times in the surface and levels responses`);
   }
-  const dates = times.map(timestamp);
   const timeZone = surfaceLoc.timeZone;
   if (typeof timeZone !== "string" || !isTimeZone(timeZone)) throw shape(`${where} has no valid timezone`);
   if (levelLoc?.timeZone !== timeZone) {
     throw shape(`${where} has different time zones in the surface and levels responses`);
   }
+  const axis = axisFor(shared, times, timeZone);
   return {
-    timeZone,
-    ecmwf: dates.map((time, i) => ecmwfHour(time, i, surface, levelSeries)),
-    rrfs: dates.map((time, i) => rrfsHour(time, i, surface, levelSeries)),
-    days: daylightDays(surfaceLoc.daily),
+    axis,
+    ecmwf: axis.times.map((time, i) => ecmwfHour(time, i, surface, levelSeries)),
+    rrfs: axis.times.map((time, i) => rrfsHour(time, i, surface, levelSeries)),
+    days: daylightDays(surfaceLoc.daily, timeZone),
   };
 }
 
@@ -398,6 +432,10 @@ function pointForecast(
  * One forecast per launch, site by site and in launch order within each, where `sites` holds each
  * site's launches. Each launch gets its point's series (see `sitePoints`) and its site's ring.
  * Launches sharing a point share the arrays, as a site's launches share the ring's.
+ *
+ * A site's times are built once, from its first point's hours in that point's zone, and every series
+ * of the site with the same hours (its other points and its ring) shares those `ZonedDateTime`s. A
+ * series with other hours, as across a zone line, gets its own, and is joined by time as before.
  */
 export function parseForecasts(raw: ForecastRaw, sites: readonly (readonly Launch[])[]): LaunchForecast[] {
   const surfaceLocs = locations(raw.surface);
@@ -408,16 +446,23 @@ export function parseForecasts(raw: ForecastRaw, sites: readonly (readonly Launc
 
   let start = 0;
   return layouts.flatMap(({ launches, points, pointOf }, s) => {
-    const series = points.map((_, p) =>
-      pointForecast(surfaceLocs[start + p], levelLocs[start + p], `point location ${start + p}`),
-    );
+    let shared: Axis | undefined;
+    const series = points.map((_, p) => {
+      const where = `point location ${start + p}`;
+      const point = pointForecast(surfaceLocs[start + p], levelLocs[start + p], where, shared);
+      shared ??= point.axis;
+      return point;
+    });
     start += points.length;
+    // A site with no launches has no points, and nothing to read the ring for.
+    if (shared === undefined) return [];
 
     const ring = s * NEIGHBOR_POINTS_PER_SITE;
-    const neighborCenter = modelWinds(neighborLocs[ring]);
+    const siteAxis = shared;
+    const neighborCenter = modelWinds(neighborLocs[ring], siteAxis);
     const neighbors: NeighborForecast[] = NEIGHBOR_BEARINGS.map((bearingDeg, b) => ({
       bearingDeg,
-      ...modelWinds(neighborLocs[ring + 1 + b]),
+      ...modelWinds(neighborLocs[ring + 1 + b], siteAxis),
     }));
     return launches.map((launch, i) => {
       const p = pointOf[i] ?? -1;
@@ -426,50 +471,44 @@ export function parseForecasts(raw: ForecastRaw, sites: readonly (readonly Launc
       if (point === undefined || pointElevationFt === undefined) {
         throw new Error(`launch ${launch.id} has no forecast point`);
       }
-      const { timeZone, ecmwf, rrfs, days } = point;
-      return { launchID: launch.id, timeZone, pointElevationFt, ecmwf, rrfs, neighborCenter, neighbors, days };
+      const { ecmwf, rrfs, days } = point;
+      return { launchID: launch.id, pointElevationFt, ecmwf, rrfs, neighborCenter, neighbors, days };
     });
   });
 }
 
-/** One neighbor-request location's 10 m wind series, per model. */
-function modelWinds(loc: Location | undefined): NeighborCenter {
+/** One neighbor-request location's 10 m wind series, per model, on the site's hours when they match. */
+function modelWinds(loc: Location | undefined, site: Axis): NeighborCenter {
   const hourly = loc?.hourly;
   const times = hourly?.["time"];
   if (hourly === undefined || times === undefined) throw shape("neighbor location has no hourly time");
-  const dates = times.map(timestamp);
+  const { times: zoned } = axisFor(site, times, site.zone);
   return {
-    ecmwf: neighborWinds(dates, hourly, "ecmwf_ifs"),
-    rrfs: neighborWinds(dates, hourly, "ncep_rrfs_conus"),
+    ecmwf: neighborWinds(zoned, hourly, "ecmwf_ifs"),
+    rrfs: neighborWinds(zoned, hourly, "ncep_rrfs_conus"),
   };
 }
 
-/** Unix seconds to epoch ms. */
-function timestamp(unix: number | null | undefined): number {
-  if (unix === null || unix === undefined) throw shape("null timestamp");
-  return unix * 1000;
-}
-
 /** Daily sunrise/sunset are identical for every model, so use the first model that supplies them. */
-function daylightDays(daily: SeriesMap | undefined): DaylightDay[] {
+function daylightDays(daily: SeriesMap | undefined, zone: TimeZone): DaylightDay[] {
   if (daily === undefined) return [];
   for (const model of SURFACE_MODELS) {
     const rise = daily[`sunrise_${model}`];
     const set = daily[`sunset_${model}`];
-    if (rise !== undefined && set !== undefined) return zipDays(rise, set);
+    if (rise !== undefined && set !== undefined) return zipDays(rise, set, zone);
   }
   const rise = daily["sunrise"];
   const set = daily["sunset"];
-  if (rise !== undefined && set !== undefined) return zipDays(rise, set);
+  if (rise !== undefined && set !== undefined) return zipDays(rise, set, zone);
   return [];
 }
 
 /** Like Swift's `zip`, truncates to the shorter series. */
-function zipDays(rise: Series, set: Series): DaylightDay[] {
+function zipDays(rise: Series, set: Series, zone: TimeZone): DaylightDay[] {
   const n = Math.min(rise.length, set.length);
   const days: DaylightDay[] = [];
   for (let i = 0; i < n; i++) {
-    days.push({ sunrise: timestamp(rise[i]), sunset: timestamp(set[i]) });
+    days.push({ sunrise: zonedTime(rise[i], zone), sunset: zonedTime(set[i], zone) });
   }
   return days;
 }
@@ -479,7 +518,7 @@ function value(hourly: SeriesMap, variable: string, model: string, i: number): n
   return hourly[`${variable}_${model}`]?.[i] ?? undefined;
 }
 
-function surfaceHour(time: number, i: number, hourly: SeriesMap, model: string): ModelHour {
+function surfaceHour(time: Temporal.ZonedDateTime, i: number, hourly: SeriesMap, model: string): ModelHour {
   const v = (name: string): number | undefined => value(hourly, name, model, i);
   return {
     time,
@@ -510,19 +549,33 @@ function levels(i: number, hourly: SeriesMap, model: string): Partial<Record<Pre
 }
 
 /** Surface, BLH and low cloud from `ecmwf_ifs`; pressure levels from `ecmwf_ifs025`. */
-function ecmwfHour(time: number, i: number, surface: SeriesMap, levelSeries: SeriesMap): ModelHour {
+function ecmwfHour(
+  time: Temporal.ZonedDateTime,
+  i: number,
+  surface: SeriesMap,
+  levelSeries: SeriesMap,
+): ModelHour {
   return { ...surfaceHour(time, i, surface, "ecmwf_ifs"), levels: levels(i, levelSeries, "ecmwf_ifs025") };
 }
 
-function rrfsHour(time: number, i: number, surface: SeriesMap, levelSeries: SeriesMap): ModelHour {
+function rrfsHour(
+  time: Temporal.ZonedDateTime,
+  i: number,
+  surface: SeriesMap,
+  levelSeries: SeriesMap,
+): ModelHour {
   return {
     ...surfaceHour(time, i, surface, "ncep_rrfs_conus"),
     levels: levels(i, levelSeries, "ncep_rrfs_conus"),
   };
 }
 
-function neighborWinds(dates: readonly number[], hourly: SeriesMap, model: string): NeighborWind[] {
-  return dates.map((time, i) => ({
+function neighborWinds(
+  times: readonly Temporal.ZonedDateTime[],
+  hourly: SeriesMap,
+  model: string,
+): NeighborWind[] {
+  return times.map((time, i) => ({
     time,
     windMph: value(hourly, "wind_speed_10m", model, i),
     windDir: value(hourly, "wind_direction_10m", model, i),
