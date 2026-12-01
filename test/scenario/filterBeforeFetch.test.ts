@@ -28,7 +28,7 @@ import type { KiteMinutes, MaxHours, TravelSettings } from "../../src/ui/travelS
 import { loadDecision, visibleState } from "../../src/ui/useRecommendations";
 import type { RecommendationsState } from "../../src/ui/useRecommendations";
 import { listView, travelCandidates } from "../../src/ui/useTravel";
-import { mapStore, testLaunch, testSite } from "../support/builders";
+import { TEST_ZONE, mapStore, testLaunch, testSite } from "../support/builders";
 import {
   BOULDER,
   BUTTE,
@@ -270,6 +270,7 @@ class Pipeline {
         transport: this.weather.transport,
         cache: this.forecastCache,
         now: () => this.now,
+        timeZone: TEST_ZONE,
       },
     );
     this.loaded = { day, mode, result };

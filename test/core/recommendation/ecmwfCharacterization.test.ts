@@ -11,7 +11,7 @@ import surfaceJSON from "../../fixtures/openmeteo-surface.json?raw";
 import levelsURL from "../../fixtures/openmeteo-levels.url.txt?raw";
 import neighborsURL from "../../fixtures/openmeteo-neighbors.url.txt?raw";
 import surfaceURL from "../../fixtures/openmeteo-surface.url.txt?raw";
-import { mapStore } from "../../support/builders";
+import { TEST_ZONE, mapStore } from "../../support/builders";
 import { BOULDER, BUTTE, GLENWOOD, fixtureSites } from "../../support/fixtureWeather";
 
 // Pins the ECMWF-primary output (calls, scores, reasons, windows, ranking) of the recorded forecast
@@ -100,6 +100,7 @@ async function recommend(
       transport,
       cache: createSiteForecastCache(mapStore()),
       now: () => NOW,
+      timeZone: TEST_ZONE,
     },
   );
 }

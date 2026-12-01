@@ -20,7 +20,7 @@ src/core/            all logic, with no DOM or browser globals
   recommendation/    per-launch evaluation, ranking, getRecommendations
   travel/            straight-line prefilter, drive times (OSRM, with estimates), place search,
                      which sites are in range
-  time.ts            America/Denver calendar helpers
+  time.ts            calendar helpers that take a time zone
   usage.ts           GoatCounter URLs, first-open-of-day/week/month markers
 src/ui/              Preact components, location, storage, debug params
 sites.json           the curated site catalog
@@ -29,9 +29,9 @@ test/                Vitest tests, mirroring src/core
 scripts/             make-icons.mjs
 ```
 
-`src/core` talks to the outside world only through what it's given: a `Transport` for HTTP, a `KeyValueStore` for the cache, and a `now` function. It's type-checked with `tsconfig.core.json`, which has no DOM types, and `test/coreBoundary.test.ts` fails if it imports `preact` or anything from `src/ui`. Keep it that way, so the logic stays testable in Node.
+`src/core` talks to the outside world only through what it's given: a `Transport` for HTTP, a `KeyValueStore` for the cache, a `now` function and the device's time zone. It's type-checked with `tsconfig.core.json`, which has no DOM types, and `test/coreBoundary.test.ts` fails if it imports `preact` or anything from `src/ui`. Keep it that way, so the logic stays testable in Node.
 
-Times in `src/core` are epoch milliseconds. All calendar logic (days, hours, labels) goes through `src/core/time.ts`, which is pinned to America/Denver. Don't use `Date`'s local-time getters.
+Times in `src/core` are epoch milliseconds. All calendar logic (days, hours, labels) goes through `src/core/time.ts`, whose helpers take the zone to read a time in: the device's for today, and each site's own for its hours. Only the usage markers use America/Denver. Don't use `Date`'s local-time getters.
 
 ## Testing
 
@@ -63,6 +63,7 @@ Tests read fixture files with Vite's `?raw` import rather than `node:fs`.
 | Parameter | Effect |
 |---|---|
 | `?now=2026-11-08T18:30:00-07:00` | fixes the clock (after sunset shows tomorrow). The picker's range follows it |
+| `?tz=Europe/Zurich` | fakes the device's time zone, which decides today's date. An invalid zone is ignored |
 | `?routeBase=https://invalid.example` | points at a dead OSRM host. Drive times fall back to the "≈" estimates |
 | `?lat=39.74&lon=-104.99` | fakes a location |
 | `?nolocation` | behaves as if location were denied |

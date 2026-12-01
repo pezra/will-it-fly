@@ -33,6 +33,11 @@ describe("parseDebugParams", () => {
     expect(parseDebugParams("?lat=&lon=-105.27")).toEqual({});
     expect(parseDebugParams("?lat=north&lon=-105.27")).toEqual({});
   });
+  it("reads tz as a time zone and ignores an invalid one", () => {
+    expect(parseDebugParams("?tz=Europe/Zurich")).toEqual({ tz: "Europe/Zurich" });
+    expect(parseDebugParams("?tz=Mars/Base")).toEqual({});
+    expect(parseDebugParams("?tz=")).toEqual({});
+  });
   it("reads nolocation", () => {
     expect(parseDebugParams("?nolocation")).toEqual({ noLocation: true });
   });

@@ -15,8 +15,8 @@ import type { ModelName } from "../scoring/hourEvaluator";
 import { daylightDayFor, targetDay } from "../scoring/windowFinder";
 import type { SiteProvider } from "../sites/siteProvider";
 import type { Launch, Site } from "../sites/site";
-import { DENVER, addDays, dayKeyIn, formatDayKey } from "../time";
-import type { DayKey } from "../time";
+import { addDays, dayKeyIn, formatDayKey } from "../time";
+import type { DayKey, TimeZone } from "../time";
 import { evaluateLaunch } from "./evaluateLaunch";
 import { rankSites, recommendSite } from "./ranker";
 import type { RecommendationResult, Unloaded } from "./types";
@@ -25,12 +25,13 @@ export interface RecommendationRequest {
   forceRefresh: boolean;
   /**
    * The sites to evaluate. Only these are fetched and returned; unknown ids are ignored. The order is
-   * the fetch priority: earlier sites go in earlier batches.
+   * nearest first: earlier sites go in earlier batches, and the first loaded one that covers today
+   * decides the default day.
    */
   siteIds: readonly string[];
   /**
-   * The Denver day to evaluate. Undefined means the default: today, or tomorrow after today's sunset.
-   * Today and tomorrow come from the main forecast; a later day is fetched on its own.
+   * The day to evaluate, a date on the device. Undefined means the default: today, or tomorrow after
+   * today's sunset. Today and tomorrow come from the main forecast; a later day is fetched on its own.
    */
   day?: DayKey | undefined;
   /** The primary model. With RRFS, a launch falls back to ECMWF where RRFS doesn't cover the day. */
@@ -49,6 +50,8 @@ export interface RecommendationDeps {
   /** Holds each site's forecast: the main one (today and tomorrow) and single days after tomorrow. */
   cache: SiteForecastCache;
   now: () => number;
+  /** The device's time zone. Today is the device's date in it. */
+  timeZone: TimeZone;
   defaults?: ScoringDefaults | undefined;
   /** Checked before each batch. Once it is aborted, the load stops with a `LoadAbortedError`. */
   signal?: { readonly aborted: boolean } | undefined;
@@ -72,9 +75,11 @@ export class DayOutOfRangeError extends Error {
   }
 }
 
-/** The default day, from the sunset of the first forecast that covers today (it decides for every site). */
-function defaultDay(forecasts: readonly LaunchForecast[], now: number): DayKey | undefined {
-  const todayKey = dayKeyIn(now, DENVER);
+/**
+ * The default day, from the sunset of the first forecast that covers today (it decides for every
+ * site). `todayKey` is the device's date.
+ */
+function defaultDay(forecasts: readonly LaunchForecast[], now: number, todayKey: DayKey): DayKey | undefined {
   for (const { days, timeZone } of forecasts) {
     const today = daylightDayFor(days, todayKey, timeZone);
     if (today !== undefined) return targetDay(now, today.sunset, todayKey);
@@ -89,8 +94,8 @@ function defaultDay(forecasts: readonly LaunchForecast[], now: number): DayKey |
 export function resolveTargetDay(
   forecasts: readonly LaunchForecast[],
   now: number,
+  todayKey: DayKey,
 ): DayKey | undefined {
-  const todayKey = dayKeyIn(now, DENVER);
   for (const { days, timeZone } of forecasts) {
     const today = daylightDayFor(days, todayKey, timeZone);
     if (today === undefined) continue;
@@ -155,16 +160,18 @@ interface ToFetch {
 }
 
 /**
- * The loaded sites' forecasts, in site order, the day they decide and the oldest fetch time.
- * Undefined when they don't cover the day.
+ * The loaded sites' forecasts, in request order (by `priority`, each site's place in the request), the
+ * day they decide and the oldest fetch time. Undefined when they don't cover the day.
  */
 function assemble(
   sites: readonly Site[],
   loaded: ReadonlyMap<string, Usable>,
   source: Source,
+  priority: (site: Site) => number,
 ): Omit<Loaded, "fallback" | "unloaded" | "rateLimitReason"> | undefined {
-  // In site order, however they loaded: the first covering forecast decides the day.
-  const parts = sites.flatMap((site) => loaded.get(site.id) ?? []);
+  // In request order, however they loaded: the first covering forecast, the nearest, decides the day.
+  const inOrder = [...sites].sort((a, b) => priority(a) - priority(b));
+  const parts = inOrder.flatMap((site) => loaded.get(site.id) ?? []);
   const forecasts = parts.flatMap((p) => p.forecasts);
   const day = source.dayFor(forecasts);
   if (day === undefined) return undefined;
@@ -264,7 +271,7 @@ async function loadForecasts(
       if (deps.signal?.aborted === true) throw new LoadAbortedError();
       const rest = queue.slice(start);
       if (onProgress !== undefined && loaded.size > 0) {
-        const partial = assemble(sites, loaded, source);
+        const partial = assemble(sites, loaded, source, priority);
         if (partial !== undefined) {
           const loading = rest.map(({ site }) => site.id);
           onProgress({ ...partial, fallback: undefined, unloaded: undefined, rateLimitReason: undefined }, loading);
@@ -306,19 +313,21 @@ async function loadForecasts(
   }
   snapshot.commit({ saves, used, now });
 
-  const assembled = assemble(sites, loaded, source);
+  const assembled = assemble(sites, loaded, source, priority);
   if (assembled === undefined) {
     throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
   }
   return { ...assembled, fallback, unloaded, rateLimitReason };
 }
 
-/** Where the requested day comes from. Throws `DayOutOfRangeError` for a day that can't be asked for. */
-function sourceFor(request: RecommendationRequest, now: number): Source {
-  const today = dayKeyIn(now, DENVER);
+/**
+ * Where the requested day comes from, given the device's `today`. Throws `DayOutOfRangeError` for a
+ * day that can't be asked for.
+ */
+function sourceFor(request: RecommendationRequest, now: number, today: DayKey): Source {
   const { day } = request;
   const main = { start: today, end: addDays(today, 1) };
-  if (day === undefined) return { keyFor: mainKey, dates: main, dayFor: (f) => resolveTargetDay(f, now) };
+  if (day === undefined) return { keyFor: mainKey, dates: main, dayFor: (f) => resolveTargetDay(f, now, today) };
   if (day < today || day > addDays(today, MAX_DAYS_AHEAD)) throw new DayOutOfRangeError(day, today);
   const dayFor = (f: readonly LaunchForecast[]) => (covers(f, day) ? day : undefined);
   return day <= addDays(today, 1)
@@ -340,13 +349,13 @@ export async function getRecommendations(
   onProgress?: (result: RecommendationResult, loading: readonly string[]) => void,
 ): Promise<RecommendationResult> {
   const now = deps.now();
-  const today = dayKeyIn(now, DENVER);
+  const today = dayKeyIn(now, deps.timeZone);
   const defaults = deps.defaults ?? SCORING_DEFAULTS;
   const { model } = request;
-  const source = sourceFor(request, now);
+  const source = sourceFor(request, now, today);
   const wanted = new Set(request.siteIds);
-  // Catalog order, not request order, so the day and the ranking don't depend on how ids were
-  // listed. The request order decides only which sites are fetched first.
+  // Catalog order, so the ranking doesn't depend on how ids were listed. The request order decides
+  // which sites are fetched first and which forecast decides the day.
   const sites = (await deps.siteProvider.sites()).filter((s) => wanted.has(s.id));
   // Only open sites are fetched. `recommendSite` drops any evaluations of a closed one.
   const open = sites.filter((s) => s.status.state === "open" && s.launches.length > 0);
@@ -371,7 +380,7 @@ export async function getRecommendations(
         });
         return recommendSite(site, evaluations);
       });
-    const dayOver = day === today && defaultDay(forecasts, now) !== today;
+    const dayOver = day === today && defaultDay(forecasts, now, today) !== today;
     return { model, day, today, dayOver, fetchedAt, fallback, unloaded, rateLimitReason, sites: rankSites(recs) };
   };
 

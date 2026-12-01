@@ -15,13 +15,14 @@ import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { SiteKind } from "../core/sites/site";
 import { bundledSiteProvider } from "../core/sites/siteProvider";
 import { containsSites, weatherLoadKey } from "../core/travel/inRange";
-import type { DayKey } from "../core/time";
+import type { DayKey, TimeZone } from "../core/time";
 import type { DebugParams } from "./debugParams";
 import { createVisibilityTracker, once } from "./errorReporting";
 import { isHeld, loadFailureMessage, unloadedMessage } from "./format";
 import type { LocationResult, LocationStatus } from "./location";
 import { reportError } from "./sentry";
 import { localStorageStore } from "./storage";
+import { deviceTimeZone } from "./timeZone";
 import { fetchTransport } from "./transport";
 
 /**
@@ -56,6 +57,8 @@ export interface ForecastLoad {
   state: RecommendationsState;
   /** The clock the UI should use for ages (the debug `now` when set). */
   now: () => number;
+  /** The device's time zone (the debug `tz` when set). Today is the device's date in it. */
+  timeZone: TimeZone;
   /** A forced reload of the same sites. */
   refresh: () => void;
   retry: () => void;
@@ -438,6 +441,7 @@ export function useRecommendations(
   latestIds.current = { key, siteIds };
 
   const now = useCallback(() => debug.now ?? Date.now(), [debug.now]);
+  const timeZone = useMemo(() => deviceTimeZone(debug), [debug.tz]);
   const deps = useMemo(
     () => ({
       siteProvider: bundledSiteProvider(),
@@ -446,8 +450,9 @@ export function useRecommendations(
       // Built once here: creating it also removes the old one-blob cache.
       cache: createSiteForecastCache(localStorageStore()),
       now,
+      timeZone,
     }),
-    [debug.baseURL, now],
+    [debug.baseURL, now, timeZone],
   );
 
   // The latest request wins; an older response that lands late is ignored.
@@ -672,5 +677,5 @@ export function useRecommendations(
     if (!isHeld(retryAt, performance.now())) load(false);
   }, [load, retryAt]);
   const state = useMemo(() => visibleState(base, day, model, mode), [base, day, model, mode]);
-  return { state, now, refresh, retry, retryAt, autoRetry: autoRetries(hold), rateLimitReason: hold?.reason };
+  return { state, now, timeZone, refresh, retry, retryAt, autoRetry: autoRetries(hold), rateLimitReason: hold?.reason };
 }

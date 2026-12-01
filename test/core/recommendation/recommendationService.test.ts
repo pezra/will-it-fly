@@ -31,7 +31,7 @@ import type {
 import type { SiteRecommendation } from "../../../src/core/recommendation/types";
 import { SCORING_DEFAULTS } from "../../../src/core/scoring/defaults";
 import type { ReasonKind } from "../../../src/core/scoring/hourEvaluator";
-import { DENVER, byTime, dayKeyIn } from "../../../src/core/time";
+import { DENVER, byTime, dayKeyIn, formatDayKey } from "../../../src/core/time";
 import { windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
@@ -174,12 +174,13 @@ function newCache(): SiteForecastCache {
   return createSiteForecastCache(mapStore());
 }
 
-function deps(stub: Stub, cache: SiteForecastCache, now = NOW): RecommendationDeps {
+function deps(stub: Stub, cache: SiteForecastCache, now = NOW, timeZone = TEST_ZONE): RecommendationDeps {
   return {
     siteProvider: { sites: async () => sites },
     transport: stub.transport,
     cache,
     now: () => now,
+    timeZone,
   };
 }
 
@@ -762,9 +763,10 @@ describe("getRecommendations per site", () => {
     expect(cachedAt(cache, BUTTE)).toBe(NOW);
   });
 
-  it("mixedAgesGiveTheSameDayAndAgeWhicheverSitesAreCachedAndInAnyRequestOrder", async () => {
+  it("mixedAgesGiveTheSameDayAndAgeWhicheverSitesAreCached", async () => {
     // A minute after Boulder's sunset, before Glenwood's and Crested Butte's: Boulder's own default
-    // day is Nov 8, the others' is Nov 7. Glenwood is first in the catalog, so the result is Nov 7.
+    // day is Nov 8, the others' is Nov 7. The first site in the request decides: Glenwood in catalog
+    // order, Boulder in reverse.
     const now = BOULDER_SUNSET + MIN_MS;
     const outcomes = [];
     for (const [cached, fetched] of [
@@ -784,8 +786,9 @@ describe("getRecommendations per site", () => {
         outcomes.push({ day, dayOver, fetchedAt });
       }
     }
-    const expected = { day: "2026-11-07", dayOver: false, fetchedAt: now - 50 * MIN_MS };
-    expect(outcomes).toEqual([expected, expected, expected, expected]);
+    const glenwoodFirst = { day: "2026-11-07", dayOver: false, fetchedAt: now - 50 * MIN_MS };
+    const boulderFirst = { ...glenwoodFirst, day: "2026-11-08" };
+    expect(outcomes).toEqual([glenwoodFirst, boulderFirst, glenwoodFirst, boulderFirst]);
   });
 
   it("aFarOutDayUsesDayEntriesAndLeavesMainEntriesAlone", async () => {
@@ -1182,6 +1185,7 @@ describe("getRecommendations for a site with several launches", () => {
       transport,
       cache,
       now: () => NOW,
+      timeZone: TEST_ZONE,
     });
 
     expect(urls).toHaveLength(3);
@@ -1294,8 +1298,8 @@ describe("resolveTargetDay", () => {
   it("uses the first forecast that has daylight days", () => {
     const [a, b] = parseForecasts(recorded, openSiteLaunches());
     if (a === undefined || b === undefined) never();
-    expect(resolveTargetDay([{ ...a, days: [] }, b], NOW)).toBe("2026-11-07");
-    expect(resolveTargetDay([{ ...a, days: [] }, { ...b, days: [] }], NOW)).toBeUndefined();
+    expect(resolveTargetDay([{ ...a, days: [] }, b], NOW, "2026-11-07")).toBe("2026-11-07");
+    expect(resolveTargetDay([{ ...a, days: [] }, { ...b, days: [] }], NOW, "2026-11-07")).toBeUndefined();
   });
 
   it("reads each forecast's sunrise in that forecast's zone", () => {
@@ -1304,11 +1308,228 @@ describe("resolveTargetDay", () => {
     // The recorded sunrises are in the morning in Denver. In Auckland they fall a calendar day later,
     // so no forecast has a sunrise on Denver's today.
     const auckland = "Pacific/Auckland";
-    expect(resolveTargetDay([{ ...a, timeZone: auckland }, { ...b, timeZone: auckland }], NOW)).toBeUndefined();
-    expect(resolveTargetDay([{ ...a, timeZone: auckland }, b], NOW)).toBe("2026-11-07");
+    expect(resolveTargetDay([{ ...a, timeZone: auckland }, { ...b, timeZone: auckland }], NOW, "2026-11-07")).toBeUndefined();
+    expect(resolveTargetDay([{ ...a, timeZone: auckland }, b], NOW, "2026-11-07")).toBe("2026-11-07");
     // After sunset the target is Nov 8, whose Auckland-zone key the shifted sunrises also have, so
     // only the lookup of today keeps this one out.
-    expect(resolveTargetDay([{ ...a, timeZone: auckland }], NOW_EVENING)).toBeUndefined();
-    expect(resolveTargetDay([{ ...a, timeZone: auckland }, b], NOW_EVENING)).toBe("2026-11-08");
+    expect(resolveTargetDay([{ ...a, timeZone: auckland }], NOW_EVENING, "2026-11-07")).toBeUndefined();
+    expect(resolveTargetDay([{ ...a, timeZone: auckland }, b], NOW_EVENING, "2026-11-07")).toBe("2026-11-08");
+  });
+});
+
+/** Glenwood's Nov 7 sunset in the fixture, 17:01 MST. */
+const GLENWOOD_SUNSET = 1794096063 * 1000;
+const DAY_S = 86_400;
+const DAY_MS = DAY_S * 1000;
+
+type Location = Record<string, unknown>;
+type Series = Record<string, (number | null)[]>;
+
+/** The slice with `edit` applied to every location of its three responses. */
+function editLocations(raw: ForecastRaw, edit: (loc: Location) => Location): ForecastRaw {
+  const each = (body: string): string => JSON.stringify((JSON.parse(body) as Location[]).map(edit));
+  return { surface: each(raw.surface), levels: each(raw.levels), neighbors: each(raw.neighbors) };
+}
+
+/** The series with the times of each one `moved` picks moved by `seconds`. */
+function moveTimes(series: unknown, seconds: number, moved: (name: string) => boolean): Series {
+  return Object.fromEntries(
+    Object.entries(series as Series).map(([name, values]) => [
+      name,
+      moved(name) ? values.map((t) => (t === null ? null : t + seconds)) : values,
+    ]),
+  );
+}
+
+/** The slice with every time moved by `seconds`, and every location in `zone` when it's given. */
+function shifted(raw: ForecastRaw, seconds: number, zone?: string): ForecastRaw {
+  const daily = (name: string): boolean => name === "time" || name.startsWith("sunrise") || name.startsWith("sunset");
+  return editLocations(raw, (loc) => ({
+    ...loc,
+    ...(zone === undefined ? {} : { timezone: zone }),
+    hourly: moveTimes(loc["hourly"], seconds, (name) => name === "time"),
+    ...(loc["daily"] === undefined ? {} : { daily: moveTimes(loc["daily"], seconds, daily) }),
+  }));
+}
+
+/** The slice with its first day's sunset at `at`. */
+function withFirstSunset(raw: ForecastRaw, at: number): ForecastRaw {
+  return editLocations(raw, (loc) => {
+    if (loc["daily"] === undefined) return loc;
+    const daily = Object.fromEntries(
+      Object.entries(loc["daily"] as Series).map(([name, values]) => [
+        name,
+        name.startsWith("sunset") ? [at / 1000, ...values.slice(1)] : values,
+      ]),
+    );
+    return { ...loc, daily };
+  });
+}
+
+/** The recorded slice moved by whole days so that its first day is `start` (the recording starts on Nov 7). */
+function onDays(id: string, start: string): ForecastRaw {
+  const days = (Date.parse(`${start}T00:00:00Z`) - Date.parse("2026-11-07T00:00:00Z")) / DAY_MS;
+  return shifted(fixtureSlice(id), days * DAY_S);
+}
+
+/**
+ * Serves `slice(id, start_date)` for each of exactly these sites (in this order), for any dates, and
+ * fails any other request.
+ */
+function slicesTransport(ids: readonly string[], slice: (id: string, start: string) => ForecastRaw): Stub {
+  const urls: string[] = [];
+  const launches = ids.map((id) => site(id).launches);
+  const parts = [
+    ["surface", surfaceRequestURL],
+    ["levels", levelsRequestURL],
+    ["neighbors", neighborRequestURL],
+  ] as const;
+  const transport: Transport = async (url) => {
+    urls.push(url);
+    const start = new URL(url).searchParams.get("start_date") ?? never();
+    for (const [part, build] of parts) {
+      if (withoutDates(url) !== withoutDates(build(launches, RECORDED_DATES))) continue;
+      const body = JSON.stringify(ids.flatMap((id) => JSON.parse(slice(id, start)[part]) as unknown[]));
+      return { status: 200, body };
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+  return { transport, urls };
+}
+
+const openIds = (): string[] => openSites().map((s) => s.id);
+
+describe("getRecommendations in the device's zone", () => {
+  it("todayIsTheDevicesDate", async () => {
+    // NOW is 2026-11-07 11:00 in Denver and 2026-11-08 03:00 in Tokyo.
+    const denver = await getRecommendations(request(), deps(fixtureTransport(), newCache(), NOW, "America/Denver"));
+    expect(denver.today).toBe("2026-11-07");
+    const stub = slicesTransport(openIds(), onDays);
+    const tokyo = await getRecommendations(request(), deps(stub, newCache(), NOW, "Asia/Tokyo"));
+    expect(tokyo.today).toBe("2026-11-08");
+    expect(tokyo.day).toBe("2026-11-08");
+    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
+  });
+
+  it("theFirstSiteInTheRequestDecidesTheDefaultDayAndWhetherTodayIsOver", async () => {
+    // Both sites get Glenwood's forecast, but Crested Butte's Nov 7 sunset is 20 minutes earlier, so
+    // at `now` it has passed and Glenwood's hasn't. Glenwood is first in the catalog.
+    const now = GLENWOOD_SUNSET - 10 * MIN_MS;
+    const slice = (id: string): ForecastRaw =>
+      id === BUTTE ? withFirstSunset(fixtureSlice(GLENWOOD), GLENWOOD_SUNSET - 20 * MIN_MS) : fixtureSlice(GLENWOOD);
+    const load = async (siteIds: string[], day?: string) => {
+      const { day: shown, today, dayOver } = await getRecommendations(
+        request({ siteIds, day }),
+        deps(slicesTransport(siteIds, slice), newCache(), now),
+      );
+      return { day: shown, today, dayOver };
+    };
+    const today = "2026-11-07";
+    const tomorrow = "2026-11-08";
+    expect(await load([BUTTE, GLENWOOD])).toEqual({ day: tomorrow, today, dayOver: false });
+    expect(await load([BUTTE, GLENWOOD], today)).toEqual({ day: today, today, dayOver: true });
+    expect(await load([GLENWOOD, BUTTE])).toEqual({ day: today, today, dayOver: false });
+    expect(await load([GLENWOOD, BUTTE], today)).toEqual({ day: today, today, dayOver: false });
+  });
+
+  it("aDeviceAheadOfTheSiteAsksForTheDevicesTodayAndTomorrow", async () => {
+    // 2026-11-08 01:30 in Zurich, 2026-11-07 17:30 in Denver (after Boulder's sunset).
+    const now = Date.UTC(2026, 10, 8, 0, 30);
+    const stub = slicesTransport([BOULDER], onDays);
+    const result = await getRecommendations(
+      request({ siteIds: [BOULDER] }),
+      deps(stub, newCache(), now, "Europe/Zurich"),
+    );
+    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
+    expect(result.today).toBe("2026-11-08");
+    expect(result.day).toBe("2026-11-08");
+    expect(result.dayOver).toBe(false);
+    const boulder = result.sites.find((r) => r.site.id === BOULDER) ?? never();
+    const daylight = boulder.launches[0]?.daylight ?? [];
+    expect(daylight.length).toBeGreaterThan(0);
+    expect(daylight.every((h) => dayKeyIn(h.time, TEST_ZONE) === "2026-11-08")).toBe(true);
+    expect(boulder.best).toBeDefined();
+  });
+
+  it("aDeviceBehindTheSiteKeepsItsOwnDateAndTheSitesDayIsOver", async () => {
+    // 2026-11-07 22:30 in Denver, 2026-11-08 06:30 in Zurich (before the site's Nov 8 sunrise).
+    const now = Date.UTC(2026, 10, 8, 5, 30);
+    // Boulder's recording moved to Zurich at the same local hours (Zurich is 8 hours ahead in November).
+    const inZurich = (id: string): ForecastRaw => shifted(fixtureSlice(id), -8 * 3600, "Europe/Zurich");
+    const stub = slicesTransport([BOULDER], inZurich);
+    const load = (day?: string) =>
+      getRecommendations(request({ siteIds: [BOULDER], day }), deps(stub, newCache(), now, "America/Denver"));
+
+    const byDefault = await load();
+    expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-08"))).toBe(true);
+    expect(byDefault.today).toBe("2026-11-07");
+    expect(byDefault.day).toBe("2026-11-08");
+    expect(byDefault.dayOver).toBe(false);
+
+    const today = await load("2026-11-07");
+    expect(today.day).toBe("2026-11-07");
+    expect(today.dayOver).toBe(true);
+    expect(today.sites.find((r) => r.site.id === BOULDER)?.best).toBeUndefined();
+  });
+
+  it("theDayRangeFollowsTheDevicesDate", async () => {
+    // NOW is 2026-11-08 03:00 in Tokyo, so the days are Nov 8 to Nov 22.
+    const stub = slicesTransport(openIds(), onDays);
+    for (const day of ["2026-11-07", "2026-11-23"]) {
+      const error = await getRecommendations(request({ day }), deps(stub, newCache(), NOW, "Asia/Tokyo")).catch(
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(DayOutOfRangeError);
+      expect((error as Error).message).toContain(`from ${formatDayKey("2026-11-08")} to ${formatDayKey("2026-11-22")}`);
+    }
+    expect(stub.urls).toEqual([]);
+    for (const day of ["2026-11-08", "2026-11-22"]) {
+      const result = await getRecommendations(request({ day }), deps(stub, newCache(), NOW, "Asia/Tokyo"));
+      expect(result.day).toBe(day);
+      expect(result.today).toBe("2026-11-08");
+    }
+  });
+
+  it("aMainEntryIsReusedUntilTheDevicesDateLeavesIt", async () => {
+    // Entries never get too old here, so only the days they cover decide.
+    const defaults = { ...SCORING_DEFAULTS, cacheMaxAgeMs: 30 * DAY_MS };
+    const cache = newCache();
+    const stub = slicesTransport(openIds(), onDays);
+    const load = (now: number) =>
+      getRecommendations(request(), { ...deps(stub, cache, now, "Asia/Tokyo"), defaults });
+
+    // 2026-11-08 03:00 in Tokyo: the entry has Nov 8 and 9.
+    await load(NOW);
+    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
+    // 2026-11-08 19:00 in Tokyo, the same date: the entry is reused.
+    const sameDay = await load(Date.UTC(2026, 10, 8, 10));
+    expect(stub.urls).toHaveLength(3);
+    expect(sameDay.today).toBe("2026-11-08");
+    // 2026-11-10 03:00 in Tokyo, only Nov 9 11:00 in Denver: the entry doesn't have the device's today.
+    const later = await load(Date.UTC(2026, 10, 9, 18));
+    expect(stub.urls).toHaveLength(6);
+    expect(stub.urls.slice(3).every((u) => u.includes("start_date=2026-11-10&end_date=2026-11-11"))).toBe(true);
+    expect(later.today).toBe("2026-11-10");
+    expect(later.day).toBe("2026-11-10");
+  });
+
+  it("progressShowsTheCachedFarSiteAndTheResultFollowsTheNearSite", async () => {
+    // A minute after Boulder's sunset, before Glenwood's: Boulder's own default day is Nov 8,
+    // Glenwood's Nov 7. Glenwood, the far site, is cached and first in the catalog.
+    const now = BOULDER_SUNSET + MIN_MS;
+    const cache = newCache();
+    seed(cache, now - 10 * MIN_MS, [GLENWOOD]);
+    const progress: string[] = [];
+    const result = await getRecommendations(
+      request({ siteIds: [BOULDER, GLENWOOD] }),
+      deps(subsetTransport([BOULDER]), cache, now),
+      (partial) => progress.push(partial.day),
+    );
+    expect(progress).toEqual(["2026-11-07"]);
+    expect(result.day).toBe("2026-11-08");
+    expect(result.dayOver).toBe(false);
   });
 });

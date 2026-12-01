@@ -5,7 +5,7 @@ import { EXAMPLE_PLACE, offersExample } from "./useTravel";
 import type { Travel } from "./useTravel";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import { missingSiteIds } from "../core/travel/inRange";
-import { DENVER, addDays, dayKeyIn } from "../core/time";
+import { addDays, dayKeyIn } from "../core/time";
 import type { DayKey } from "../core/time";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";
@@ -92,7 +92,7 @@ export function SiteList({
   model: ModelName;
   setModel: (model: ModelName) => void;
 }) {
-  const { state, location, now, refresh, retry, retryAt, autoRetry, rateLimitReason } = travel.recs;
+  const { state, location, now, timeZone, refresh, retry, retryAt, autoRetry, rateLimitReason } = travel.recs;
   const loaded = state.status === "loaded";
   const unloadedIds = state.status === "loaded" ? state.result.unloaded?.siteIds : undefined;
   // Memoized per result and catalog, so other re-renders (the age's tick, travel updates) don't rescan the catalog.
@@ -109,7 +109,7 @@ export function SiteList({
   // With no start, a loaded result can only be a site page's own site, so it is not the list.
   const noStart = travel.stage === "needsStart" || travel.stage === "locating";
   if (state.status !== "loaded" || noStart) {
-    const today = dayKeyIn(now(), DENVER);
+    const today = dayKeyIn(now(), timeZone);
     const message = stageMessage(travel.stage);
     return (
       <>
