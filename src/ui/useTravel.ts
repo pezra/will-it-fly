@@ -48,7 +48,10 @@ export interface TravelPipeline {
   /** The catalog `useTravel` was given, undefined until it is read. */
   catalog: readonly Site[] | undefined;
   stage: TravelStage;
-  /** The sites within the drive limit, in catalog order. Meaningful once `stage` is ready. */
+  /**
+   * The sites within the drive limit, nearest first (`inRangeIds`), the order their forecasts are
+   * fetched in. Meaningful once `stage` is ready.
+   */
   inRangeIds: readonly string[];
   location: LocationStatus;
   /** The geolocation answer, undefined while pending. */

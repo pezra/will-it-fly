@@ -55,14 +55,30 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** "Retrying in 1:05", or just "Retrying" once `retryAt` has passed or isn't known. */
-function retryingLabel(retryAt: number | undefined, now: number): string {
-  return heldLabel("Retrying", retryAt, now);
+/**
+ * What to show for sites that didn't load, or a page that failed:
+ * - `loading` while a retry of them is running (`refreshing`);
+ * - `waiting` for a rate limit whose retry is scheduled (`autoRetry`);
+ * - otherwise `failed`, with `message` if given, else what `unloadedMessage` says for `kind`.
+ * Any other failure fails even while a retry is scheduled: the retry is for the rate limit, and
+ * waiting on Open-Meteo wouldn't explain it.
+ */
+export function retryNotice(o: {
+  refreshing: boolean;
+  autoRetry: boolean;
+  kind: FetchFailureKind;
+  /** Open-Meteo's reason for a 429. */
+  reason: string | undefined;
+  message?: string;
+}): { form: "loading" } | { form: "waiting" } | { form: "failed"; message: string } {
+  if (o.refreshing) return { form: "loading" };
+  if (o.kind === "rateLimited" && o.autoRetry) return { form: "waiting" };
+  return { form: "failed", message: o.message ?? unloadedMessage({ kind: o.kind, reason: o.reason }) };
 }
 
 /** The waiting section under the list: the sites that will load when the retry runs. */
 export function waitingLine(names: readonly string[], retryAt: number | undefined, now: number): string {
-  return `Waiting for Open-Meteo, which is limiting requests: ${joinNames(names)}. ${retryingLabel(retryAt, now)}.`;
+  return `Waiting for Open-Meteo, which is limiting requests: ${joinNames(names)}. ${heldLabel("Retrying", retryAt, now)}.`;
 }
 
 /** The note after the list when sites couldn't be loaded and nothing retries by itself. */
@@ -72,7 +88,7 @@ export function unloadedLine(count: number, message: string): string {
 
 /** The whole-page status while nothing has loaded and a retry is scheduled. */
 export function waitingStatus(retryAt: number | undefined, now: number): string {
-  return `Waiting for Open-Meteo… ${retryingLabel(retryAt, now)}.`;
+  return `Waiting for Open-Meteo… ${heldLabel("Retrying", retryAt, now)}.`;
 }
 
 /** The banner over a forecast that came from the cache, by why the fetch failed. */

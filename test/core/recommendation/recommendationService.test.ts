@@ -1037,6 +1037,21 @@ describe("getRecommendations in batches", () => {
     expect(result.rateLimitReason).toBeUndefined();
   });
 
+  it("cacheOnlyListsTheUnloadedSitesInRequestOrder", async () => {
+    const cache = newCache();
+    seed(cache, NOW - 10 * MIN_MS, [BOULDER]);
+    const stub = batchTransport(singles(...nearestFirst));
+    // Both orders, so one of them isn't the catalog's.
+    for (const order of [
+      [BUTTE, BOULDER, GLENWOOD],
+      [GLENWOOD, BOULDER, BUTTE],
+    ]) {
+      const result = await getRecommendations(request({ siteIds: order, cacheOnly: true }), deps(stub, cache));
+      expect(result.unloaded?.siteIds).toEqual(order.filter((id) => id !== BOULDER));
+    }
+    expect(stub.urls).toEqual([]);
+  });
+
   it("cacheOnlyWithNothingCachedRejectsWithRateLimitHoldError", async () => {
     const stub = batchTransport(singles(...nearestFirst));
     await expect(

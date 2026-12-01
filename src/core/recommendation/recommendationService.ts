@@ -251,14 +251,15 @@ async function loadForecasts(
   // Every commit carries all the saves and used keys so far, since a commit keeps only its own
   // entries from eviction.
   const saves: SiteForecastSave[] = [];
+  // In request order, so the batches and the unloaded sites are nearest first.
+  const rank = new Map(request.siteIds.map((id, i) => [id, i]));
+  const priority = (site: Site): number => rank.get(site.id) ?? Infinity;
+  const queue = toFetch.sort((a, b) => priority(a.site) - priority(b.site));
   let failure: { error: unknown; rest: readonly ToFetch[] } | undefined;
   if (request.cacheOnly === true) {
-    if (toFetch.length > 0) failure = { error: new RateLimitHoldError(), rest: toFetch };
+    if (queue.length > 0) failure = { error: new RateLimitHoldError(), rest: queue };
   } else {
     const size = deps.batchSize ?? FETCH_BATCH_SITES;
-    const rank = new Map(request.siteIds.map((id, i) => [id, i]));
-    const priority = (site: Site): number => rank.get(site.id) ?? Infinity;
-    const queue = [...toFetch].sort((a, b) => priority(a.site) - priority(b.site));
     for (let start = 0; start < queue.length; start += size) {
       if (deps.signal?.aborted === true) throw new LoadAbortedError();
       const rest = queue.slice(start);

@@ -55,7 +55,8 @@ function loaded(
   const state: RecommendationsState = { status: "loaded", requested, mode, result: result(model, ids), refreshing };
   return {
     ...state,
-    ...(refreshError === undefined ? {} : { refreshError }),
+    // Every failure in these tests is a network one.
+    ...(refreshError === undefined ? {} : { refreshError: { message: refreshError, kind: "network" as const } }),
     ...(loading === undefined ? {} : { loading }),
   };
 }
@@ -70,7 +71,7 @@ function pending(
 }
 
 const LOADING: RecommendationsState = { status: "loading" };
-const FAILED: RecommendationsState = { status: "failed", message: "offline" };
+const FAILED: RecommendationsState = { status: "failed", message: "offline", kind: "network" };
 
 describe("loadDecision", () => {
   it("dropsWhenTheSameDayModelAndIdsAreLoadedAndNothingIsPending", () => {
@@ -234,14 +235,14 @@ describe("droppedState", () => {
 describe("failedState", () => {
   it("keepsALoadedResultWithTheErrorAndNoSitesStillLoading", () => {
     const prev = loaded("ecmwf", ["a"], { refreshing: true, loading: ["b"] });
-    const next = failedState(prev, "offline");
+    const next = failedState(prev, "offline", "network");
     expect(next).toStrictEqual(loaded("ecmwf", ["a"], { refreshError: "offline" }));
     expect("loading" in next).toBe(false);
   });
 
   it("failsWithNothingLoaded", () => {
-    expect(failedState(LOADING, "offline")).toStrictEqual(FAILED);
-    expect(failedState(FAILED, "offline")).toStrictEqual(FAILED);
+    expect(failedState(LOADING, "offline", "network")).toStrictEqual(FAILED);
+    expect(failedState(FAILED, "offline", "network")).toStrictEqual(FAILED);
   });
 });
 
@@ -342,9 +343,12 @@ describe("progressApplies", () => {
 });
 
 /** A settled load's outcome, not cache-only unless asked. */
-function failure(kind: FetchFailureKind, extra: { scope?: "minute" | "long"; cacheOnly?: boolean } = {}): LoadOutcome {
+function failure(
+  kind: FetchFailureKind,
+  extra: { scope?: "minute" | "long"; cacheOnly?: boolean; reason?: string } = {},
+): LoadOutcome {
   const scope = extra.scope ?? (kind === "rateLimited" ? "minute" : undefined);
-  return { ok: false, kind, scope, cacheOnly: extra.cacheOnly ?? false };
+  return { ok: false, kind, scope, reason: extra.reason, cacheOnly: extra.cacheOnly ?? false };
 }
 
 function success(
@@ -352,11 +356,19 @@ function success(
     fallback?: FetchFailureKind;
     unloaded?: FetchFailureKind;
     scope?: "minute" | "long";
+    reason?: string;
     cacheOnly?: boolean;
   } = {},
 ): LoadOutcome {
   const unloaded = extra.unloaded === undefined ? undefined : { kind: extra.unloaded };
-  return { ok: true, fallback: extra.fallback, unloaded, scope: extra.scope, cacheOnly: extra.cacheOnly ?? false };
+  return {
+    ok: true,
+    fallback: extra.fallback,
+    unloaded,
+    scope: extra.scope,
+    reason: extra.reason,
+    cacheOnly: extra.cacheOnly ?? false,
+  };
 }
 
 describe("afterLoad", () => {
@@ -485,10 +497,11 @@ describe("nextHold", () => {
   const NOW = 1_000_000;
   const until = NOW + RATE_LIMIT_HOLD_MS;
   // An earlier hold, ended by now.
-  const hold = (attempts: number, scope: "minute" | "long" = "minute"): Hold => ({
+  const hold = (attempts: number, scope: "minute" | "long" = "minute", spent = true): Hold => ({
     until: NOW - 5_000,
     attempts,
     scope,
+    spent,
   });
 
   it("aRateLimitedFallbackWithALongReasonDoesNotAutoRetry", () => {
@@ -499,12 +512,46 @@ describe("nextHold", () => {
 
   it("holdsFor70SecondsAfterAMinutelyRateLimit", () => {
     expect(RATE_LIMIT_HOLD_MS).toBe(70_000);
-    expect(nextHold(failure("rateLimited"), NOW, undefined)).toStrictEqual({ until, attempts: 1, scope: "minute" });
+    expect(nextHold(failure("rateLimited"), NOW, undefined)).toStrictEqual({
+      until,
+      attempts: 1,
+      scope: "minute",
+      spent: false,
+      reason: undefined,
+    });
   });
 
   it("countsRateLimitsInARow", () => {
-    expect(nextHold(failure("rateLimited"), NOW, hold(1))).toStrictEqual({ until, attempts: 2, scope: "minute" });
-    expect(nextHold(failure("rateLimited"), NOW, hold(3))).toStrictEqual({ until, attempts: 4, scope: "minute" });
+    const minute = { until, scope: "minute", spent: false, reason: undefined };
+    expect(nextHold(failure("rateLimited"), NOW, hold(1))).toStrictEqual({ ...minute, attempts: 2 });
+    expect(nextHold(failure("rateLimited"), NOW, hold(3))).toStrictEqual({ ...minute, attempts: 4 });
+    // Whether the previous hold's retry has started or not.
+    expect(nextHold(failure("rateLimited"), NOW, hold(1, "minute", false))).toStrictEqual({ ...minute, attempts: 2 });
+  });
+
+  it("storesOpenMeteosReasonOnANewHold", () => {
+    const daily = "Daily API request limit exceeded. Please try again tomorrow.";
+    expect(nextHold(failure("rateLimited", { scope: "long", reason: daily }), NOW, undefined)).toStrictEqual({
+      until,
+      attempts: 1,
+      scope: "long",
+      spent: false,
+      reason: daily,
+    });
+    expect(nextHold(success({ unloaded: "rateLimited", scope: "long", reason: daily }), NOW, hold(1))?.reason).toBe(daily);
+  });
+
+  it("aSpentHoldStillCountsTowardsTheCap", () => {
+    // Each retry spends its hold before it lands, and the next rate limit still counts on from it.
+    let h: Hold | undefined;
+    for (let i = 1; i <= MAX_AUTO_RETRIES; i++) {
+      h = nextHold(failure("rateLimited"), NOW, h === undefined ? undefined : { ...h, spent: true });
+      expect(h?.spent).toBe(false);
+      expect(autoRetries(h)).toBe(true);
+    }
+    h = nextHold(failure("rateLimited"), NOW, h === undefined ? undefined : { ...h, spent: true });
+    expect(h?.attempts).toBe(MAX_AUTO_RETRIES + 1);
+    expect(autoRetries(h)).toBe(false);
   });
 
   it("autoRetriesUpToThreeTimes", () => {
@@ -521,7 +568,7 @@ describe("nextHold", () => {
 
   it("neverAutoRetriesALongLimit", () => {
     const h = nextHold(failure("rateLimited", { scope: "long" }), NOW, undefined);
-    expect(h).toStrictEqual({ until, attempts: 1, scope: "long" });
+    expect(h).toStrictEqual({ until, attempts: 1, scope: "long", spent: false, reason: undefined });
     expect(autoRetries(h)).toBe(false);
   });
 
@@ -530,11 +577,15 @@ describe("nextHold", () => {
       until,
       attempts: 1,
       scope: "minute",
+      spent: false,
+      reason: undefined,
     });
     expect(nextHold(success({ unloaded: "rateLimited", scope: "long" }), NOW, hold(1))).toStrictEqual({
       until,
       attempts: 2,
       scope: "long",
+      spent: false,
+      reason: undefined,
     });
   });
 
@@ -543,6 +594,8 @@ describe("nextHold", () => {
       until,
       attempts: 1,
       scope: "minute",
+      spent: false,
+      reason: undefined,
     });
   });
 
@@ -560,16 +613,19 @@ describe("nextHold", () => {
 
   it("leavesTheHoldAsItIsAfterACacheOnlyLoad", () => {
     // A cache-only load runs only during a hold, and its rate limit is the hold itself.
-    const daily: Hold = { until: NOW + 30_000, attempts: 1, scope: "long" };
+    const daily: Hold = { until: NOW + 30_000, attempts: 1, scope: "long", spent: false };
     // A day change after a daily limit: its uncached sites mustn't make the hold minutely.
     expect(nextHold(success({ unloaded: "rateLimited", cacheOnly: true }), NOW, daily)).toBe(daily);
     expect(nextHold(failure("rateLimited", { cacheOnly: true }), NOW, daily)).toBe(daily);
     // A model switch served from the cache doesn't end it.
-    const minute: Hold = { until: NOW + 30_000, attempts: 2, scope: "minute" };
+    const minute: Hold = { until: NOW + 30_000, attempts: 2, scope: "minute", spent: false };
     expect(nextHold(success({ cacheOnly: true }), NOW, minute)).toBe(minute);
     expect(nextHold(success({ fallback: "rateLimited", cacheOnly: true }), NOW, minute)).toBe(minute);
     expect(nextHold(failure("other", { cacheOnly: true }), NOW, minute)).toBe(minute);
     expect(nextHold(success({ cacheOnly: true }), NOW, undefined)).toBeUndefined();
+    // Nor a spent one: it stays spent, with its count and reason.
+    const spent: Hold = { until: NOW + 30_000, attempts: 2, scope: "minute", spent: true, reason: "Minutely" };
+    expect(nextHold(success({ unloaded: "rateLimited", cacheOnly: true }), NOW, spent)).toBe(spent);
   });
 });
 
@@ -577,21 +633,32 @@ describe("autoRetries", () => {
   it("isFalseWithNoHold", () => {
     expect(autoRetries(undefined)).toBe(false);
   });
+
+  it("isFalseOnceTheRetryHasStarted", () => {
+    // So a retry that then fails some other way (a timeout's network retry) isn't shown as waiting.
+    expect(autoRetries({ until: 0, attempts: 1, scope: "minute", spent: false })).toBe(true);
+    expect(autoRetries({ until: 0, attempts: 1, scope: "minute", spent: true })).toBe(false);
+  });
 });
 
 describe("autoRetryDue", () => {
   const NOW = 1_000_000;
 
   it("isDueOnceTheHoldEnds", () => {
-    const h: Hold = { until: NOW, attempts: 1, scope: "minute" };
+    const h: Hold = { until: NOW, attempts: 1, scope: "minute", spent: false };
     expect(autoRetryDue(h, NOW - 1)).toBe(false);
     expect(autoRetryDue(h, NOW)).toBe(true);
     expect(autoRetryDue(h, NOW + 60_000)).toBe(true);
   });
 
   it("isNeverDueForALongLimitTooManyAttemptsOrNoHold", () => {
-    expect(autoRetryDue({ until: NOW, attempts: 1, scope: "long" }, NOW)).toBe(false);
-    expect(autoRetryDue({ until: NOW, attempts: MAX_AUTO_RETRIES + 1, scope: "minute" }, NOW)).toBe(false);
+    expect(autoRetryDue({ until: NOW, attempts: 1, scope: "long", spent: false }, NOW)).toBe(false);
+    expect(autoRetryDue({ until: NOW, attempts: MAX_AUTO_RETRIES + 1, scope: "minute", spent: false }, NOW)).toBe(false);
     expect(autoRetryDue(undefined, NOW)).toBe(false);
+  });
+
+  it("isNeverDueOnceSpent", () => {
+    // A late timer or a resume racing the retry can't send it twice.
+    expect(autoRetryDue({ until: NOW, attempts: 1, scope: "minute", spent: true }, NOW + 1_000)).toBe(false);
   });
 });

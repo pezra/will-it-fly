@@ -32,6 +32,7 @@ import {
   miles,
   oneDecimal,
   radiusOptionLabel,
+  retryNotice,
   siteModel,
   sourceLabel,
   stageMessage,
@@ -612,5 +613,48 @@ describe("waitingStatus", () => {
   it("dropsTheCountdownOnceItEnds", () => {
     expect(waitingStatus(1_000, 2_000)).toBe("Waiting for Open-Meteo… Retrying.");
     expect(waitingStatus(undefined, 2_000)).toBe("Waiting for Open-Meteo… Retrying.");
+  });
+});
+
+describe("retryNotice", () => {
+  const notice = (o: Partial<Parameters<typeof retryNotice>[0]> = {}) =>
+    retryNotice({ refreshing: false, autoRetry: false, kind: "rateLimited", reason: undefined, ...o });
+  const minute = "Open-Meteo, the weather service, is limiting how often the app can ask for forecasts. Try again in about a minute.";
+
+  it("showsLoadingWhileARetryIsRunning", () => {
+    expect(notice({ refreshing: true })).toStrictEqual({ form: "loading" });
+    expect(notice({ refreshing: true, autoRetry: true })).toStrictEqual({ form: "loading" });
+    expect(notice({ refreshing: true, kind: "server", message: "boom" })).toStrictEqual({ form: "loading" });
+  });
+
+  it("waitsForARateLimitThatRetriesByItself", () => {
+    expect(notice({ autoRetry: true })).toStrictEqual({ form: "waiting" });
+    expect(notice({ autoRetry: true, message: "ignored" })).toStrictEqual({ form: "waiting" });
+  });
+
+  it("failsForAnyOtherFailureEvenWhileARetryIsScheduled", () => {
+    for (const kind of ["server", "network", "other"] as const) {
+      expect(notice({ autoRetry: true, kind })).toStrictEqual({
+        form: "failed",
+        message: unloadedMessage({ kind, reason: undefined }),
+      });
+    }
+    expect(notice({ autoRetry: true, kind: "other", message: "That day is out of range." })).toStrictEqual({
+      form: "failed",
+      message: "That day is out of range.",
+    });
+  });
+
+  it("failsForARateLimitThatDoesNotRetry", () => {
+    expect(notice()).toStrictEqual({ form: "failed", message: minute });
+    expect(notice({ message: "Held." })).toStrictEqual({ form: "failed", message: "Held." });
+  });
+
+  it("quotesALongLimitsReason", () => {
+    const daily = "Daily API request limit exceeded. Please try again tomorrow.";
+    expect(notice({ reason: daily })).toStrictEqual({
+      form: "failed",
+      message: `Open-Meteo, the weather service, says: ${daily}`,
+    });
   });
 });

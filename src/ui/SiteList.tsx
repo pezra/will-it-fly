@@ -1,3 +1,5 @@
+import { useMemo } from "preact/hooks";
+import type { FetchFailureKind } from "../core/forecast/fetchFailure";
 import type { Recommendations } from "./useRecommendations";
 import { EXAMPLE_PLACE, offersExample } from "./useTravel";
 import type { Travel } from "./useTravel";
@@ -8,7 +10,7 @@ import type { DayKey } from "../core/time";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";
 import { HeldButton, useSecondTick } from "./HeldButton";
-import { fallbackBanner, fallbackLine, forecastAge, hiddenLine, loadingMoreLine, stageMessage, unloadedLine, unloadedMessage, waitingLine } from "./format";
+import { fallbackBanner, fallbackLine, forecastAge, hiddenLine, loadingMoreLine, retryNotice, stageMessage, unloadedLine, waitingLine } from "./format";
 import { listHref } from "./route";
 import { radiusLabel, radiusMinutes } from "./travelSettings";
 import { SiteRow } from "./SiteRow";
@@ -30,23 +32,29 @@ function LocationNote({ location }: { location: Recommendations["location"] }) {
 }
 
 /**
- * The open sites that got no forecast: while a retry is scheduled a countdown to it, else why they
- * didn't load, with a Retry. `names` are the sites', nearest first.
+ * The open sites that got no forecast, by `retryNotice`: nothing while a retry of them runs (the
+ * "Loading N more" line covers them), a countdown while a rate limit's retry is scheduled, else
+ * why they didn't load, with a Retry. `names` are the sites', nearest first, and `reason` is
+ * Open-Meteo's for a rate limit.
  */
-function UnloadedNote({ names, message, autoRetry, retry, retryAt }: {
+function UnloadedNote({ names, kind, reason, refreshing, autoRetry, retry, retryAt }: {
   names: readonly string[];
-  message: string;
+  kind: FetchFailureKind;
+  reason: string | undefined;
+  refreshing: boolean;
   autoRetry: boolean;
   retry: () => void;
   retryAt: number | undefined;
 }) {
-  useSecondTick(autoRetry);
-  if (autoRetry) {
+  const notice = retryNotice({ refreshing, autoRetry, kind, reason });
+  useSecondTick(notice.form === "waiting");
+  if (notice.form === "loading") return null;
+  if (notice.form === "waiting") {
     return <p class="note" role="status">{waitingLine(names, retryAt, performance.now())}</p>;
   }
   return (
     <div class="banner" role="alert">
-      <p>{unloadedLine(names.length, message)}</p>
+      <p>{unloadedLine(names.length, notice.message)}</p>
       <HeldButton label="Retry" retryAt={retryAt} onClick={retry} />
     </div>
   );
@@ -84,8 +92,14 @@ export function SiteList({
   model: ModelName;
   setModel: (model: ModelName) => void;
 }) {
-  const { state, location, now, refresh, retry, retryAt, autoRetry } = travel.recs;
+  const { state, location, now, refresh, retry, retryAt, autoRetry, rateLimitReason } = travel.recs;
   const loaded = state.status === "loaded";
+  const unloadedIds = state.status === "loaded" ? state.result.unloaded?.siteIds : undefined;
+  // Memoized per result and catalog, so other re-renders (the age's tick, travel updates) don't rescan the catalog.
+  const unloadedNames = useMemo(
+    () => unloadedIds?.map((id) => travel.catalog?.find((s) => s.id === id)?.name ?? id),
+    [travel.catalog, unloadedIds],
+  );
   const missing = loaded ? missingSiteIds(state.result, travel.inRangeIds).length : 0;
   const example =
     offersExample({ stage: travel.stage, loaded, missing, shownCount: travel.shown.length }) && (
@@ -110,7 +124,13 @@ export function SiteList({
           routeDay={day}
         />
         {state.status === "failed" || (state.status === "loading" && message === undefined) ? (
-          <ForecastStatus state={state} retry={retry} retryAt={retryAt} autoRetry={autoRetry} />
+          <ForecastStatus
+            state={state}
+            retry={retry}
+            retryAt={retryAt}
+            autoRetry={autoRetry}
+            rateLimitReason={rateLimitReason}
+          />
         ) : (
           <p class={noStart ? "status prompt" : "status"} role="status">{message}</p>
         )}
@@ -158,7 +178,7 @@ export function SiteList({
         <p class="banner" role="status">{fallbackBanner(result.fallback)}</p>
       )}
       {state.refreshError !== undefined && (
-        <p class="banner" role="alert">Refresh failed: {state.refreshError}</p>
+        <p class="banner" role="alert">Refresh failed: {state.refreshError.message}</p>
       )}
       {result.dayOver ? (
         <p class="banner">
@@ -172,10 +192,12 @@ export function SiteList({
         </ul>
       )}
       {state.refreshing && loadingMore > 0 && <p class="note">{loadingMoreLine(loadingMore)}</p>}
-      {unloaded !== undefined && unloaded.siteIds.length > 0 && (
+      {unloaded !== undefined && unloadedNames !== undefined && unloadedNames.length > 0 && (
         <UnloadedNote
-          names={unloaded.siteIds.map((id) => travel.catalog?.find((s) => s.id === id)?.name ?? id)}
-          message={unloadedMessage({ kind: unloaded.kind, reason: result.rateLimitReason })}
+          names={unloadedNames}
+          kind={unloaded.kind}
+          reason={result.rateLimitReason ?? rateLimitReason}
+          refreshing={state.refreshing}
           autoRetry={autoRetry}
           retry={retry}
           retryAt={retryAt}
