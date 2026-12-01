@@ -493,7 +493,7 @@ describe("Fly and Kite modes", () => {
     const routed = await p.list(START, radii(2));
 
     // Boulder is 3 mi away, but it's a kiting site.
-    expect(routed).toEqual({ stage: "ready", inRange: [BUTTE, COPPER] });
+    expect(routed).toEqual({ stage: "ready", inRange: [COPPER, BUTTE] });
     expect(p.osrm.asked).toEqual([[GLENWOOD, BUTTE, COPPER]]);
     expect(p.weather.fetched).toEqual([[BUTTE]]);
     expect(p.weather.urls.flatMap(latitudes)).not.toContain(first(BOULDER).latitude);
@@ -535,7 +535,7 @@ describe("Fly and Kite modes", () => {
 
     p.mode = "flying";
     const routed = await p.route(START, radii(2), "flying");
-    expect(routed).toEqual({ stage: "ready", inRange: [BUTTE, COPPER] });
+    expect(routed).toEqual({ stage: "ready", inRange: [COPPER, BUTTE] });
     expect(loadDecision(p.state(), undefined, "ecmwf", "flying", routed.inRange, undefined)).toBe("load");
 
     await p.list(START, radii(2));
