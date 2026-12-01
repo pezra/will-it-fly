@@ -1,11 +1,9 @@
+import "./ui/startup";
 import { render } from "preact";
 import { App } from "./ui/App";
 import { currentDebugParams } from "./ui/debugParams";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
-import { initErrorReporting } from "./ui/sentry";
 import "./ui/styles.css";
-
-initErrorReporting();
 
 const debug = currentDebugParams();
 render(

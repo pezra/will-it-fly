@@ -51,5 +51,6 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.ts"],
+    setupFiles: ["test/support/temporal.ts"],
   },
 });
