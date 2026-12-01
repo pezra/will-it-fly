@@ -256,15 +256,16 @@ async function loadForecasts(
     if (toFetch.length > 0) failure = { error: new RateLimitHoldError(), rest: toFetch };
   } else {
     const size = deps.batchSize ?? FETCH_BATCH_SITES;
-    const priority = (site: Site): number => request.siteIds.indexOf(site.id);
+    const rank = new Map(request.siteIds.map((id, i) => [id, i]));
+    const priority = (site: Site): number => rank.get(site.id) ?? Infinity;
     const queue = [...toFetch].sort((a, b) => priority(a.site) - priority(b.site));
     for (let start = 0; start < queue.length; start += size) {
       if (deps.signal?.aborted === true) throw new LoadAbortedError();
       const rest = queue.slice(start);
       if (onProgress !== undefined && loaded.size > 0) {
         const partial = assemble(sites, loaded, source);
-        const loading = rest.map(({ site }) => site.id);
         if (partial !== undefined) {
+          const loading = rest.map(({ site }) => site.id);
           onProgress({ ...partial, fallback: undefined, unloaded: undefined, rateLimitReason: undefined }, loading);
         }
       }

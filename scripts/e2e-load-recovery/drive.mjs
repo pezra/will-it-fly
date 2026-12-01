@@ -197,6 +197,8 @@ function mkdtemp(label) {
   return dir;
 }
 
+/** True when `ms` is about one hold (68 to 76 s). */
+const aboutOneHold = (ms) => ms >= HOLD_MS - 2_000 && ms <= HOLD_MS + 6_000;
 /** When the first request of `set` (the n-th of any kind) reached the stub, in epoch ms. */
 const setStart = (c, set) => {
   const ts = c.stub.forecastRequests().filter((r) => r.set === set).map((r) => r.t);
@@ -242,7 +244,7 @@ const scenarios = {
       const loaded = await c.waitFor((s) => listLoaded(s) && s.t > hold - c.t0, 100_000);
       check("429-once: the list loads with no click", !!loaded, loaded ? `at ${fmt(loaded.t)}` : snippet(c.last()));
       const second = setStart(c, 2);
-      check("429-once: the retry was sent about 70 s after the 429 (68 to 76 s)", second !== undefined && second - hold >= HOLD_MS - 2_000 && second - hold <= HOLD_MS + 6_000,
+      check("429-once: the retry was sent about 70 s after the 429 (68 to 76 s)", second !== undefined && aboutOneHold(second - hold),
         second !== undefined ? fmt(second - hold) : "never sent");
       check(`429-once: the request count grew by ${KINDS}`, c.stub.forecastRequests().length === 2 * KINDS && c.stub.forecastRequests().slice(KINDS).every((r) => r.outcome === "200"),
         c.stub.forecastRequests().map((r) => `${r.kind}:${r.outcome}`).join(","));
@@ -294,8 +296,8 @@ const scenarios = {
       const done = await c.waitFor((s) => s.t > opened && s.text.includes(site.name) && !s.text.includes(TEXT.waiting) && !s.text.includes("Loading forecast"), 100_000);
       check("429-partial: after the hold the site page loads with no click", !!done, done ? `at ${fmt(done.t)}` : snippet(c.last()));
       const third = bySet(3);
-      check("429-partial: the retry came about 70 s after the 429 (68 to 76 s)", third.length > 0 && Math.min(...third.map((r) => r.t)) - hold >= HOLD_MS - 2_000 && Math.min(...third.map((r) => r.t)) - hold <= HOLD_MS + 6_000,
-        third.length ? fmt(Math.min(...third.map((r) => r.t)) - hold) : "never sent");
+      check("429-partial: the retry came about 70 s after the 429 (68 to 76 s)", third.length > 0 && aboutOneHold(setStart(c, 3) - hold),
+        third.length ? fmt(setStart(c, 3) - hold) : "never sent");
       check(`429-partial: the retry fetched only that site (${KINDS} requests, far smaller than batch 2's)`,
         third.length === KINDS && third.every((r) => r.outcome === "200" && r.locations < bySet(2).find((b) => b.kind === r.kind).locations / 4) && bySet(4).length === 0,
         c.stub.forecastRequests().filter((r) => r.set >= 3).map((r) => `${r.set}:${r.kind}:${r.outcome}:${r.locations}`).join(" "));
@@ -345,7 +347,7 @@ const scenarios = {
         reqs.map((r) => `${r.set}:${r.kind}:${r.outcome}`).join(" "));
       const starts = [1, 2, 3, 4].map((n) => setStart(c, n));
       const gaps = starts.slice(1).map((t, i) => t - starts[i]);
-      check("429-give-up: the retries came about 70 s apart (68 to 76 s)", gaps.length === AUTO_RETRIES && gaps.every((g) => g >= HOLD_MS - 2_000 && g <= HOLD_MS + 6_000), gaps.map(fmt).join(", "));
+      check("429-give-up: the retries came about 70 s apart (68 to 76 s)", gaps.length === AUTO_RETRIES && gaps.every(aboutOneHold), gaps.map(fmt).join(", "));
       check("429-give-up: the waiting status showed between the retries and no failure before the last",
         !c.samples.some((s) => s.t < (failed?.t ?? Infinity) - 5_000 && s.text.includes("Couldn't")) && c.samples.some((s) => s.t > starts[2] - c.t0 && s.t < starts[3] - c.t0 && has(TEXT.waiting)(s)));
       check(`429-give-up: the message is the minute-limit text`, c.last().text.includes(TEXT.rate), snippet(c.last()));

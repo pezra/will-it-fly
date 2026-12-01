@@ -40,13 +40,19 @@ export function fetchFailureKind(error: unknown): FetchFailureKind {
   return typeof name === "string" && NETWORK_ERROR_NAMES.has(name) ? "network" : "other";
 }
 
+/**
+ * Which rate limit was hit: `"long"` for an hourly, daily or monthly one, which a retry a minute
+ * later won't clear, else `"minute"`.
+ */
+export type RateLimitScope = "minute" | "long";
+
 /** `long` for an hourly, daily or monthly limit, which a retry a minute later won't clear. */
-export function reasonScope(reason: string | undefined): "minute" | "long" {
+export function reasonScope(reason: string | undefined): RateLimitScope {
   return reason !== undefined && /\b(hourly|daily|monthly)\b/i.test(reason) ? "long" : "minute";
 }
 
 /** Undefined unless `error` is rate-limited. A rate limit with no reason to read counts as minutely. */
-export function rateLimitScope(error: unknown): "minute" | "long" | undefined {
+export function rateLimitScope(error: unknown): RateLimitScope | undefined {
   if (fetchFailureKind(error) !== "rateLimited") return undefined;
   return error instanceof OpenMeteoError ? reasonScope(error.detail) : "minute";
 }

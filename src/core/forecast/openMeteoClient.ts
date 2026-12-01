@@ -236,15 +236,11 @@ export async function fetchForecasts(
  */
 async function load(transport: Transport, url: string): Promise<string> {
   const { status, body } = await transport(url);
-  if (status === 400) {
+  if (status === 400 || status === 429) {
     const parsed = tryParseJSON(body);
     const reason = parsed.ok ? apiErrorReason(parsed.value) : undefined;
-    if (reason !== undefined) throw new OpenMeteoError("api", reason);
-  }
-  if (status === 429) {
-    const parsed = tryParseJSON(body);
-    const reason = parsed.ok ? apiErrorReason(parsed.value) : undefined;
-    throw new OpenMeteoError("http", reason ?? "request failed", { status });
+    if (status === 400 && reason !== undefined) throw new OpenMeteoError("api", reason);
+    if (status === 429) throw new OpenMeteoError("http", reason ?? "request failed", { status });
   }
   if (status !== 200) throw new OpenMeteoError("http", "request failed", { status });
   return body;

@@ -6,7 +6,7 @@ import {
   rateLimitScope,
   reasonScope,
 } from "../core/forecast/fetchFailure";
-import type { FetchFailureKind } from "../core/forecast/fetchFailure";
+import type { FetchFailureKind, RateLimitScope } from "../core/forecast/fetchFailure";
 import { createSiteForecastCache } from "../core/forecast/siteForecastCache";
 import { DayOutOfRangeError, getRecommendations } from "../core/recommendation/recommendationService";
 import type { RecommendationResult } from "../core/recommendation/types";
@@ -234,12 +234,6 @@ export function visibleState(
 }
 
 /**
- * Which rate limit was hit: `"long"` for an hourly, daily or monthly one, which a retry a minute
- * later won't clear, else `"minute"`.
- */
-export type RateLimitScope = "minute" | "long";
-
-/**
  * How a load settled. A result says why it fell back to the cache, if it did, and why some sites
  * are unloaded, if any are. A failure has its kind. Either has, for a rate limit, its scope
  * (`reasonScope` of Open-Meteo's reason, or `rateLimitScope`). `cacheOnly` is set for a load that
@@ -291,11 +285,6 @@ export function autoRetries(hold: Hold | undefined): boolean {
 /** True when `hold` auto-retries and has ended by `now`, so its retry should run. */
 export function autoRetryDue(hold: Hold | undefined, now: number): boolean {
   return hold !== undefined && autoRetries(hold) && now >= hold.until;
-}
-
-/** True while `hold` is on at `now`: loads ask only the cache, and Retry and Refresh are held. */
-export function isHeldAt(hold: Hold | undefined, now: number): boolean {
-  return hold !== undefined && now < hold.until;
 }
 
 /** True when `outcome` met a rate limit: as its failure, as why sites are unloaded, or as a fallback's cause. */
@@ -369,10 +358,10 @@ export interface RetryOnVisible {
 export function resumeAction(
   retryOnVisible: RetryOnVisible | undefined,
   inFlight: number,
-  autoRetryDue: boolean,
+  due: boolean,
 ): { load: true; forceRefresh: boolean; isRetry: boolean } | { load: false } {
   if (retryOnVisible !== undefined) return { load: true, ...retryOnVisible };
-  return autoRetryDue || inFlight === 0 ? { load: true, forceRefresh: false, isRetry: false } : { load: false };
+  return due || inFlight === 0 ? { load: true, forceRefresh: false, isRetry: false } : { load: false };
 }
 
 /**
@@ -461,7 +450,7 @@ export function useRecommendations(
       // During a hold every load asks only the cache. Any other load is the hold's retry, or comes
       // after it, so the auto-retry is used up. A cache-only load is never forced: the service
       // would refetch nothing anyway, and Refresh is held.
-      const cacheOnly = isHeldAt(holdRef.current, performance.now());
+      const cacheOnly = isHeld(holdRef.current?.until, performance.now());
       if (!cacheOnly) autoRetryArmed.current = false;
       pending.current = { day, model, mode, ids };
       inFlight.current++;

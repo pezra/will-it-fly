@@ -10,7 +10,6 @@ import {
   autoRetryDue,
   droppedState,
   failedState,
-  isHeldAt,
   loadDecision,
   MAX_AUTO_RETRIES,
   nextHold,
@@ -594,16 +593,5 @@ describe("autoRetryDue", () => {
     expect(autoRetryDue({ until: NOW, attempts: 1, scope: "long" }, NOW)).toBe(false);
     expect(autoRetryDue({ until: NOW, attempts: MAX_AUTO_RETRIES + 1, scope: "minute" }, NOW)).toBe(false);
     expect(autoRetryDue(undefined, NOW)).toBe(false);
-  });
-});
-
-describe("isHeldAt", () => {
-  const NOW = 1_000_000;
-
-  it("holdsUntilTheHoldEnds", () => {
-    const h: Hold = { until: NOW, attempts: 1, scope: "long" };
-    expect(isHeldAt(h, NOW - 1)).toBe(true);
-    expect(isHeldAt(h, NOW)).toBe(false);
-    expect(isHeldAt(undefined, NOW)).toBe(false);
   });
 });

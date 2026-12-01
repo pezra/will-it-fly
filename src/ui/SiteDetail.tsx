@@ -78,15 +78,13 @@ export function SiteDetail({
     // The shown result can be the list's while this site's own load starts or is in flight.
     // Only a failed load with none running shows the failure.
     // A site the load couldn't fetch is never "loading": it waits for a retry or has failed.
-    const unloaded =
-      state.status === "loaded" && state.result.unloaded?.siteIds.includes(siteId) === true
-        ? state.result.unloaded
-        : undefined;
+    const result = state.status === "loaded" ? state.result : undefined;
+    const unloaded = result?.unloaded?.siteIds.includes(siteId) === true ? result.unloaded : undefined;
     const failure =
       state.status === "failed"
         ? state.message
         : unloaded !== undefined
-          ? unloadedMessage({ kind: unloaded.kind, reason: state.status === "loaded" ? state.result.rateLimitReason : undefined })
+          ? unloadedMessage({ kind: unloaded.kind, reason: result?.rateLimitReason })
           : state.status === "loaded" && !state.refreshing
             ? state.refreshError
             : undefined;
