@@ -7,8 +7,8 @@ import { addDays, denverDayKey } from "../core/time";
 import type { DayKey } from "../core/time";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";
-import { HeldButton } from "./HeldButton";
-import { fallbackBanner, fallbackLine, forecastAge, hiddenLine, loadingMoreLine, stageMessage } from "./format";
+import { HeldButton, useSecondTick } from "./HeldButton";
+import { fallbackBanner, fallbackLine, forecastAge, hiddenLine, loadingMoreLine, stageMessage, unloadedLine, unloadedMessage, waitingLine } from "./format";
 import { listHref } from "./route";
 import { radiusLabel, radiusMinutes } from "./travelSettings";
 import { SiteRow } from "./SiteRow";
@@ -27,6 +27,29 @@ function LocationNote({ location }: { location: Recommendations["location"] }) {
     return <p class="note">Couldn't get your location, so distances are hidden.</p>;
   }
   return null;
+}
+
+/**
+ * The open sites that got no forecast: while a retry is scheduled a countdown to it, else why they
+ * didn't load, with a Retry. `names` are the sites', nearest first.
+ */
+function UnloadedNote({ names, message, autoRetry, retry, retryAt }: {
+  names: readonly string[];
+  message: string;
+  autoRetry: boolean;
+  retry: () => void;
+  retryAt: number | undefined;
+}) {
+  useSecondTick(autoRetry);
+  if (autoRetry) {
+    return <p class="note" role="status">{waitingLine(names, retryAt, performance.now())}</p>;
+  }
+  return (
+    <div class="banner" role="alert">
+      <p>{unloadedLine(names.length, message)}</p>
+      <HeldButton label="Retry" retryAt={retryAt} onClick={retry} />
+    </div>
+  );
 }
 
 /** A one-tap start from `EXAMPLE_PLACE`, for an empty list. */
@@ -61,7 +84,7 @@ export function SiteList({
   model: ModelName;
   setModel: (model: ModelName) => void;
 }) {
-  const { state, location, now, refresh, retry, retryAt } = travel.recs;
+  const { state, location, now, refresh, retry, retryAt, autoRetry } = travel.recs;
   const loaded = state.status === "loaded";
   const missing = loaded ? missingSiteIds(state.result, travel.inRangeIds).length : 0;
   const example =
@@ -87,7 +110,7 @@ export function SiteList({
           routeDay={day}
         />
         {state.status === "failed" || (state.status === "loading" && message === undefined) ? (
-          <ForecastStatus state={state} retry={retry} retryAt={retryAt} />
+          <ForecastStatus state={state} retry={retry} retryAt={retryAt} autoRetry={autoRetry} />
         ) : (
           <p class={noStart ? "status prompt" : "status"} role="status">{message}</p>
         )}
@@ -99,6 +122,8 @@ export function SiteList({
 
   const { result } = state;
   const fallback = fallbackLine(result.model, travel.shown);
+  const loadingMore = state.loading?.length ?? missing;
+  const { unloaded } = result;
   return (
     <>
       <DayTitle key="title" shownDay={result.day} today={result.today} model={model} mode={travel.mode}>
@@ -129,7 +154,6 @@ export function SiteList({
         </p>
       )}
       {example}
-      {state.refreshing && missing > 0 && <p class="note">{loadingMoreLine(missing)}</p>}
       {result.fallback !== undefined && (
         <p class="banner" role="status">{fallbackBanner(result.fallback)}</p>
       )}
@@ -146,6 +170,16 @@ export function SiteList({
             <SiteRow key={rec.site.id} rec={rec} day={day} model={model} />
           ))}
         </ul>
+      )}
+      {state.refreshing && loadingMore > 0 && <p class="note">{loadingMoreLine(loadingMore)}</p>}
+      {unloaded !== undefined && unloaded.siteIds.length > 0 && (
+        <UnloadedNote
+          names={unloaded.siteIds.map((id) => travel.catalog?.find((s) => s.id === id)?.name ?? id)}
+          message={unloadedMessage({ kind: unloaded.kind, reason: result.rateLimitReason })}
+          autoRetry={autoRetry}
+          retry={retry}
+          retryAt={retryAt}
+        />
       )}
     </>
   );

@@ -36,6 +36,10 @@ import {
   sourceLabel,
   stageMessage,
   startIdentity,
+  unloadedLine,
+  unloadedMessage,
+  waitingLine,
+  waitingStatus,
   whole,
 } from "../../src/ui/format";
 
@@ -476,7 +480,14 @@ describe("fallbackBanner", () => {
 describe("loadFailureMessage", () => {
   it("saysOpenMeteoIsLimitingRequestsOnA429", () => {
     expect(loadFailureMessage(new OpenMeteoError("http", "request failed", { status: 429 }))).toBe(
-      "Open-Meteo, the weather service, is limiting how often the app can ask for forecasts. Try again in a minute or two.",
+      "Open-Meteo, the weather service, is limiting how often the app can ask for forecasts. Try again in about a minute.",
+    );
+  });
+
+  it("quotesOpenMeteosReasonForAnHourlyOrDailyLimit", () => {
+    const daily = new OpenMeteoError("http", "Daily API request limit exceeded. Please try again tomorrow.", { status: 429 });
+    expect(loadFailureMessage(daily)).toBe(
+      "Open-Meteo, the weather service, says: Daily API request limit exceeded. Please try again tomorrow.",
     );
   });
 
@@ -531,5 +542,75 @@ describe("heldLabel", () => {
     expect(heldLabel("Retry", undefined, 1_000)).toBe("Retry");
     expect(heldLabel("Retry", 2_000, 2_000)).toBe("Retry");
     expect(heldLabel("Retry", 2_000, 3_000)).toBe("Retry");
+  });
+});
+
+describe("unloadedMessage", () => {
+  it("saysTryAgainInAboutAMinuteForAMinutelyLimitOrNoReason", () => {
+    const minute = "Open-Meteo, the weather service, is limiting how often the app can ask for forecasts. Try again in about a minute.";
+    expect(unloadedMessage({ kind: "rateLimited", reason: undefined })).toBe(minute);
+    expect(unloadedMessage({ kind: "rateLimited", reason: "Minutely API request limit exceeded. Please try again in one minute." })).toBe(minute);
+  });
+
+  it("quotesTheReasonForALongLimit", () => {
+    expect(unloadedMessage({ kind: "rateLimited", reason: "Daily API request limit exceeded. Please try again tomorrow." })).toBe(
+      "Open-Meteo, the weather service, says: Daily API request limit exceeded. Please try again tomorrow.",
+    );
+  });
+
+  it("describesAServerOrNetworkFailure", () => {
+    expect(unloadedMessage({ kind: "server", reason: undefined })).toBe(
+      "Open-Meteo, the weather service, is having trouble. Try again shortly.",
+    );
+    expect(unloadedMessage({ kind: "network", reason: undefined })).toBe(
+      "Couldn't reach Open-Meteo. Check your connection and try again.",
+    );
+    expect(unloadedMessage({ kind: "other", reason: undefined })).toBe("Something went wrong loading the forecast. Try again.");
+  });
+});
+
+describe("waitingLine", () => {
+  it("namesOneSite", () => {
+    expect(waitingLine(["Fruita"], 66_000, 1_000)).toBe(
+      "Waiting for Open-Meteo, which is limiting requests: Fruita. Retrying in 1:05.",
+    );
+  });
+
+  it("joinsTwoWithAnd", () => {
+    expect(waitingLine(["A", "B"], 66_000, 1_000)).toBe(
+      "Waiting for Open-Meteo, which is limiting requests: A and B. Retrying in 1:05.",
+    );
+  });
+
+  it("joinsThreeWithACommaAndAnd", () => {
+    expect(waitingLine(["A", "B", "C"], 66_000, 1_000)).toBe(
+      "Waiting for Open-Meteo, which is limiting requests: A, B and C. Retrying in 1:05.",
+    );
+  });
+
+  it("dropsTheCountdownOnceItEnds", () => {
+    expect(waitingLine(["A"], 1_000, 2_000)).toBe("Waiting for Open-Meteo, which is limiting requests: A. Retrying.");
+    expect(waitingLine(["A"], undefined, 2_000)).toBe("Waiting for Open-Meteo, which is limiting requests: A. Retrying.");
+  });
+});
+
+describe("unloadedLine", () => {
+  it("usesTheSingularForOne", () => {
+    expect(unloadedLine(1, "Try again shortly.")).toBe("Couldn't load 1 site: Try again shortly.");
+  });
+
+  it("usesThePluralOtherwise", () => {
+    expect(unloadedLine(3, "Try again shortly.")).toBe("Couldn't load 3 sites: Try again shortly.");
+  });
+});
+
+describe("waitingStatus", () => {
+  it("showsTheCountdown", () => {
+    expect(waitingStatus(66_000, 1_000)).toBe("Waiting for Open-Meteo… Retrying in 1:05.");
+  });
+
+  it("dropsTheCountdownOnceItEnds", () => {
+    expect(waitingStatus(1_000, 2_000)).toBe("Waiting for Open-Meteo… Retrying.");
+    expect(waitingStatus(undefined, 2_000)).toBe("Waiting for Open-Meteo… Retrying.");
   });
 });

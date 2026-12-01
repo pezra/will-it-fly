@@ -1,5 +1,5 @@
 import { METERS_PER_FOOT, METERS_PER_MILE, MINUTES_PER_HOUR, SECONDS_PER_MINUTE, compass } from "../core/units";
-import { fetchFailureKind } from "../core/forecast/fetchFailure";
+import { fetchFailureKind, reasonScope } from "../core/forecast/fetchFailure";
 import type { FetchFailureKind } from "../core/forecast/fetchFailure";
 import { OpenMeteoError } from "../core/forecast/openMeteoClient";
 import type { DriveTime } from "../core/travel/driveTime";
@@ -21,18 +21,58 @@ import type { TravelStart } from "./travelSettings";
  * network failure. Any other error keeps its own message.
  */
 export function loadFailureMessage(error: unknown): string {
-  switch (fetchFailureKind(error)) {
+  const kind = fetchFailureKind(error);
+  if (kind === "server") {
+    const status = error instanceof OpenMeteoError ? error.status : undefined;
+    return `Open-Meteo, the weather service, is having trouble (HTTP ${status}). Try again shortly.`;
+  }
+  if (kind === "other") return describeError(error);
+  return unloadedMessage({ kind, reason: error instanceof OpenMeteoError ? error.detail : undefined });
+}
+
+/**
+ * What it says when sites couldn't be loaded, for a failure of `kind`. `reason` is Open-Meteo's
+ * 429 reason: a daily, hourly or monthly limit is quoted, since waiting a minute won't clear it.
+ */
+export function unloadedMessage({ kind, reason }: { kind: FetchFailureKind; reason: string | undefined }): string {
+  switch (kind) {
     case "rateLimited":
-      return "Open-Meteo, the weather service, is limiting how often the app can ask for forecasts. Try again in a minute or two.";
-    case "server": {
-      const status = error instanceof OpenMeteoError ? error.status : undefined;
-      return `Open-Meteo, the weather service, is having trouble (HTTP ${status}). Try again shortly.`;
-    }
+      return reasonScope(reason) === "long"
+        ? `Open-Meteo, the weather service, says: ${reason}`
+        : "Open-Meteo, the weather service, is limiting how often the app can ask for forecasts. Try again in about a minute.";
+    case "server":
+      return "Open-Meteo, the weather service, is having trouble. Try again shortly.";
     case "network":
       return "Couldn't reach Open-Meteo. Check your connection and try again.";
     case "other":
-      return describeError(error);
+      return "Something went wrong loading the forecast. Try again.";
   }
+}
+
+/** "A", "A and B" or "A, B and C". */
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** "Retrying in 1:05", or just "Retrying" once `retryAt` has passed or isn't known. */
+function retryingLabel(retryAt: number | undefined, now: number): string {
+  return heldLabel("Retrying", retryAt, now);
+}
+
+/** The waiting section under the list: the sites that will load when the retry runs. */
+export function waitingLine(names: readonly string[], retryAt: number | undefined, now: number): string {
+  return `Waiting for Open-Meteo, which is limiting requests: ${joinNames(names)}. ${retryingLabel(retryAt, now)}.`;
+}
+
+/** The note after the list when sites couldn't be loaded and nothing retries by itself. */
+export function unloadedLine(count: number, message: string): string {
+  return `Couldn't load ${count} ${count === 1 ? "site" : "sites"}: ${message}`;
+}
+
+/** The whole-page status while nothing has loaded and a retry is scheduled. */
+export function waitingStatus(retryAt: number | undefined, now: number): string {
+  return `Waiting for Open-Meteo… ${retryingLabel(retryAt, now)}.`;
 }
 
 /** The banner over a forecast that came from the cache, by why the fetch failed. */

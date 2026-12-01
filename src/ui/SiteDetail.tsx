@@ -7,7 +7,7 @@ import { BriefingSection } from "./BriefingSection";
 import { showsBriefing } from "./briefing";
 import { ResultBadge } from "./CallBadge";
 import { ForecastStatus } from "./ForecastStatus";
-import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, limitsLine, miles, siteModel, sourceLabel } from "./format";
+import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, limitsLine, miles, siteModel, sourceLabel, unloadedMessage } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
 import type { DayKey } from "../core/time";
@@ -77,18 +77,25 @@ export function SiteDetail({
   if (state.status !== "loaded" || rec === undefined) {
     // The shown result can be the list's while this site's own load starts or is in flight.
     // Only a failed load with none running shows the failure.
+    // A site the load couldn't fetch is never "loading": it waits for a retry or has failed.
+    const unloaded =
+      state.status === "loaded" && state.result.unloaded?.siteIds.includes(siteId) === true
+        ? state.result.unloaded
+        : undefined;
     const failure =
       state.status === "failed"
         ? state.message
-        : state.status === "loaded" && !state.refreshing
-          ? state.refreshError
-          : undefined;
+        : unloaded !== undefined
+          ? unloadedMessage({ kind: unloaded.kind, reason: state.status === "loaded" ? state.result.rateLimitReason : undefined })
+          : state.status === "loaded" && !state.refreshing
+            ? state.refreshError
+            : undefined;
     const status =
       failure === undefined ? { status: "loading" as const } : { status: "failed" as const, message: failure };
     return (
       <>
         {back}
-        <ForecastStatus state={status} retry={recs.retry} retryAt={recs.retryAt} />
+        <ForecastStatus state={status} retry={recs.retry} retryAt={recs.retryAt} autoRetry={recs.autoRetry} />
       </>
     );
   }
