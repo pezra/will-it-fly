@@ -25,6 +25,20 @@ export function bundledSiteProvider(
   };
 }
 
+/** Reads `provider` once and shares the result. A failure is not kept, so the next call tries again. */
+export function memoizedProvider(provider: SiteProvider): SiteProvider {
+  let cached: Promise<Site[]> | undefined;
+  return {
+    sites: () => {
+      cached ??= provider.sites().catch((error: unknown) => {
+        cached = undefined;
+        throw error;
+      });
+      return cached;
+    },
+  };
+}
+
 /** The bundled catalog's sources. Throws SiteDataError when they're malformed. */
 export function bundledSources(json: unknown = bundledSites): SiteSource[] {
   return parseSources(json);

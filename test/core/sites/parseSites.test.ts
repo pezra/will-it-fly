@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import sample from "../../fixtures/sites-sample.json?raw";
 import { DEFAULT_WIND_LIMITS, elevationM } from "../../../src/core/sites/site";
-import { bundledSiteProvider } from "../../../src/core/sites/siteProvider";
+import { bundledSiteProvider, memoizedProvider, type SiteProvider } from "../../../src/core/sites/siteProvider";
 import { parseSites, parseSources, SiteDataError, type SiteRejection } from "../../../src/core/sites/parseSites";
 
 const sampleJson: unknown = JSON.parse(sample);
@@ -73,6 +73,30 @@ describe("bundledSiteProvider", () => {
     const calls: SiteRejection[][] = [];
     await bundledSiteProvider(sampleJson, (r) => calls.push(r)).sites();
     expect(calls).toEqual([]);
+  });
+
+  it("memoizedProvider reads once and shares the result", async () => {
+    let calls = 0;
+    const inner: SiteProvider = {
+      sites: () => {
+        calls++;
+        return provider().sites();
+      },
+    };
+    const memo = memoizedProvider(inner);
+    const [a, b] = [await memo.sites(), await memo.sites()];
+    expect(calls).toBe(1);
+    expect(a).toBe(b);
+  });
+
+  it("memoizedProvider retries after a failed read", async () => {
+    let calls = 0;
+    const memo = memoizedProvider({
+      sites: () => (++calls === 1 ? Promise.reject(new Error("boom")) : provider().sites()),
+    });
+    await expect(memo.sites()).rejects.toThrow("boom");
+    expect((await memo.sites()).length).toBe(2);
+    expect(calls).toBe(2);
   });
 
   it("defaultLimits", () => {

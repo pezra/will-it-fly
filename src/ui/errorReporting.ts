@@ -3,6 +3,8 @@
  * globals, so they run in node tests. `sentry.ts` wires them to the SDK.
  */
 
+import type { SiteRejection } from "../core/sites/parseSites";
+
 export const MAX_EVENTS_PER_LOAD = 25;
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -35,6 +37,24 @@ const PATH_WORD = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const ERROR_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 const UNSAFE_WORD = /[\d/?=&:@]/;
 const MAX_MESSAGE_LENGTH = 200;
+
+export const MAX_REPORTED_REJECTIONS = 20;
+
+/** What to report when the catalog dropped records: the total, and the first few as text. */
+export function catalogRejectionEvent(rejected: readonly SiteRejection[]): {
+  message: string;
+  extra: { count: number; rejected: string[] };
+} {
+  return {
+    message: "Site catalog has rejected records",
+    extra: {
+      count: rejected.length,
+      rejected: rejected
+        .slice(0, MAX_REPORTED_REJECTIONS)
+        .map((r) => `${r.where}: ${r.problem} (${r.dropped} dropped)`.slice(0, MAX_MESSAGE_LENGTH)),
+    },
+  };
+}
 
 /** The error's name if it is a plain identifier, otherwise `unknown`. Reads any object: DOMException is not always an Error. */
 export function errorKind(error: unknown): string {

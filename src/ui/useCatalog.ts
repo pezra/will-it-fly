@@ -1,27 +1,26 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Site } from "../core/sites/site";
-import { bundledSiteProvider } from "../core/sites/siteProvider";
-import { reportError } from "./sentry";
+import bundledSites from "../../sites.json";
+import { bundledSiteProvider, memoizedProvider } from "../core/sites/siteProvider";
+import { reportCatalogRejections, reportError } from "./sentry";
 
-let catalog: Promise<Site[]> | undefined;
-
-/** The bundled catalog, read once. A failure is not kept, so the next call tries again. */
-function loadCatalog(): Promise<Site[]> {
-  catalog ??= bundledSiteProvider()
-    .sites()
-    .catch((error: unknown) => {
-      catalog = undefined;
-      throw error;
-    });
-  return catalog;
-}
+/**
+ * The app's site catalog, parsed once per page load, so records it drops are reported once. The
+ * sites are shared between loads and read-only.
+ */
+export const appSiteProvider = memoizedProvider(
+  bundledSiteProvider(bundledSites, (rejected) => {
+    console.warn("Site catalog rejected records", rejected);
+    reportCatalogRejections(rejected);
+  }),
+);
 
 /** The bundled site catalog, undefined until it is read. A failed read is logged and stays undefined. */
 export function useCatalog(): Site[] | undefined {
   const [sites, setSites] = useState<Site[] | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
-    loadCatalog().then(
+    appSiteProvider.sites().then(
       (all) => {
         if (!cancelled) setSites(all);
       },
