@@ -9,8 +9,8 @@ export interface SiteProvider {
 
 /**
  * Serves the curated catalog, validating it at runtime. A malformed record is dropped, and
- * `onRejected` hears about the dropped records, when there are any. A catalog that isn't a
- * `{ sites: [...] }` object rejects.
+ * `onRejected` hears about the dropped records, when there are any. Training hills are parsed and
+ * checked but left out of the result. A catalog that isn't a `{ sites: [...] }` object rejects.
  */
 export function bundledSiteProvider(
   json: unknown = bundledSites,
@@ -20,7 +20,7 @@ export function bundledSiteProvider(
     sites: async () => {
       const { sites, rejected } = parseSites(json);
       if (rejected.length > 0) onRejected?.(rejected);
-      return sites;
+      return sites.filter((s) => s.trainingHill !== true);
     },
   };
 }

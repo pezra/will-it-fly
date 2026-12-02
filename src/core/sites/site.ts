@@ -82,6 +82,8 @@ export interface Site {
    * are scored with the kiting rules and listed only in Kite mode.
    */
   kind: SiteKind;
+  /** A training hill is kept in the data and left out of the app's catalog. */
+  trainingHill?: true;
   sourceURL: string;
   notes?: string;
   soaring?: SiteSoaring;

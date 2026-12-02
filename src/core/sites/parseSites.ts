@@ -181,6 +181,9 @@ function parseSite(v: unknown, where: string, rejected: SiteRejection[]): Site {
   const launches = parseLaunches(o, w, rejected);
   const kites = launches.filter((l) => l.kind === "kite").length;
   if (kites > 0 && kites < launches.length) fail(`${w}.launches`, "mixes kite launches with foot or tow launches");
+  const trainingHill = present(o, "trainingHill") ? o["trainingHill"] : false;
+  if (typeof trainingHill !== "boolean") fail(`${w}.trainingHill`, "expected a boolean");
+  if (trainingHill === true && kites > 0) fail(`${w}.trainingHill`, "a kiting site can't be a training hill");
   const site: Site = {
     id: idField,
     name,
@@ -190,6 +193,7 @@ function parseSite(v: unknown, where: string, rejected: SiteRejection[]): Site {
     launches,
     limits: parseLimits(o["limits"], `${w}.limits`),
   };
+  if (trainingHill === true) site.trainingHill = true;
   if (optStr(o, "limitsSource", w)?.startsWith("default") === true) site.limitsDefaulted = true;
   const rating = optStr(o, "rating", w);
   if (rating !== undefined) site.rating = rating;

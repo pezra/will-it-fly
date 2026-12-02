@@ -323,6 +323,40 @@ describe("parseSites", () => {
     });
   });
 
+  describe("trainingHill", () => {
+    it("reads trainingHill: true", () => {
+      const site = sitesOf(broken(["sites", 0, "trainingHill"], true))[0];
+      expect(site?.trainingHill).toBe(true);
+    });
+
+    it("leaves no key for false, null or absent", () => {
+      expect(sitesOf(broken(["sites", 0, "trainingHill"], false))[0]).not.toHaveProperty("trainingHill");
+      expect(sitesOf(broken(["sites", 0, "trainingHill"], null))[0]).not.toHaveProperty("trainingHill");
+      expect(sitesOf(sampleJson)[0]).not.toHaveProperty("trainingHill");
+    });
+
+    it("rejects a non-boolean trainingHill", () => {
+      const { sites, rejected } = parseSites(broken(["sites", 0, "trainingHill"], "yes"));
+      expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+      expect(rejected).toMatchObject([{ dropped: "site" }]);
+      expect(rejected[0]?.where).toBe("sites[0] (rmhpa/glenwood-lookout).trainingHill");
+    });
+
+    it("rejects a kiting site that is a training hill", () => {
+      const copy = broken(["sites", 0, "trainingHill"], true) as { sites: { launches: Record<string, unknown>[] }[] };
+      for (const l of copy.sites[0]!.launches) l["kind"] = "kite";
+      const { rejected } = parseSites(copy);
+      expect(rejected).toMatchObject([{ dropped: "site", problem: expect.stringContaining("training hill") as unknown }]);
+      expect(rejected[0]?.where).toBe("sites[0] (rmhpa/glenwood-lookout).trainingHill");
+    });
+
+    it("is parsed by parseSites but left out by bundledSiteProvider", async () => {
+      const json = broken(["sites", 0, "trainingHill"], true);
+      expect(sitesOf(json)).toHaveLength(2);
+      expect((await bundledSiteProvider(json).sites()).map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+    });
+  });
+
   describe("idealMaxMph", () => {
     it("is read next to idealMph, on a site or a launch", () => {
       const site = sitesOf(broken(["sites", 0, "limits", "idealMaxMph"], 12))[0];
