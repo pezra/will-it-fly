@@ -199,6 +199,8 @@ function parseSite(v: unknown, where: string, rejected: SiteRejection[]): Site {
   if (rating !== undefined) site.rating = rating;
   const notes = optStr(o, "notes", w);
   if (notes !== undefined) site.notes = notes;
+  const curationNotes = optStr(o, "curationNotes", w);
+  if (curationNotes !== undefined) site.curationNotes = curationNotes;
   if (present(o, "soaring")) site.soaring = parseSoaring(o["soaring"], `${w}.soaring`);
   if (present(o, "xc")) {
     const xc = obj(o["xc"], `${w}.xc`);

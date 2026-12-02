@@ -105,6 +105,11 @@ describe("briefingPrompt", () => {
     for (const label of ["Site notes:", "Soaring:", "XC:"]) expect(bare).not.toContain(label);
   });
 
+  it("leaves out curation notes", () => {
+    const p = briefingPrompt(testSite({ curationNotes: "elevation from Open-Meteo" }), date("2026-11-16"));
+    expect(p).not.toContain("elevation from Open-Meteo");
+  });
+
   it("carries nothing of the app's verdict", () => {
     expect(prompt).not.toContain("P9");
   });

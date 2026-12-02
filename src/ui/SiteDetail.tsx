@@ -199,6 +199,12 @@ export function SiteDetail({
           <p>{site.notes}</p>
         </details>
       )}
+      {site.curationNotes !== undefined && (
+        <details class="notes">
+          <summary>Curation notes</summary>
+          <p>{site.curationNotes}</p>
+        </details>
+      )}
       {site.soaring !== undefined && (
         <p class="notes">
           <strong>Soaring.</strong> {site.soaring.notes}

@@ -221,6 +221,16 @@ describe("parseSites", () => {
     expect("idealMph" in sitesOf(k)[0]!.limits).toBe(false);
   });
 
+  it("parses curationNotes, treats null as absent and rejects a non-string", () => {
+    const j = broken(["sites", 0, "curationNotes"], "elevation from Open-Meteo");
+    expect(sitesOf(j)[0]?.curationNotes).toBe("elevation from Open-Meteo");
+    const k = broken(["sites", 0, "curationNotes"], null);
+    expect("curationNotes" in sitesOf(k)[0]!).toBe(false);
+    const { sites, rejected } = parseSites(broken(["sites", 0, "curationNotes"], 3));
+    expect(rejected).toHaveLength(1);
+    expect(sites).toHaveLength(1);
+  });
+
   it("drops JSON-only fields", () => {
     const north = sitesOf(sampleJson)[0]?.launches[0];
     expect(north).toStrictEqual({

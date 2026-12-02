@@ -86,6 +86,8 @@ export interface Site {
   trainingHill?: true;
   sourceURL: string;
   notes?: string;
+  /** How the curator derived the data from the source. Not pilot information, so never briefed. */
+  curationNotes?: string;
   soaring?: SiteSoaring;
   xc?: SiteXC;
   rating?: string; // "P4"; kiting sites have none
