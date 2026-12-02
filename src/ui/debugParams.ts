@@ -1,17 +1,20 @@
 import type { Coordinate } from "../core/sites/site";
+import { isTimeZone } from "../core/time";
 
 /**
  * Verification aids, read from the query string. They are honored only in dev builds
  * (`import.meta.env.DEV`), so a production build ignores them (and the bundler drops this code).
  *
- *   ?now=<ISO 8601>       pretend it is this time (a fixed clock)
+ *   ?now=<ISO 8601>       pretend it is this time (a fixed clock), with an offset or Z
+ *   ?tz=<IANA zone>       pretend the device is in this time zone (e.g. Europe/Zurich)
  *   ?base=<URL>           Open-Meteo base URL (e.g. an unreachable host, to force a fetch failure)
  *   ?routeBase=<URL>      OSRM base URL (e.g. an unreachable host, to force estimated drive times)
  *   ?lat=..&lon=..        fake location
  *   ?nolocation           behave as if location were denied
  */
 export interface DebugParams {
-  now?: number;
+  now?: Temporal.Instant;
+  tz?: string;
   baseURL?: string;
   routeBaseURL?: string;
   location?: Coordinate;
@@ -24,9 +27,17 @@ export function parseDebugParams(search: string): DebugParams {
 
   const nowText = params.get("now");
   if (nowText !== null) {
-    const now = Date.parse(nowText);
-    if (Number.isNaN(now)) console.warn(`Ignoring ?now=${nowText}: not an ISO 8601 time`);
-    else debug.now = now;
+    try {
+      debug.now = Temporal.Instant.from(nowText);
+    } catch {
+      console.warn(`Ignoring ?now=${nowText}: not an ISO 8601 time with an offset`);
+    }
+  }
+
+  const tz = params.get("tz");
+  if (tz !== null) {
+    if (isTimeZone(tz)) debug.tz = tz;
+    else console.warn(`Ignoring ?tz=${tz}: not a time zone`);
   }
 
   const base = params.get("base");

@@ -11,8 +11,7 @@ import { SCORING_DEFAULTS } from "../core/scoring/defaults";
 import { CHECK_MODEL, MODEL_LABEL, effectiveIdealArcs } from "../core/scoring/hourEvaluator";
 import type { Coordinate, DegreeArc, Launch, Site, SiteKind } from "../core/sites/site";
 import { effectiveLimits } from "../core/sites/site";
-import { addDays, formatDayKey } from "../core/time";
-import type { DayKey } from "../core/time";
+import { formatDate, sameDay } from "../core/time";
 import { radiusLabel } from "./travelSettings";
 import type { TravelStart } from "./travelSettings";
 
@@ -130,8 +129,8 @@ export function sourceLabel(sourceURL: string): string {
 }
 
 /** "Forecast from 3 h ago", "12 min ago", "just now". Negative ages count as just now. */
-export function forecastAge(fetchedAt: number, now: number): string {
-  const minutes = Math.floor(Math.max(0, now - fetchedAt) / 60_000);
+export function forecastAge(fetchedAt: Temporal.Instant, now: Temporal.Instant): string {
+  const minutes = Math.floor(Math.max(0, now.since(fetchedAt).total("minutes")));
   if (minutes < 1) return "Forecast from just now";
   if (minutes < 60) return `Forecast from ${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
@@ -180,10 +179,10 @@ export function idealLabel(launch: Launch): string {
 }
 
 /** "Today", "Tomorrow" or "Tue, Nov 10". */
-export function dayLabel(day: DayKey, today: DayKey): string {
-  if (day === today) return "Today";
-  if (day === addDays(today, 1)) return "Tomorrow";
-  return formatDayKey(day);
+export function dayLabel(day: Temporal.PlainDate, today: Temporal.PlainDate): string {
+  if (sameDay(day, today)) return "Today";
+  if (sameDay(day, today.add({ days: 1 }))) return "Tomorrow";
+  return formatDate(day);
 }
 
 export function callLabel(call: "noGo" | "noData"): string {

@@ -1,12 +1,14 @@
 import type { ModelHour } from "../core/forecast/models";
 import type { DaylightRow, LaunchEvaluation } from "../core/recommendation/types";
 import type { HourResult } from "../core/scoring/hourEvaluator";
-import { formatDenverTime } from "../core/time";
+import { formatHour, hourKey } from "../core/time";
+import type { TimeZone } from "../core/time";
 import type { SiteKind } from "../core/sites/site";
 import { compass } from "../core/units";
 import { ResultBadge } from "./CallBadge";
 import { approxFeet, hourlyColumns, oneDecimal, whole } from "./format";
 import type { HourlyColumn } from "./format";
+import { zoneSuffix } from "./timeZone";
 
 /** Launch-height wind this far from the model's 10 m wind (mph) gets a marker. */
 const LAUNCH_WIND_MARK_MPH = 1;
@@ -68,7 +70,7 @@ function Cell({ column, row }: { column: HourlyColumn; row: DaylightRow }) {
   const side = column.side === "check" ? row.check : row.primary;
   switch (column.value) {
     case "time":
-      return <th scope="row">{formatDenverTime(row.time)}</th>;
+      return <th scope="row">{formatHour(row.time)}</th>;
     case "call":
       return (
         <td>
@@ -99,10 +101,20 @@ function Cell({ column, row }: { column: HourlyColumn; row: DaylightRow }) {
  * them, both named from the launch's model. Scrolls sideways on a phone with the time column
  * pinned. Reasons for each hour follow the table.
  */
-export function HourlyTable({ evaluation, kind }: { evaluation: LaunchEvaluation; kind: SiteKind }) {
+export function HourlyTable({
+  evaluation,
+  kind,
+  deviceZone,
+}: {
+  evaluation: LaunchEvaluation;
+  kind: SiteKind;
+  deviceZone: TimeZone;
+}) {
   const { launch, daylight, model } = evaluation;
   const columns = hourlyColumns(model, kind);
-  if (daylight.length === 0) return <p class="note">No daylight hours left in this forecast.</p>;
+  const first = daylight[0];
+  if (first === undefined) return <p class="note">No daylight hours left in this forecast.</p>;
+  const suffix = zoneSuffix(first.time, deviceZone);
 
   return (
     <>
@@ -111,13 +123,13 @@ export function HourlyTable({ evaluation, kind }: { evaluation: LaunchEvaluation
           <thead>
             <tr>
               {columns.map((column) => (
-                <th key={column.header} scope="col">{column.header}</th>
+                <th key={column.header} scope="col">{column.value === "time" ? column.header + suffix : column.header}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {daylight.map((row) => (
-              <tr key={row.time} class={row.primary.result.call === "noData" ? "no-data" : undefined}>
+              <tr key={hourKey(row.time)} class={row.primary.result.call === "noData" ? "no-data" : undefined}>
                 {columns.map((column) => (
                   <Cell key={column.header} column={column} row={row} />
                 ))}
@@ -137,7 +149,7 @@ export function HourlyTable({ evaluation, kind }: { evaluation: LaunchEvaluation
       <h4>Why, hour by hour</h4>
       <ul class="reasons">
         {daylight.map(({ time, primary }) => (
-          <ReasonList key={time} result={primary.result} label={formatDenverTime(time)} />
+          <ReasonList key={hourKey(time)} result={primary.result} label={formatHour(time)} />
         ))}
       </ul>
     </>

@@ -20,7 +20,7 @@ src/core/            all logic, with no DOM or browser globals
   recommendation/    per-launch evaluation, ranking, getRecommendations
   travel/            straight-line prefilter, drive times (OSRM, with estimates), place search,
                      which sites are in range
-  time.ts            America/Denver calendar helpers
+  time.ts            date parsing and labels, hour labels, zone names and `hourKey`
   usage.ts           GoatCounter URLs, first-open-of-day/week/month markers
 src/ui/              Preact components, location, storage, debug params
 sites.json           the curated site catalog
@@ -29,9 +29,11 @@ test/                Vitest tests, mirroring src/core
 scripts/             make-icons.mjs
 ```
 
-`src/core` talks to the outside world only through what it's given: a `Transport` for HTTP, a `KeyValueStore` for the cache, and a `now` function. It's type-checked with `tsconfig.core.json`, which has no DOM types, and `test/coreBoundary.test.ts` fails if it imports `preact` or anything from `src/ui`. Keep it that way, so the logic stays testable in Node.
+`src/core` talks to the outside world only through what it's given: a `Transport` for HTTP, a `KeyValueStore` for the cache, a `now` function and the device's time zone. It's type-checked with `tsconfig.core.json`, which has no DOM types, and `test/coreBoundary.test.ts` fails if it imports `preact` or anything from `src/ui`. Keep it that way, so the logic stays testable in Node.
 
-Times in `src/core` are epoch milliseconds. All calendar logic (days, hours, labels) goes through `src/core/time.ts`, which is pinned to America/Denver. Don't use `Date`'s local-time getters.
+Times are [Temporal](https://tc39.es/proposal-temporal/docs/) values. A time tied to a site (a forecast hour, sunrise and sunset, a window's start and end) is a `Temporal.ZonedDateTime` in the site's zone, as Open-Meteo reports it, so its hours and labels read in that zone with no zone passed around. Any other time (`now`, `fetchedAt`) is a `Temporal.Instant`. The parser builds one set of `ZonedDateTime`s per site and every series of the site shares them. Numbers appear only at the edges, converted there: Open-Meteo's unix times, the cache's stored `fetchedAt` and `usedAt` (epoch ms), and `?now=`. Maps and sets that index hours by time key them by `hourKey` (epoch ms), since two equal Temporal values are different objects, so a Temporal value is never a `Map` or `Set` key, a preact `key` or a hook dependency. A date (the day on screen, today, a requested day) is a `Temporal.PlainDate`: a site's days come from its times' `toPlainDate()`, and today is `now.toZonedDateTimeISO(deviceZone).toPlainDate()`. The route reads a date with `parseDate` (strictly `YYYY-MM-DD`) and every edge writes one with `toString()`, so the hash, the cache's day keys, `weatherLoadKey` and the usage markers keep the same text. Hooks depend on a date's `toString()`, since each hash change parses a new object. Compare times and dates with `.equals`, `compare` or `sameDay` (which also takes undefined, the default day), never `===`, `<` or arithmetic. Nothing uses `Date`. Only the usage markers use America/Denver: the day, the Monday of its week and the month there, stored as `"2026-12-01"`, `"2026-11-30"` and `"2026-12"`.
+
+`src/main.tsx` imports `temporal-polyfill/global` first, which uses the browser's own `Temporal` where there is one (not Safari yet). The Vitest setup file, `test/support/temporal.ts`, imports it the same way for Node.
 
 ## Testing
 
@@ -44,6 +46,8 @@ npm run build                # production build into dist/
 ```
 
 Tests read fixture files with Vite's `?raw` import rather than `node:fs`.
+
+Tests build times with `instant(iso)` and `zdt(iso, zone)`, and dates with `date(iso)`, from `test/support/time.ts`. A Temporal value has no enumerable fields, so the setup file adds an equality tester: `toEqual` and `toMatchObject` compare two values of the same kind with `equals` (a `ZonedDateTime` needs the same zone too), even nested, and a Temporal value never equals anything else. Snapshots don't use the tester, so a snapshot holds plain data, with times as epoch milliseconds.
 
 `bash scripts/e2e-error-reporting/run.sh` checks what a production build actually sends to Sentry. It builds the app with a fake DSN, opens it in headless Chrome with the weather and routing APIs unreachable, and asserts on the events a fake Sentry server receives: the API-failure fields, the per-load limits, and that nothing personal (coordinates, the page's query string, cookies, a user) is in them. It needs Chrome (`CHROME=/path/to/chrome` overrides the macOS default), takes about 20 seconds, and uses ports 4173, 9333 and 9999. It isn't part of `npm test`, and `npm run check` doesn't type-check `.mjs` scripts.
 
@@ -62,7 +66,8 @@ Tests read fixture files with Vite's `?raw` import rather than `node:fs`.
 
 | Parameter | Effect |
 |---|---|
-| `?now=2026-11-08T18:30:00-07:00` | fixes the clock (after sunset shows tomorrow). The picker's range follows it |
+| `?now=2026-11-08T18:30:00-07:00` | fixes the clock (after sunset shows tomorrow). It needs an offset or `Z`. The picker's range follows it |
+| `?tz=Europe/Zurich` | fakes the device's time zone, which decides today's date. An invalid zone is ignored |
 | `?routeBase=https://invalid.example` | points at a dead OSRM host. Drive times fall back to the "≈" estimates |
 | `?lat=39.74&lon=-104.99` | fakes a location |
 | `?nolocation` | behaves as if location were denied |
@@ -79,7 +84,7 @@ The UI loads things in this order, and each step narrows what the next one asks 
 3. OSRM drive times for the sites left. Only the sites with no time for this start are asked for, so narrowing the radius asks for nothing and widening asks for the new sites only.
 4. Weather, only for the sites within the drive time. A site's detail page loads just its own site at once, without waiting for 1 to 3.
 
-Only the in-range sites' launch coordinates go to Open-Meteo, and the rounded start point goes only to OSRM. Forecasts are cached per site in `will-it-fly/forecast-v3` in localStorage, keeping the 30 most recently used sites (about 0.8 MB). Each entry has its own fetch time, so a changed radius fetches only the sites with no fresh entry. The old `forecast-v1` and `forecast-v2` entries are deleted when the cache is created. The radius choices are 1 to 4 h in Fly mode and 15 min, 30 min or 1 h in Kite mode, each remembered apart from the other; there is no unlimited option.
+Only the in-range sites' launch coordinates go to Open-Meteo, and the rounded start point goes only to OSRM. Forecasts are cached per site in `will-it-fly/forecast-v4` in localStorage, keeping the 30 most recently used sites (about 0.8 MB). Each entry has its own fetch time, so a changed radius fetches only the sites with no fresh entry. The old `forecast-v1`, `forecast-v2` and `forecast-v3` entries are deleted when the cache is created. The radius choices are 1 to 4 h in Fly mode and 15 min, 30 min or 1 h in Kite mode, each remembered apart from the other; there is no unlimited option.
 
 ## Scoring
 
@@ -117,6 +122,8 @@ curl -s "$(cat test/fixtures/openmeteo-neighbors.url.txt)" > test/fixtures/openm
 ```
 
 (Update the `.url.txt` files from the new builder output first.) Some tests assert values from the recorded day, so expect to update those too.
+
+The URLs ask for explicit dates (`start_date` and `end_date`), so a re-record keeps the recorded days. Open-Meteo serves past dates for only a few months, so once the recorded days age out, re-record for new days and update the tests that assert the dates.
 
 ## Adding a site provider
 

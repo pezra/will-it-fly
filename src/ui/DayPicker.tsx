@@ -1,8 +1,7 @@
 import { MAX_DAYS_AHEAD } from "../core/recommendation/recommendationService";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { SiteKind } from "../core/sites/site";
-import { addDays } from "../core/time";
-import type { DayKey } from "../core/time";
+import { parseDate, sameDay } from "../core/time";
 import { listHref } from "./route";
 
 /**
@@ -15,14 +14,14 @@ export function DayPicker({
   model,
   mode,
 }: {
-  today: DayKey;
-  shown: DayKey;
+  today: Temporal.PlainDate;
+  shown: Temporal.PlainDate;
   model: ModelName;
   mode: SiteKind;
 }) {
-  const tomorrow = addDays(today, 1);
-  const link = (day: DayKey, label: string) => (
-    <a class="day-link" href={listHref(model, mode, day)} aria-current={shown === day ? "page" : undefined}>
+  const tomorrow = today.add({ days: 1 });
+  const link = (day: Temporal.PlainDate, label: string) => (
+    <a class="day-link" href={listHref(model, mode, day)} aria-current={sameDay(shown, day) ? "page" : undefined}>
       {label}
     </a>
   );
@@ -33,12 +32,12 @@ export function DayPicker({
       <input
         type="date"
         aria-label="Pick a day"
-        min={today}
-        max={addDays(today, MAX_DAYS_AHEAD)}
-        value={shown}
+        min={today.toString()}
+        max={today.add({ days: MAX_DAYS_AHEAD }).toString()}
+        value={shown.toString()}
         onChange={(event) => {
-          const value = event.currentTarget.value;
-          if (value !== "") window.location.hash = listHref(model, mode, value);
+          const value = parseDate(event.currentTarget.value);
+          if (value !== undefined) window.location.hash = listHref(model, mode, value);
         }}
       />
     </nav>

@@ -20,7 +20,6 @@ import {
   wantedSiteIds,
 } from "../../src/core/travel/inRange";
 import type { TravelStage } from "../../src/core/travel/inRange";
-import type { DayKey } from "../../src/core/time";
 import { SECONDS_PER_HOUR } from "../../src/core/units";
 import { activeMode } from "../../src/ui/route";
 import { maxSeconds } from "../../src/ui/travelSettings";
@@ -28,8 +27,18 @@ import type { KiteMinutes, MaxHours, TravelSettings } from "../../src/ui/travelS
 import { loadDecision, visibleState } from "../../src/ui/useRecommendations";
 import type { RecommendationsState } from "../../src/ui/useRecommendations";
 import { listView, travelCandidates } from "../../src/ui/useTravel";
-import { mapStore, testLaunch, testSite } from "../support/builders";
-import { BOULDER, BUTTE, COPPER, GLENWOOD, fixtureResponse, fixtureSites } from "../support/fixtureWeather";
+import { TEST_ZONE, mapStore, testLaunch, testSite } from "../support/builders";
+import {
+  BOULDER,
+  BUTTE,
+  COPPER,
+  GLENWOOD,
+  RECORDED_DATES,
+  fixtureResponse,
+  fixtureSites,
+  withoutDates,
+} from "../support/fixtureWeather";
+import { instant } from "../support/time";
 
 /**
  * The whole pipeline without a DOM: prefilter, OSRM, in range, then weather, wired the way
@@ -39,8 +48,7 @@ import { BOULDER, BUTTE, COPPER, GLENWOOD, fixtureResponse, fixtureSites } from 
  */
 
 /** 2026-11-07 11:00 MST, inside the recorded forecast. */
-const NOW = Date.UTC(2026, 10, 7, 18, 0, 0);
-const MIN_MS = 60_000;
+const NOW = instant("2026-11-07T18:00:00Z");
 const HOUR = SECONDS_PER_HOUR;
 const START: Coordinate = { latitude: 40.015, longitude: -105.27 };
 
@@ -145,7 +153,7 @@ function countingWeather(sites: readonly Site[]): { transport: Transport; fetche
       const body = fixtureResponse(sites, ids, url);
       if (body === undefined) continue;
       const launches = ids.map((id) => sites.find((s) => s.id === id)?.launches ?? []);
-      if (url === surfaceRequestURL(launches)) fetched.push(ids);
+      if (withoutDates(url) === withoutDates(surfaceRequestURL(launches, RECORDED_DATES))) fetched.push(ids);
       return { status: 200, body };
     }
     throw new Error(`unexpected request: ${url}`);
@@ -186,12 +194,12 @@ class Pipeline {
   /** `useTravel`'s merged drive times. */
   times: TravelTimes | undefined;
   /** `useRecommendations`' loaded result, with the day and mode it was asked for. */
-  loaded: { day: DayKey | undefined; mode: SiteKind | undefined; result: RecommendationResult } | undefined;
+  loaded: { day: Temporal.PlainDate | undefined; mode: SiteKind | undefined; result: RecommendationResult } | undefined;
   /** How many times `getRecommendations` ran. */
   loads = 0;
   private wanted: readonly string[] | undefined;
   private wantedMode: SiteKind | undefined;
-  private day: DayKey | undefined;
+  private day: Temporal.PlainDate | undefined;
 
   constructor({ catalog = flyingCatalog, osrm, driveCache = mapStore() }: PipelineOptions = {}) {
     this.catalog = catalog;
@@ -244,7 +252,7 @@ class Pipeline {
   async load(
     ids: readonly string[] | undefined,
     mode: SiteKind | undefined,
-    day?: DayKey,
+    day?: Temporal.PlainDate,
     forceRefresh = false,
   ): Promise<void> {
     this.wanted = ids;
@@ -261,6 +269,7 @@ class Pipeline {
         transport: this.weather.transport,
         cache: this.forecastCache,
         now: () => this.now,
+        timeZone: TEST_ZONE,
       },
     );
     this.loaded = { day, mode, result };
@@ -369,12 +378,12 @@ describe("filter before fetch", () => {
     const osrmCalls = p.osrm.asked.length;
     const weatherCalls = p.weather.urls.length;
 
-    p.now = NOW + 4 * MIN_MS;
+    p.now = NOW.add({ minutes: 4 });
     await p.refresh();
     expect(p.weather.urls).toHaveLength(weatherCalls);
 
     // After five minutes Refresh refetches the same sites, still without routing.
-    p.now = NOW + 6 * MIN_MS;
+    p.now = NOW.add({ minutes: 6 });
     await p.refresh();
     expect(p.weather.fetched.at(-1)).toEqual([BOULDER, BUTTE]);
     expect(p.osrm.asked).toHaveLength(osrmCalls);

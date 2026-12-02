@@ -73,7 +73,7 @@ export interface TrackerDeps {
   /** The fallback: loads `url` as an image. */
   image: (url: string) => void;
   store: KeyValueStore;
-  now: () => number;
+  now: () => Temporal.Instant;
   screen: () => string;
   referrer: () => string;
   rnd: () => string;
@@ -149,7 +149,7 @@ const tracker = createTracker({
     new Image().src = url;
   },
   store: localStorageStore(),
-  now: Date.now,
+  now: () => Temporal.Now.instant(),
   screen: () => `${screen.width},${screen.height},${window.devicePixelRatio}`,
   referrer: () => document.referrer,
   rnd: () => Math.random().toString(36).slice(2),

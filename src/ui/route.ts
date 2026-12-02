@@ -1,8 +1,7 @@
 import { isModelName } from "../core/scoring/hourEvaluator";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { Site, SiteKind } from "../core/sites/site";
-import { isDayKey } from "../core/time";
-import type { DayKey } from "../core/time";
+import { parseDate } from "../core/time";
 
 /**
  * `day` is undefined for the default day (today, or tomorrow after sunset). `model` is undefined
@@ -10,8 +9,8 @@ import type { DayKey } from "../core/time";
  * a site's page has none, because the site's own kind decides how it is scored and shown.
  */
 export type Route =
-  | { page: "list"; mode: SiteKind; day?: DayKey | undefined; model?: ModelName | undefined }
-  | { page: "site"; id: string; day?: DayKey | undefined; model?: ModelName | undefined };
+  | { page: "list"; mode: SiteKind; day?: Temporal.PlainDate | undefined; model?: ModelName | undefined }
+  | { page: "site"; id: string; day?: Temporal.PlainDate | undefined; model?: ModelName | undefined };
 
 /** The model the hash's query names, or undefined when it names none or an unknown one. */
 function queryModel(query: string): ModelName | undefined {
@@ -36,7 +35,7 @@ export function parseRoute(hash: string): Route {
 }
 
 /** The `mode` list for `day`, the default day when undefined. */
-function list(mode: SiteKind, day?: DayKey): Route {
+function list(mode: SiteKind, day?: Temporal.PlainDate): Route {
   return day === undefined ? { page: "list", mode } : { page: "list", mode, day };
 }
 
@@ -45,13 +44,13 @@ function parsePath(path: string): Route {
   const kite = /^#\/kite(?:\/([^/]*)\/?)?$/.exec(path);
   if (kite !== null) {
     const dayText = kite[1];
-    return list("kiting", dayText !== undefined && isDayKey(dayText) ? dayText : undefined);
+    return list("kiting", dayText === undefined ? undefined : parseDate(dayText));
   }
   const match = /^#\/(?:day\/([^/]+)\/?)?(?:site\/(.+))?$/.exec(path);
   if (match === null) return list("flying");
   const [, dayText, idText] = match;
-  if (dayText !== undefined && !isDayKey(dayText)) return list("flying");
-  const day = dayText;
+  const day = dayText === undefined ? undefined : parseDate(dayText);
+  if (dayText !== undefined && day === undefined) return list("flying");
   if (idText === undefined) return list("flying", day);
   try {
     const id = decodeURIComponent(idText);
@@ -62,17 +61,17 @@ function parsePath(path: string): Route {
 }
 
 /** The hash of the `mode` list for `day` (the default day when undefined). */
-export function listHref(model: ModelName, mode: SiteKind, day?: DayKey): string {
+export function listHref(model: ModelName, mode: SiteKind, day?: Temporal.PlainDate): string {
   const path =
     mode === "kiting"
-      ? day === undefined ? "#/kite" : `#/kite/${day}`
-      : day === undefined ? "#/" : `#/day/${day}`;
+      ? day === undefined ? "#/kite" : `#/kite/${day.toString()}`
+      : day === undefined ? "#/" : `#/day/${day.toString()}`;
   return `${path}?model=${model}`;
 }
 
-export function siteHref(id: string, model: ModelName, day?: DayKey): string {
+export function siteHref(id: string, model: ModelName, day?: Temporal.PlainDate): string {
   const site = `site/${encodeURIComponent(id)}`;
-  return `${day === undefined ? `#/${site}` : `#/day/${day}/${site}`}?model=${model}`;
+  return `${day === undefined ? `#/${site}` : `#/day/${day.toString()}/${site}`}?model=${model}`;
 }
 
 /** The hash for the same page, mode and day as `route`, with `model` in place of the route's own. */

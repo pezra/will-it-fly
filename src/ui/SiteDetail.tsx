@@ -1,7 +1,6 @@
 import type { LaunchEvaluation } from "../core/recommendation/types";
 import { MODEL_LABEL } from "../core/scoring/hourEvaluator";
 import type { ModelName } from "../core/scoring/hourEvaluator";
-import { windowLabel } from "../core/scoring/windowFinder";
 import type { Site, SiteKind } from "../core/sites/site";
 import { BriefingSection } from "./BriefingSection";
 import { showsBriefing } from "./briefing";
@@ -10,10 +9,11 @@ import { ForecastStatus } from "./ForecastStatus";
 import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
-import type { DayKey } from "../core/time";
+import type { TimeZone } from "../core/time";
+import { windowText } from "./timeZone";
 import type { Recommendations, RecommendationsState } from "./useRecommendations";
 
-function LaunchSection({ site, evaluation }: { site: Site; evaluation: LaunchEvaluation }) {
+function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluation: LaunchEvaluation; deviceZone: TimeZone }) {
   const { launch, window } = evaluation;
   return (
     <section class="launch">
@@ -31,11 +31,11 @@ function LaunchSection({ site, evaluation }: { site: Site; evaluation: LaunchEva
         <dd>
           {window === undefined
             ? "none"
-            : `${windowLabel(window)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
+            : `${windowText(window, deviceZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
         </dd>
       </dl>
       {evaluation.fellBack && <p class="note">{launchFallbackNote}</p>}
-      <HourlyTable evaluation={evaluation} kind={site.kind} />
+      <HourlyTable evaluation={evaluation} kind={site.kind} deviceZone={deviceZone} />
     </section>
   );
 }
@@ -85,7 +85,7 @@ export function SiteDetail({
   catalogIds,
 }: {
   siteId: string;
-  day: DayKey | undefined;
+  day: Temporal.PlainDate | undefined;
   model: ModelName;
   mode: SiteKind;
   recs: Recommendations;
@@ -156,7 +156,7 @@ export function SiteDetail({
           <>
             <dt>Best window</dt>
             <dd>
-              <strong>{windowLabel(best.window)}</strong> at {best.launch.name},{" "}
+              <strong>{windowText(best.window, recs.timeZone)}</strong> at {best.launch.name},{" "}
               {confidenceLabel(best.window.confidence, best.model)}
             </dd>
           </>
@@ -177,7 +177,7 @@ export function SiteDetail({
         <p class="banner">No flyable window: {rec.mainReason.text}</p>
       )}
       {showsBriefing(site, state.result.dayOver) && (
-        <BriefingSection key={`${site.id} ${state.result.day}`} site={site} day={state.result.day} />
+        <BriefingSection key={`${site.id} ${state.result.day.toString()}`} site={site} day={state.result.day} />
       )}
       {site.notes !== undefined && (
         <details class="notes">
@@ -196,7 +196,7 @@ export function SiteDetail({
         </p>
       )}
       {rec.launches.map((evaluation) => (
-        <LaunchSection key={evaluation.launch.id} site={site} evaluation={evaluation} />
+        <LaunchSection key={evaluation.launch.id} site={site} evaluation={evaluation} deviceZone={recs.timeZone} />
       ))}
       {closedReason !== undefined && site.launches.length > 0 && (
         <section class="launch">

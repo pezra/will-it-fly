@@ -1,6 +1,5 @@
 import type { DegreeArc, Launch, Site } from "../core/sites/site";
-import { formatLongDayKey } from "../core/time";
-import type { DayKey } from "../core/time";
+import { formatLongDate } from "../core/time";
 import { compass } from "../core/units";
 import { arcLabel, arcsLabel, feet, limitsLine } from "./format";
 
@@ -33,14 +32,14 @@ function launchDirections(l: Launch): string {
  * The prompt that asks an AI chat for its own conditions briefing for a site and day. It takes only
  * the site and the day, so nothing of the app's call, window or score can reach it.
  */
-export function briefingPrompt(site: Site, day: DayKey): string {
+export function briefingPrompt(site: Site, day: Temporal.PlainDate): string {
   const launches = site.launches.map(
     (l) =>
       `- ${l.name}: ${l.coordinate.latitude.toFixed(5)}, ${l.coordinate.longitude.toFixed(5)}, ${feet(l.elevationFt)}. ` +
       `${launchDirections(l)} ${launchLimits(site, l)}`,
   );
   const lines = [
-    `I'm a paraglider pilot planning to fly ${site.name} on ${formatLongDayKey(day)}. Give me a weather and conditions briefing for that site and day.`,
+    `I'm a paraglider pilot planning to fly ${site.name} on ${formatLongDate(day)}. Give me a weather and conditions briefing for that site and day.`,
     "",
     "Use current forecast data from your own sources (forecast models, soundings, area forecast discussions, current observations), not climatology or typical conditions. Say which sources and model runs you used. If you can't get a current forecast for this day, say so instead of guessing.",
     "",

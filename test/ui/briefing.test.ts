@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { testLaunch, testSite } from "../support/builders";
+import { date } from "../support/time";
 import type { Site } from "../../src/core/sites/site";
 import {
   BRIEFING_CLAUDE_MODEL,
@@ -29,7 +30,7 @@ const site: Site = testSite({
   soaring: { notes: "Ridge works in west wind." },
   xc: { notes: "Fly north along the range." },
 });
-const prompt = briefingPrompt(site, "2026-11-16");
+const prompt = briefingPrompt(site, date("2026-11-16"));
 
 describe("briefingPrompt", () => {
   it("names the day and the site", () => {
@@ -56,19 +57,19 @@ describe("briefingPrompt", () => {
     const one = testSite({
       launches: [testLaunch({ name: "Spike", directions: { ok: [{ from: 250, to: 310 }], ideal: [{ from: 270, to: 270 }] } })],
     });
-    expect(briefingPrompt(one, "2026-11-16")).toContain("Works best 270° (W). OK 250–310° (WSW–NW).");
+    expect(briefingPrompt(one, date("2026-11-16"))).toContain("Works best 270° (W). OK 250–310° (WSW–NW).");
   });
 
   it("says anywhere in the OK range for an empty ideal", () => {
     const any = testSite({
       launches: [testLaunch({ name: "Wide", directions: { ok: [{ from: 250, to: 310 }], ideal: [] } })],
     });
-    expect(briefingPrompt(any, "2026-11-16")).toContain("Works best anywhere in the OK range. OK 250–310°");
+    expect(briefingPrompt(any, date("2026-11-16"))).toContain("Works best anywhere in the OK range. OK 250–310°");
   });
 
   it("notes placeholder limits on a launch that uses defaulted site limits", () => {
     const d = testSite({ limitsDefaulted: true, launches: [testLaunch({ name: "Plain" }), meadow] });
-    const lines = briefingPrompt(d, "2026-11-16").split("\n");
+    const lines = briefingPrompt(d, date("2026-11-16")).split("\n");
     const plain = lines.find((l) => l.startsWith("- Plain:"));
     expect(plain).toMatch(/Wind limits .+ mph \(the site guide publishes no limits; these are this app's placeholder defaults\)\.$/);
     const own = lines.find((l) => l.startsWith("- Meadow:"));
@@ -100,7 +101,7 @@ describe("briefingPrompt", () => {
     expect(prompt).toContain("Site notes: Park at the lower lot.");
     expect(prompt).toContain("Soaring: Ridge works in west wind.");
     expect(prompt).toContain("XC: Fly north along the range.");
-    const bare = briefingPrompt(testSite(), "2026-11-16");
+    const bare = briefingPrompt(testSite(), date("2026-11-16"));
     for (const label of ["Site notes:", "Soaring:", "XC:"]) expect(bare).not.toContain(label);
   });
 

@@ -9,9 +9,12 @@ export interface LevelData {
   heightM?: number | undefined;
 }
 
-/** One model's forecast for one launch for the hour starting at `time` (epoch ms). */
+/**
+ * One model's forecast for one launch for the hour starting at `time`, in the forecast point's zone.
+ * Every series of a site shares its `ZonedDateTime` instances (see `parseForecasts`).
+ */
 export interface ModelHour {
-  time: number;
+  time: Temporal.ZonedDateTime;
   tempC?: number | undefined;
   dewpointC?: number | undefined;
   precipMm?: number | undefined;
@@ -25,7 +28,7 @@ export interface ModelHour {
 }
 
 export interface NeighborWind {
-  time: number;
+  time: Temporal.ZonedDateTime;
   windMph?: number | undefined;
   windDir?: number | undefined;
 }
@@ -43,9 +46,10 @@ export interface NeighborForecast extends NeighborCenter {
   bearingDeg: number;
 }
 
+/** One day's sunrise and sunset, in the forecast point's zone. */
 export interface DaylightDay {
-  sunrise: number;
-  sunset: number;
+  sunrise: Temporal.ZonedDateTime;
+  sunset: Temporal.ZonedDateTime;
 }
 
 export interface LaunchForecast {

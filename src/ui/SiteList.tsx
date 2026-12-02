@@ -5,8 +5,6 @@ import { EXAMPLE_PLACE, offersExample } from "./useTravel";
 import type { Travel } from "./useTravel";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import { missingSiteIds } from "../core/travel/inRange";
-import { addDays, denverDayKey } from "../core/time";
-import type { DayKey } from "../core/time";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";
 import { HeldButton, useSecondTick } from "./HeldButton";
@@ -16,6 +14,7 @@ import { radiusLabel, radiusMinutes } from "./travelSettings";
 import { SiteRow } from "./SiteRow";
 import { TravelBar } from "./TravelBar";
 import { trackEvent } from "./usage";
+import { todayIn } from "../core/time";
 
 function LocationNote({ location }: { location: Recommendations["location"] }) {
   if (location === "denied") {
@@ -88,11 +87,11 @@ export function SiteList({
   setModel,
 }: {
   travel: Travel;
-  day: DayKey | undefined;
+  day: Temporal.PlainDate | undefined;
   model: ModelName;
   setModel: (model: ModelName) => void;
 }) {
-  const { state, location, now, refresh, retry, retryAt, autoRetry, rateLimitReason } = travel.recs;
+  const { state, location, now, timeZone, refresh, retry, retryAt, autoRetry, rateLimitReason } = travel.recs;
   const loaded = state.status === "loaded";
   const unloadedIds = state.status === "loaded" ? state.result.unloaded?.siteIds : undefined;
   // Memoized per result and catalog, so other re-renders (the age's tick, travel updates) don't rescan the catalog.
@@ -109,7 +108,7 @@ export function SiteList({
   // With no start, a loaded result can only be a site page's own site, so it is not the list.
   const noStart = travel.stage === "needsStart" || travel.stage === "locating";
   if (state.status !== "loaded" || noStart) {
-    const today = denverDayKey(now());
+    const today = todayIn(now(), timeZone);
     const message = stageMessage(travel.stage);
     return (
       <>
@@ -182,12 +181,12 @@ export function SiteList({
       )}
       {result.dayOver ? (
         <p class="banner">
-          Today's sunset has passed. <a href={listHref(model, travel.mode, addDays(result.today, 1))}>See tomorrow</a>
+          Today's sunset has passed. <a href={listHref(model, travel.mode, result.today.add({ days: 1 }))}>See tomorrow</a>
         </p>
       ) : (
         <ul class="rows">
           {travel.shown.map((rec) => (
-            <SiteRow key={rec.site.id} rec={rec} day={day} model={model} />
+            <SiteRow key={rec.site.id} rec={rec} day={day} model={model} deviceZone={timeZone} />
           ))}
         </ul>
       )}

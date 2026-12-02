@@ -3,6 +3,7 @@ import { MODEL_NAMES } from "../../src/core/scoring/hourEvaluator";
 import type { ModelName } from "../../src/core/scoring/hourEvaluator";
 import { activeMode, listHref, parseRoute, resolveRoute, routeHref, siteHref } from "../../src/ui/route";
 import { testSite } from "../support/builders";
+import { date } from "../support/time";
 
 const IDS = ["rmhpa/crested-butte", "a?b", "50%/off", "a?b/c%d", "plain", "a b&c=d#e"];
 
@@ -13,15 +14,15 @@ describe("route", () => {
     expect(parseRoute(href)).toEqual({ page: "site", id: "rmhpa/crested-butte", model: "ecmwf" });
   });
   it("round-trips a day", () => {
-    expect(listHref("rrfs", "flying", "2026-11-10")).toBe("#/day/2026-11-10?model=rrfs");
-    expect(parseRoute("#/day/2026-11-10")).toEqual({ page: "list", mode: "flying", day: "2026-11-10" });
-    expect(parseRoute("#/day/2026-11-10/")).toEqual({ page: "list", mode: "flying", day: "2026-11-10" });
-    const href = siteHref("rmhpa/crested-butte", "rrfs", "2026-11-10");
+    expect(listHref("rrfs", "flying", date("2026-11-10"))).toBe("#/day/2026-11-10?model=rrfs");
+    expect(parseRoute("#/day/2026-11-10")).toEqual({ page: "list", mode: "flying", day: date("2026-11-10") });
+    expect(parseRoute("#/day/2026-11-10/")).toEqual({ page: "list", mode: "flying", day: date("2026-11-10") });
+    const href = siteHref("rmhpa/crested-butte", "rrfs", date("2026-11-10"));
     expect(href).toBe("#/day/2026-11-10/site/rmhpa%2Fcrested-butte?model=rrfs");
     expect(parseRoute(href)).toEqual({
       page: "site",
       id: "rmhpa/crested-butte",
-      day: "2026-11-10",
+      day: date("2026-11-10"),
       model: "rrfs",
     });
   });
@@ -39,19 +40,19 @@ describe("route", () => {
     for (const model of MODEL_NAMES) {
       for (const mode of ["flying", "kiting"] as const) {
         expect(parseRoute(listHref(model, mode))).toEqual({ page: "list", mode, model });
-        expect(parseRoute(listHref(model, mode, "2026-11-10"))).toEqual({
+        expect(parseRoute(listHref(model, mode, date("2026-11-10")))).toEqual({
           page: "list",
           mode,
-          day: "2026-11-10",
+          day: date("2026-11-10"),
           model,
         });
       }
       for (const id of IDS) {
         expect(parseRoute(siteHref(id, model))).toEqual({ page: "site", id, model });
-        expect(parseRoute(siteHref(id, model, "2026-11-10"))).toEqual({
+        expect(parseRoute(siteHref(id, model, date("2026-11-10")))).toEqual({
           page: "site",
           id,
-          day: "2026-11-10",
+          day: date("2026-11-10"),
           model,
         });
       }
@@ -81,8 +82,8 @@ describe("kite routes", () => {
     expect(parseRoute("#/kite/")).toEqual({ page: "list", mode: "kiting" });
   });
   it("reads #/kite/<date> as the Kite list for that day", () => {
-    expect(parseRoute("#/kite/2026-11-12")).toEqual({ page: "list", mode: "kiting", day: "2026-11-12" });
-    expect(parseRoute("#/kite/2026-11-12/")).toEqual({ page: "list", mode: "kiting", day: "2026-11-12" });
+    expect(parseRoute("#/kite/2026-11-12")).toEqual({ page: "list", mode: "kiting", day: date("2026-11-12") });
+    expect(parseRoute("#/kite/2026-11-12/")).toEqual({ page: "list", mode: "kiting", day: date("2026-11-12") });
   });
   it("falls back to the Kite list for the default day when the date is bad", () => {
     expect(parseRoute("#/kite/nope")).toEqual({ page: "list", mode: "kiting" });
@@ -94,7 +95,7 @@ describe("kite routes", () => {
     expect(parseRoute("#/kite/2026-11-12?model=rrfs")).toEqual({
       page: "list",
       mode: "kiting",
-      day: "2026-11-12",
+      day: date("2026-11-12"),
       model: "rrfs",
     });
     expect(parseRoute("#/kite?model=foo").model).toBeUndefined();
@@ -106,11 +107,11 @@ describe("kite routes", () => {
   });
   it("gives the Kite hrefs", () => {
     expect(listHref("ecmwf", "kiting")).toBe("#/kite?model=ecmwf");
-    expect(listHref("rrfs", "kiting", "2026-11-12")).toBe("#/kite/2026-11-12?model=rrfs");
+    expect(listHref("rrfs", "kiting", date("2026-11-12"))).toBe("#/kite/2026-11-12?model=rrfs");
   });
   it("keeps site routes without a mode", () => {
     expect(parseRoute("#/site/a%2Fb")).toEqual({ page: "site", id: "a/b" });
-    expect(parseRoute("#/day/2026-11-12/site/a%2Fb")).toEqual({ page: "site", id: "a/b", day: "2026-11-12" });
+    expect(parseRoute("#/day/2026-11-12/site/a%2Fb")).toEqual({ page: "site", id: "a/b", day: date("2026-11-12") });
     expect(parseRoute("#/site/a%2Fb")).not.toHaveProperty("mode");
   });
 });
@@ -121,11 +122,11 @@ describe("activeMode", () => {
   it("is the list's own mode, with or without the catalog", () => {
     expect(activeMode({ page: "list", mode: "flying" }, catalog)).toBe("flying");
     expect(activeMode({ page: "list", mode: "kiting" }, catalog)).toBe("kiting");
-    expect(activeMode({ page: "list", mode: "kiting", day: "2026-11-12" }, undefined)).toBe("kiting");
+    expect(activeMode({ page: "list", mode: "kiting", day: date("2026-11-12") }, undefined)).toBe("kiting");
   });
   it("is the site's kind on a site's page", () => {
     expect(activeMode({ page: "site", id: "kite" }, catalog)).toBe("kiting");
-    expect(activeMode({ page: "site", id: "kite", day: "2026-11-12", model: "rrfs" }, catalog)).toBe("kiting");
+    expect(activeMode({ page: "site", id: "kite", day: date("2026-11-12"), model: "rrfs" }, catalog)).toBe("kiting");
     expect(activeMode({ page: "site", id: "fly" }, catalog)).toBe("flying");
   });
   it("is Fly for an unknown site and until the catalog is read", () => {
@@ -138,14 +139,14 @@ describe("activeMode", () => {
 describe("routeHref", () => {
   it("gives the route's page and day with the given model, ignoring the route's own", () => {
     expect(routeHref({ page: "list", mode: "flying" }, "rrfs")).toBe("#/?model=rrfs");
-    expect(routeHref({ page: "list", mode: "flying", day: "2026-11-10", model: "ecmwf" }, "rrfs")).toBe(
+    expect(routeHref({ page: "list", mode: "flying", day: date("2026-11-10"), model: "ecmwf" }, "rrfs")).toBe(
       "#/day/2026-11-10?model=rrfs",
     );
     expect(routeHref({ page: "list", mode: "kiting", model: "ecmwf" }, "rrfs")).toBe("#/kite?model=rrfs");
-    expect(routeHref({ page: "list", mode: "kiting", day: "2026-11-10", model: "ecmwf" }, "rrfs")).toBe(
+    expect(routeHref({ page: "list", mode: "kiting", day: date("2026-11-10"), model: "ecmwf" }, "rrfs")).toBe(
       "#/kite/2026-11-10?model=rrfs",
     );
-    expect(routeHref({ page: "site", id: "a/b", day: "2026-11-10", model: "rrfs" }, "ecmwf")).toBe(
+    expect(routeHref({ page: "site", id: "a/b", day: date("2026-11-10"), model: "rrfs" }, "ecmwf")).toBe(
       "#/day/2026-11-10/site/a%2Fb?model=ecmwf",
     );
   });
@@ -189,7 +190,7 @@ describe("resolveRoute's rewrite", () => {
   });
   it("keeps an id with ?, / and % intact", () => {
     for (const model of MODEL_NAMES) {
-      const href = siteHref("a?b/c%d", model, "2026-11-11");
+      const href = siteHref("a?b/c%d", model, date("2026-11-11"));
       expect(canonicalHash(href, "ecmwf")).toBeUndefined();
       expect(canonicalHash(href.slice(0, href.indexOf("?")), model)).toBe(href);
     }
@@ -242,7 +243,7 @@ describe("resolveRoute", () => {
       rewrite: "#/kite?model=ecmwf",
     });
     expect(resolveRoute("#/day/2026-11-11/site/a%2Fb?model=RRFS", "rrfs")).toEqual({
-      route: { page: "site", id: "a/b", day: "2026-11-11", model: "rrfs" },
+      route: { page: "site", id: "a/b", day: date("2026-11-11"), model: "rrfs" },
       rewrite: "#/day/2026-11-11/site/a%2Fb?model=rrfs",
     });
   });
@@ -258,10 +259,10 @@ describe("resolveRoute", () => {
   });
   it("gives no rewrite for a canonical hash", () => {
     const resolved = resolveRoute("#/day/2026-11-11?model=rrfs", "ecmwf");
-    expect(resolved).toEqual({ route: { page: "list", mode: "flying", day: "2026-11-11", model: "rrfs" } });
+    expect(resolved).toEqual({ route: { page: "list", mode: "flying", day: date("2026-11-11"), model: "rrfs" } });
     expect("rewrite" in resolved).toBe(false);
     const kite = resolveRoute("#/kite/2026-11-11?model=rrfs", "ecmwf");
-    expect(kite).toEqual({ route: { page: "list", mode: "kiting", day: "2026-11-11", model: "rrfs" } });
+    expect(kite).toEqual({ route: { page: "list", mode: "kiting", day: date("2026-11-11"), model: "rrfs" } });
     expect("rewrite" in kite).toBe(false);
   });
   it("always gives a route with a model, the one its rewrite names", () => {

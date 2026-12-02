@@ -23,7 +23,7 @@ import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
 import type { DegreeArc, Launch, Site, WindLimits } from "../../../src/core/sites/site";
 import { DEFAULT_WIND_LIMITS, elevationM } from "../../../src/core/sites/site";
 import { bundledSiteProvider } from "../../../src/core/sites/siteProvider";
-import { formatDenverTime } from "../../../src/core/time";
+import { DENVER, formatHour } from "../../../src/core/time";
 import { METERS_PER_FOOT } from "../../../src/core/units";
 import {
   PERFECT_LAUNCH_ELEVATION_M,
@@ -32,8 +32,8 @@ import {
 } from "../../support/hourBuilder";
 import type { HourBuilder } from "../../support/hourBuilder";
 import { FLYING_ONLY_KINDS, TEST_LIMITS, kinds, testLaunch, testSite } from "../../support/builders";
+import { zdt } from "../../support/time";
 
-const HOUR_MS = 3_600_000;
 const d = SCORING_DEFAULTS;
 const sites: Site[] = await bundledSiteProvider().sites();
 
@@ -115,7 +115,7 @@ function ctx(o: CtxOptions = {}): HourContext {
   const c: HourContext = {
     model: o.model ?? "ecmwf",
     hour,
-    next: o.last === true ? undefined : built(o.next ?? perfectHour(hour.time + HOUR_MS)),
+    next: o.last === true ? undefined : built(o.next ?? perfectHour(hour.time.add({ hours: 1 }))),
     other: o.other,
     neighborCenter: o.neighborCenter ?? nb.center,
     neighbors: o.neighbors ?? nb.points,
@@ -135,7 +135,7 @@ function hourWith(change: (h: ModelHour) => void): HourBuilder {
 }
 
 function nextWith(change: (h: ModelHour) => void): HourBuilder {
-  return perfectHour(REFERENCE_TIME + HOUR_MS).with(change);
+  return perfectHour(REFERENCE_TIME.add({ hours: 1 })).with(change);
 }
 
 /** Neighbors all calm except `model`'s at the bearings given (a bearing given with an undefined wind has none). */
@@ -426,8 +426,8 @@ describe("conditions", () => {
     const c = ctx();
     const hours = [0, 1, 2, 3, 4].map((i) =>
       i === 4
-        ? perfectHour(REFERENCE_TIME + i * HOUR_MS).with((h) => ((h.precipMm = 1), (h.capeJkg = 300))).build()
-        : perfectHour(REFERENCE_TIME + i * HOUR_MS).build(),
+        ? perfectHour(REFERENCE_TIME.add({ hours: i })).with((h) => ((h.precipMm = 1), (h.capeJkg = 300))).build()
+        : perfectHour(REFERENCE_TIME.add({ hours: i })).build(),
     );
     const site = { ...c.site, soaring, xc };
     const results = hours.map((hour, i) =>
@@ -1238,7 +1238,7 @@ describe("off-direction wind nearby", () => {
     it("holds when the storm look-ahead re-scores the hour", () => {
       // Precip recorded at index 2 makes hour 1 a convective no-go (max(CAPE 1, CAPE 2) = 300).
       const hours = [perfectHour(), perfectHour(), perfectHour().with((h) => ((h.precipMm = 1), (h.capeJkg = 300)))].map(
-        (b, i) => b.with((h) => (h.time = REFERENCE_TIME + i * HOUR_MS)).build(),
+        (b, i) => b.with((h) => (h.time = REFERENCE_TIME.add({ hours: i }))).build(),
       );
       const results = hours.map((hour, i) =>
         evaluateHour(ctx({ hour, next: hours[i + 1], last: hours[i + 1] === undefined, neighbors: both })),
@@ -1306,9 +1306,12 @@ describe("the other model sees storms", () => {
 });
 
 describe("storm look-ahead", () => {
-  /** Evaluates a series in order, with each hour's `next`. */
-  function series(builders: HourBuilder[]): { hours: ModelHour[]; results: HourResult[] } {
-    const hours = builders.map((b, i) => b.with((h) => (h.time = REFERENCE_TIME + i * HOUR_MS)).build());
+  /** Evaluates a series in order, with each hour's `next`, one real hour apart from `start`. */
+  function series(
+    builders: HourBuilder[],
+    start: Temporal.ZonedDateTime = REFERENCE_TIME,
+  ): { hours: ModelHour[]; results: HourResult[] } {
+    const hours = builders.map((b, i) => b.with((h) => (h.time = start.add({ hours: i }))).build());
     const results = hours.map((hour, i) => evaluateHour(ctx({ hour, next: hours[i + 1], last: hours[i + 1] === undefined })));
     return { hours, results };
   }
@@ -1339,8 +1342,33 @@ describe("storm look-ahead", () => {
     const out = applyStormLookahead(results, hours);
     expect(marked(out)).toEqual([1, 2]);
     const reason = out[1]?.reasons.find((x) => x.kind === "stormsComing");
-    expect(reason?.text).toBe(`storms forecast by ${formatDenverTime(REFERENCE_TIME + 3 * HOUR_MS)}`);
+    // Hour 3 is 15:00 MDT.
+    expect(reason?.text).toBe("storms forecast by 15:00");
     expect(reason?.severity).toBe("caution");
+  });
+
+  it("names the storm hour in the hours' own zone", () => {
+    // A winter instant: 2026-01-15 18:00Z is 10:00 in Los Angeles and 11:00 in Denver.
+    const reasonIn = (zone: string) => {
+      const { hours, results } = series(stormAt(4, 7, 300), zdt("2026-01-15T18:00Z", zone));
+      return applyStormLookahead(results, hours)[1]?.reasons.find((x) => x.kind === "stormsComing");
+    };
+    // The look-ahead names hour 3, which is 21:00Z.
+    expect(reasonIn("America/Los_Angeles")?.text).toBe("storms forecast by 13:00");
+    expect(reasonIn(DENVER)?.text).toBe("storms forecast by 14:00");
+  });
+
+  it("steps real hours across the Denver fall-back (2026-11-01)", () => {
+    // 05:00Z is 23:00 MDT on Oct 31. 07:00Z is 01:00 MDT and 08:00Z is 01:00 MST, so the hours read
+    // 23, 00, 01, 01, 02, 03, 04. Hour 3 (08:00Z) is the first convective no-go.
+    const { hours, results } = series(stormAt(4, 7, 300), zdt("2026-11-01T05:00Z", DENVER));
+    expect(hours.map((h) => formatHour(h.time))).toEqual(["23:00", "00:00", "01:00", "01:00", "02:00", "03:00", "04:00"]);
+    const out = applyStormLookahead(results, hours);
+    expect(marked(out)).toEqual([1, 2]);
+    // Stepping wall-clock hours would land hour 1's look-ahead on 02:00 MST (hour 4) instead.
+    for (const i of [1, 2]) {
+      expect(out[i]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe("storms forecast by 01:00");
+    }
   });
 
   it("gusts alone are not convective, even with high CAPE", () => {
@@ -1423,7 +1451,7 @@ describe("storm look-ahead", () => {
     const lastOnly = (cape: number) => {
       const hours = [
         perfectHour().build(),
-        perfectHour(REFERENCE_TIME + HOUR_MS).with((h) => ((h.precipMm = 1), (h.capeJkg = cape))).build(),
+        perfectHour(REFERENCE_TIME.add({ hours: 1 })).with((h) => ((h.precipMm = 1), (h.capeJkg = cape))).build(),
       ];
       const results = hours.map((hour) => evaluateHour(ctx({ hour, last: true })));
       return marked(applyStormLookahead(results, hours));
@@ -1444,7 +1472,7 @@ describe("storm look-ahead", () => {
     const out = applyStormLookahead(results, hours);
     expect(marked(out)).toEqual([0, 1]);
     expect(out[1]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe(
-      `storms forecast by ${formatDenverTime(REFERENCE_TIME + 2 * HOUR_MS)}`,
+      "storms forecast by 14:00",
     );
   });
 
@@ -1452,20 +1480,18 @@ describe("storm look-ahead", () => {
     // Drop hour 2 of the series: hour 3 is the first convective no-go. Hour 1 is two hours before
     // it and is marked; hour 0 is three hours before it, though it's only two results back.
     const { hours, results } = series(stormAt(4, 7, 300));
-    const gapped = <T extends { time: number }>(xs: readonly T[]): T[] =>
-      xs.filter((x) => x.time !== REFERENCE_TIME + 2 * HOUR_MS);
+    const gapped = <T extends { time: Temporal.ZonedDateTime }>(xs: readonly T[]): T[] =>
+      xs.filter((x) => !x.time.equals(REFERENCE_TIME.add({ hours: 2 })));
     const out = applyStormLookahead(gapped(results), gapped(hours));
-    expect(out.map((r) => (r.time - REFERENCE_TIME) / HOUR_MS)).toEqual([0, 1, 3, 4, 5, 6]);
+    expect(out.map((r) => r.time.since(REFERENCE_TIME).hours)).toEqual([0, 1, 3, 4, 5, 6]);
     expect(marked(out)).toEqual([1]);
-    expect(out[1]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe(
-      `storms forecast by ${formatDenverTime(REFERENCE_TIME + 3 * HOUR_MS)}`,
-    );
+    expect(out[1]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe("storms forecast by 15:00");
   });
 
   it("keeps the input order", () => {
     const { hours, results } = series(stormAt(4, 7, 300));
     const out = applyStormLookahead([...results].reverse(), [...hours].reverse());
-    expect(out.map((r) => r.time)).toEqual([...results].reverse().map((r) => r.time));
+    expect(out.map((r) => r.time.toString())).toEqual([...results].reverse().map((r) => r.time.toString()));
     expect(marked([...out].reverse())).toEqual([1, 2]);
   });
 
@@ -1634,7 +1660,7 @@ describe("score", () => {
     const generous: ScoringDefaults = { ...d, baseScore: 90 };
     // Precip recorded at index 2 makes hour 1 a convective no-go (max(CAPE 1, CAPE 2) = 300).
     const hours = [perfectHour(), perfectHour(), perfectHour().with((h) => ((h.precipMm = 1), (h.capeJkg = 300)))].map(
-      (b, i) => b.with((h) => (h.time = REFERENCE_TIME + i * HOUR_MS)).build(),
+      (b, i) => b.with((h) => (h.time = REFERENCE_TIME.add({ hours: i }))).build(),
     );
     const results = hours.map((hour, i) => evaluateHour(ctx({ hour, next: hours[i + 1], last: hours[i + 1] === undefined }), generous));
     expect(results[0]?.score).toBe(d.maxScore);
@@ -1884,8 +1910,8 @@ describe("kiting sites", () => {
       const c = ctx({ site: KITING });
       const hours = [0, 1, 2, 3, 4].map((i) =>
         i === 4
-          ? perfectHour(REFERENCE_TIME + i * HOUR_MS).with((h) => ((h.precipMm = 1), (h.capeJkg = 300))).build()
-          : perfectHour(REFERENCE_TIME + i * HOUR_MS).build(),
+          ? perfectHour(REFERENCE_TIME.add({ hours: i })).with((h) => ((h.precipMm = 1), (h.capeJkg = 300))).build()
+          : perfectHour(REFERENCE_TIME.add({ hours: i })).build(),
       );
       const results = hours.map((hour, i) => evaluateHour({ ...c, hour, next: hours[i + 1] }));
       const out = applyStormLookahead(results, hours);
@@ -1912,7 +1938,8 @@ describe("Nov 7 2026 at Golden North (gusts not scored)", () => {
     [15, 3, 67, 13, 575],
   ];
   // 2026-11-07 is MST (UTC-7).
-  const denver = (h: number, m = 0): number => Date.UTC(2026, 10, 7, h + 7, m);
+  const denver = (h: number, m = 0): Temporal.ZonedDateTime =>
+    Temporal.PlainDateTime.from({ year: 2026, month: 11, day: 7, hour: h, minute: m }).toZonedDateTime(DENVER);
 
   const golden = sites.find((s) => s.id === "rmhpa/golden-lookout-mountain");
   const north = golden?.launches.find((l) => l.id === "rmhpa/golden-lookout-mountain/north");
@@ -1952,7 +1979,7 @@ describe("Nov 7 2026 at Golden North (gusts not scored)", () => {
     expect(north?.elevationFt).toBe(6770);
     expect(north?.directions).toEqual({ ok: [{ from: 0, to: 135 }], ideal: [{ from: 45, to: 90 }] });
     expect(north?.limits ?? golden?.limits).toEqual({ minMph: 0, maxMph: 15, idealMph: 7, gustFactorMph: 5 });
-    expect(hours.map((h) => formatDenverTime(h.time))).toEqual([
+    expect(hours.map((h) => formatHour(h.time))).toEqual([
       "10:00", "11:00", "12:00", "13:00", "14:00", "15:00",
     ]);
     // The launch is below Z700, so the launch wind is the 10 m wind.
@@ -1966,16 +1993,16 @@ describe("Nov 7 2026 at Golden North (gusts not scored)", () => {
     // 10:00 and 11:00 are 3 mph from 3° and 37°: in the OK range, short of the ideal 45-90.
     expect(results.map((r) => r.call)).toEqual(["flyable", "flyable", "good", "good", "good", "good"]);
     for (const r of results) {
-      expect(r.reasons.filter((x) => /gust/i.test(x.text)), formatDenverTime(r.time)).toEqual([]);
+      expect(r.reasons.filter((x) => /gust/i.test(x.text)), formatHour(r.time)).toEqual([]);
       const cautions = r.reasons.filter((x) => x.severity === "caution" || x.severity === "noGo");
       const expected = r.call === "flyable" ? ["directionNotIdeal"] : [];
-      expect(cautions.map((x) => x.kind), formatDenverTime(r.time)).toEqual(expected);
+      expect(cautions.map((x) => x.kind), formatHour(r.time)).toEqual(expected);
     }
   });
 
   it("gives a 10:00-16:00 window", () => {
     const day = { sunrise: denver(6, 35), sunset: denver(16, 50) };
-    const window = findBestWindow(daylightHours(evaluate(), day, denver(7)), new Map());
+    const window = findBestWindow(daylightHours(evaluate(), day, denver(7).toInstant()), new Map());
     expect(window).toBeDefined();
     expect(windowLabel(window as FlyingWindow)).toBe("10:00–16:00");
   });

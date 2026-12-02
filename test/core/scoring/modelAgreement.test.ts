@@ -6,10 +6,11 @@ import {
   confidenceForShare,
 } from "../../../src/core/scoring/modelAgreement";
 import type { HourCall, HourResult } from "../../../src/core/scoring/hourEvaluator";
+import { zdt } from "../../support/time";
 
 function result(call: HourCall, speedMph?: number, dirDeg?: number): HourResult {
   return {
-    time: 0,
+    time: zdt("1970-01-01T00:00Z"),
     call,
     score: 50,
     reasons: [],

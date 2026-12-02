@@ -2,6 +2,24 @@
 
 Architectural decisions that would be costly to reverse. Newest first.
 
+## A site's hours are in its own zone, and today is the device's date (2026-12-02, `35-local-time-zones`)
+
+Each forecast is requested with `timezone=auto` and explicit dates, and carries the IANA zone Open-Meteo resolves for its point. Daylight, windows and the hourly table read in that zone, labeled with its abbreviation only when it isn't the device's. "Today" is the device's date, from a zone core is handed the way it's handed `now`, re-read on resume and hourly. The default day follows the nearest loaded site. Pinning everything to Denver read Reno's windows an hour off and got today wrong outside Mountain time, and a pilot plans in the site's local hours. Usage analytics still count Denver days, so their history stays comparable.
+
+### Rejected
+- Showing every hour in the device's zone. A window at a site in another zone reads in the wrong hours for flying there.
+- A `timeZone` field in `sites.json`. Open-Meteo already resolves it per point, and a hand-kept field can be wrong.
+- Comparing zone names. Devices and Open-Meteo can name one zone differently (`Asia/Calcutta`, `Asia/Kolkata`), so zones are compared by Temporal.
+
+## Every date and time is a Temporal value, through the global polyfill (2026-12-02, `35-local-time-zones`)
+
+Times tied to a site are `ZonedDateTime`, other times `Instant`, dates `PlainDate`. Numbers stay only at I/O edges (Open-Meteo's unix times, stored epoch ms, `?now=`) and as `hourKey` map keys, so stored formats didn't change. `temporal-polyfill/global` is `main.tsx`'s first import: it uses native Temporal where present (Chrome, Firefox) and fills in Safari. With epoch ms and day strings, every call site had to know which zone a number or a "YYYY-MM-DD" meant, and the Denver pinning was spread across all of them. Temporal objects aren't comparable by identity, so they're never `Map`/`Set` keys or hook dependencies. Evaluation costs about 20 ms more for 32 sites under the polyfill, so a site's series share one time axis.
+
+### Rejected
+- Keeping epoch ms with zone-aware helpers. The zone still travels separately from the value.
+- Loading the polyfill only where Temporal is missing. It duplicated what the global polyfill does, and under `vite dev` the modules imported beside it ran before it loaded. Every browser now downloads about 19 kB gzipped.
+- The full `@js-temporal/polyfill`. It's larger, for no behavior this app uses.
+
 ## Forecast loads are batched, and a rate limit holds every load and then retries (2026-12-01, `improve-rate-limit-handling`)
 
 Sites are fetched ten at a time, nearest first, one batch after another. A 429 stops the rest of the load: what loaded stays, and the rest wait. For 70 s after a rate limit every load is served from the cache only. Then the load re-runs by itself, up to three times while the page is visible, unless Open-Meteo's reason names an hourly, daily or monthly limit. Open-Meteo limits per IP and per minute, so a request during the hold only extends it, and one refused batch shouldn't cost the sites that already loaded.

@@ -1,3 +1,5 @@
+// First, so every module after it can use Temporal. It uses the browser's own where there is one.
+import "temporal-polyfill/global";
 import { render } from "preact";
 import { App } from "./ui/App";
 import { currentDebugParams } from "./ui/debugParams";

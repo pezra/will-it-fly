@@ -15,13 +15,15 @@ import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { SiteKind } from "../core/sites/site";
 import { bundledSiteProvider } from "../core/sites/siteProvider";
 import { containsSites, weatherLoadKey } from "../core/travel/inRange";
-import type { DayKey } from "../core/time";
+import { sameDay } from "../core/time";
+import type { TimeZone } from "../core/time";
 import type { DebugParams } from "./debugParams";
 import { createVisibilityTracker, once } from "./errorReporting";
 import { isHeld, loadFailureMessage, unloadedMessage } from "./format";
 import type { LocationResult, LocationStatus } from "./location";
 import { reportError } from "./sentry";
 import { localStorageStore } from "./storage";
+import { deviceTimeZone, nextZone } from "./timeZone";
 import { fetchTransport } from "./transport";
 
 /**
@@ -35,7 +37,7 @@ export type RecommendationsState =
   | {
       status: "loaded";
       /** The day that was asked for (undefined for the default day). */
-      requested: DayKey | undefined;
+      requested: Temporal.PlainDate | undefined;
       /** The list's mode that was asked for, undefined for a site page's own load. */
       mode: SiteKind | undefined;
       result: RecommendationResult;
@@ -55,7 +57,9 @@ export type RecommendationsState =
 export interface ForecastLoad {
   state: RecommendationsState;
   /** The clock the UI should use for ages (the debug `now` when set). */
-  now: () => number;
+  now: () => Temporal.Instant;
+  /** The device's time zone (the debug `tz` when set). Today is the device's date in it. */
+  timeZone: TimeZone;
   /** A forced reload of the same sites. */
   refresh: () => void;
   retry: () => void;
@@ -89,9 +93,12 @@ export interface Recommendations extends ForecastLoad {
 /** How often the forecast age re-renders while the page is visible. */
 const TICK_MS = 60_000;
 
+/** How often the device's time zone is re-read while the app stays open. */
+const ZONE_CHECK_MS = 3_600_000;
+
 /** The latest load, while it is in flight. */
 export interface PendingLoad {
-  day: DayKey | undefined;
+  day: Temporal.PlainDate | undefined;
   model: ModelName;
   /** The list's mode, undefined for a site page's own load. */
   mode: SiteKind | undefined;
@@ -110,12 +117,12 @@ function modeServes(loadedMode: SiteKind | undefined, mode: SiteKind | undefined
 /** `state` when it is a result loaded for `day` with `model` as the primary model, for `mode`. */
 function loadedFor(
   state: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): Extract<RecommendationsState, { status: "loaded" }> | undefined {
   if (state.status !== "loaded") return undefined;
-  return state.requested === day && state.result.model === model && modeServes(state.mode, mode)
+  return sameDay(state.requested, day) && state.result.model === model && modeServes(state.mode, mode)
     ? state
     : undefined;
 }
@@ -132,7 +139,7 @@ function loadedFor(
  */
 export function loadDecision(
   prev: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
   ids: readonly string[] | undefined,
@@ -143,7 +150,7 @@ export function loadDecision(
   if (loaded === undefined || !containsSites(loaded.result, ids)) return "load";
   const covering =
     pending !== undefined &&
-    pending.day === day &&
+    sameDay(pending.day, day) &&
     pending.model === model &&
     modeServes(pending.mode, mode) &&
     ids.every((id) => pending.ids.includes(id));
@@ -158,7 +165,7 @@ export function loadDecision(
  */
 export function droppedState(
   prev: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): RecommendationsState {
@@ -193,7 +200,7 @@ export function failedState(prev: RecommendationsState, message: string, kind: F
 export function progressApplies(
   prev: RecommendationsState,
   progress: RecommendationResult,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): boolean {
@@ -210,7 +217,7 @@ export function progressApplies(
  */
 export function pendingState(
   prev: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): RecommendationsState {
@@ -228,7 +235,7 @@ export function pendingState(
  */
 export function visibleState(
   state: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): RecommendationsState {
@@ -410,7 +417,7 @@ export function resumeAction(
  */
 export function useRecommendations(
   debug: DebugParams,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
   siteIds: readonly string[] | undefined,
@@ -437,7 +444,28 @@ export function useRecommendations(
   const latestIds = useRef({ key, siteIds });
   latestIds.current = { key, siteIds };
 
-  const now = useCallback(() => debug.now ?? Date.now(), [debug.now]);
+  // Keyed on the strings: a Temporal value is never a hook dependency. Two equal days are different
+  // objects (each hash change parses a new one), so a dependency on `day` itself would restart the
+  // load for the same day.
+  const dayText = day?.toString();
+  const debugNow = debug.now?.toString();
+  const now = useCallback(() => debug.now ?? Temporal.Now.instant(), [debugNow]);
+  // State, not a memo: the device can change zone while the app is open (see `checkZone` below).
+  const [timeZone, setTimeZone] = useState(() => deviceTimeZone(debug));
+  // What `checkZone` compares against, so it reads the latest zone without being re-created.
+  const zoneRef = useRef(timeZone);
+  zoneRef.current = timeZone;
+  const debugTzRef = useRef(debug.tz);
+  debugTzRef.current = debug.tz;
+  // Re-reads the device's zone. Returns whether it changed. Loads read the zone from `zoneRef` when
+  // they start, so a change doesn't re-create `load`; the caller loads when it should.
+  const checkZone = useCallback((): boolean => {
+    const next = nextZone(zoneRef.current, debugTzRef.current, Temporal.Now.timeZoneId());
+    if (next === zoneRef.current) return false;
+    zoneRef.current = next;
+    setTimeZone(next);
+    return true;
+  }, []);
   const deps = useMemo(
     () => ({
       siteProvider: bundledSiteProvider(),
@@ -514,7 +542,7 @@ export function useRecommendations(
       };
       getRecommendations(
         { forceRefresh: forceRefresh && !cacheOnly, day, siteIds: order, model, cacheOnly },
-        { ...deps, signal: abort.signal },
+        { ...deps, timeZone: zoneRef.current, signal: abort.signal },
         onProgress,
       ).then(
         (result) => {
@@ -567,7 +595,7 @@ export function useRecommendations(
     // `mode` is here for the same reason, and the key has no mode, so it also covers a switch to
     // a mode that wants the same ids (none in range in either, say).
     // `key` changes only with `ids`; it's here for the latest order's check.
-    [deps, day, model, mode, ids, key],
+    [deps, dayText, model, mode, ids, key],
   );
 
   // `load` changes exactly when the day, the model, the mode, the ids or the deps do, so this runs
@@ -607,12 +635,16 @@ export function useRecommendations(
     const resume = () => {
       setTick((t) => t + 1);
       startTimer();
+      // Before the load below, which reads the zone, so a zone change while away is loaded for.
+      const zoneChanged = checkZone();
       // Decided before loading, since `load` clears the remembered retry. A due auto-retry runs
       // here even if the timer's retry wasn't remembered (a drop while hidden clears it); the load
       // spends the hold, so the timer's late fire does nothing.
       const due = autoRetryDue(holdRef.current, performance.now());
       const action = resumeAction(retryOnVisible.current, inFlight.current, due);
       if (action.load) load(action.forceRefresh, action.isRetry);
+      // A load in flight was started in the old zone; the latest load wins.
+      else if (zoneChanged) load(false);
     };
     // The tracker hears each change before `resume` runs, so a retry started here doesn't count
     // the page as hidden after its own start.
@@ -639,6 +671,18 @@ export function useRecommendations(
       window.removeEventListener("pageshow", onPageShow);
     };
   }, [load]);
+
+  // A device in motion changes zone with the app open; most changes are seen on resume, and this
+  // catches the rest (a page that stays visible). A read is trivial, so it runs hidden too, and a
+  // change reloads, since today, the default day and `dayOver` are the device's.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (checkZone()) loadRef.current(false);
+    }, ZONE_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [checkZone]);
 
   // The auto-retry: when a hold that auto-retries ends, the load re-runs, or, if the page is hidden
   // then, it runs when the page is next visible (through the resume path above, as a fresh load).
@@ -671,6 +715,6 @@ export function useRecommendations(
   const retry = useCallback(() => {
     if (!isHeld(retryAt, performance.now())) load(false);
   }, [load, retryAt]);
-  const state = useMemo(() => visibleState(base, day, model, mode), [base, day, model, mode]);
-  return { state, now, refresh, retry, retryAt, autoRetry: autoRetries(hold), rateLimitReason: hold?.reason };
+  const state = useMemo(() => visibleState(base, day, model, mode), [base, dayText, model, mode]);
+  return { state, now, timeZone, refresh, retry, retryAt, autoRetry: autoRetries(hold), rateLimitReason: hold?.reason };
 }

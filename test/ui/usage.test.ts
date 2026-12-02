@@ -11,22 +11,23 @@ import {
 } from "../../src/ui/usage";
 import type { TrackerDeps } from "../../src/ui/usage";
 import { mapStore } from "../support/builders";
+import { date, instant } from "../support/time";
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("usagePath", () => {
   it("is / for the Fly list, whatever the day or model", () => {
     expect(usagePath({ page: "list", mode: "flying" })).toBe("/");
-    expect(usagePath({ page: "list", mode: "flying", day: "2026-11-18", model: "ecmwf" })).toBe("/");
+    expect(usagePath({ page: "list", mode: "flying", day: date("2026-11-18"), model: "ecmwf" })).toBe("/");
   });
 
   it("is /kite for the Kite list, with or without a day", () => {
     expect(usagePath({ page: "list", mode: "kiting" })).toBe("/kite");
-    expect(usagePath({ page: "list", mode: "kiting", day: "2026-11-18" })).toBe("/kite");
+    expect(usagePath({ page: "list", mode: "kiting", day: date("2026-11-18") })).toBe("/kite");
   });
 
   it("is /site/<id> for a site, ignoring day and model", () => {
-    expect(usagePath({ page: "site", id: "rmhpa/lookout", day: "2026-11-18", model: "rrfs" })).toBe(
+    expect(usagePath({ page: "site", id: "rmhpa/lookout", day: date("2026-11-18"), model: "rrfs" })).toBe(
       "/site/rmhpa/lookout",
     );
   });
@@ -87,7 +88,7 @@ describe("sendsUsage", () => {
   });
 });
 
-const NOW = Date.UTC(2026, 10, 18, 19, 0);
+const NOW = instant("2026-11-18T19:00Z");
 
 /** Fake deps that record each URL sent to the beacon and to the image fallback. */
 function fakeDeps(overrides: Partial<TrackerDeps> = {}) {

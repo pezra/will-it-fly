@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { testLaunch, testSite } from "../support/builders";
+import { date, instant, zdt } from "../support/time";
+import { parseDate } from "../../src/core/time";
 import type { LaunchEvaluation, SiteRecommendation } from "../../src/core/recommendation/types";
 import type { ModelName, Reason } from "../../src/core/scoring/hourEvaluator";
 import { OpenMeteoError } from "../../src/core/forecast/openMeteoClient";
@@ -71,15 +73,17 @@ describe("number formats", () => {
 });
 
 describe("forecastAge", () => {
-  const now = 10 * 3_600_000;
+  const now = instant("2026-11-10T18:00Z");
   it("uses minutes, hours and days", () => {
     expect(forecastAge(now, now)).toBe("Forecast from just now");
-    expect(forecastAge(now - 12 * 60_000, now)).toBe("Forecast from 12 min ago");
-    expect(forecastAge(now - 3 * 3_600_000, now)).toBe("Forecast from 3 h ago");
-    expect(forecastAge(now - 72 * 3_600_000, now)).toBe("Forecast from 3 days ago");
+    expect(forecastAge(now.subtract({ seconds: 59 }), now)).toBe("Forecast from just now");
+    expect(forecastAge(now.subtract({ minutes: 12 }), now)).toBe("Forecast from 12 min ago");
+    expect(forecastAge(now.subtract({ minutes: 12, seconds: 59 }), now)).toBe("Forecast from 12 min ago");
+    expect(forecastAge(now.subtract({ hours: 3 }), now)).toBe("Forecast from 3 h ago");
+    expect(forecastAge(now.subtract({ hours: 72 }), now)).toBe("Forecast from 3 days ago");
   });
   it("treats a future fetch time as just now", () => {
-    expect(forecastAge(now + 60_000, now)).toBe("Forecast from just now");
+    expect(forecastAge(now.add({ minutes: 1 }), now)).toBe("Forecast from just now");
   });
 });
 
@@ -110,10 +114,18 @@ describe("labels", () => {
     }
   });
   it("labels days relative to today", () => {
-    expect(dayLabel("2026-11-08", "2026-11-08")).toBe("Today");
-    expect(dayLabel("2026-11-09", "2026-11-08")).toBe("Tomorrow");
-    expect(dayLabel("2026-11-10", "2026-11-08")).toBe("Tue, Nov 10");
-    expect(dayLabel("2027-01-01", "2026-12-31")).toBe("Tomorrow");
+    expect(dayLabel(date("2026-11-08"), date("2026-11-08"))).toBe("Today");
+    expect(dayLabel(date("2026-11-09"), date("2026-11-08"))).toBe("Tomorrow");
+    expect(dayLabel(date("2026-11-10"), date("2026-11-08"))).toBe("Tue, Nov 10");
+    expect(dayLabel(date("2027-01-01"), date("2026-12-31"))).toBe("Tomorrow");
+  });
+  it("labels the route's day Today when it equals a separately built today", () => {
+    // The route parses its day from the hash; today comes from the clock. Different objects.
+    const routeDay = parseDate("2026-11-08")!;
+    const today = instant("2026-11-08T19:00Z").toZonedDateTimeISO("America/Denver").toPlainDate();
+    expect(routeDay === today).toBe(false);
+    expect(dayLabel(routeDay, today)).toBe("Today");
+    expect(dayLabel(parseDate("2026-11-09")!, today)).toBe("Tomorrow");
   });
 });
 
@@ -241,7 +253,16 @@ describe("siteModel", () => {
         : {
             launch: testLaunch(),
             model: best,
-            window: { start: 0, end: 0, hours: [], score: 0, confidence: "high", warnings: [], conditions: [], cautions: [] },
+            window: {
+              start: zdt("2026-11-10T18:00Z"),
+              end: zdt("2026-11-10T19:00Z"),
+              hours: [],
+              score: 0,
+              confidence: "high",
+              warnings: [],
+              conditions: [],
+              cautions: [],
+            },
           },
   });
 

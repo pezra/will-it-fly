@@ -1,4 +1,5 @@
 import { angularDifference } from "../sites/degreeArc";
+import { hourKey } from "../time";
 import { SCORING_DEFAULTS } from "./defaults";
 import type { ScoringDefaults } from "./defaults";
 import { hasDirection } from "./derived";
@@ -42,7 +43,7 @@ export function confidenceForShare(
 }
 
 /**
- * Confidence for a run of primary-model hours. The check model's results are matched by `time`.
+ * Confidence for a run of primary-model hours. The check model's results are matched by `hourKey`.
  * Agreement is judged over the check-covered hours only. Fewer than `checkMinCoverageShare` of the
  * run covered gives "primaryOnly".
  */
@@ -54,7 +55,7 @@ export function runConfidence(
   let covered = 0;
   let agreeing = 0;
   for (const p of primaryRun) {
-    const c = checkByTime.get(p.time);
+    const c = checkByTime.get(hourKey(p.time));
     if (!checkCovers(c)) continue;
     covered += 1;
     if (checkAgrees(p, c, defaults)) agreeing += 1;

@@ -8,6 +8,7 @@ import { estimateDriveSeconds, startKey, withinReach } from "../../../src/core/t
 import type { DriveTime } from "../../../src/core/travel/driveTime";
 import { SECONDS_PER_HOUR } from "../../../src/core/units";
 import { testLaunch, testSite } from "../../support/builders";
+import { date, instant, zdt } from "../../support/time";
 
 const START: Coordinate = { latitude: 40.0149, longitude: -105.2749 };
 const OTHER_START: Coordinate = { latitude: 39.0, longitude: -106.5 };
@@ -37,13 +38,13 @@ function rec(
       : {
           launch: launches[0],
           model: "ecmwf" as const,
-          window: { start: 0, end: 1, hours: [], score: o.score, confidence: "high" as const, warnings: [], conditions: [], cautions: [] },
+          window: { start: zdt("2026-07-15T18:00Z"), end: zdt("2026-07-15T19:00Z"), hours: [], score: o.score, confidence: "high" as const, warnings: [], conditions: [], cautions: [] },
         };
   return { site, call: best === undefined ? "noGo" : "flyable", best, launches: [] };
 }
 
 function resultOf(...sites: SiteRecommendation[]): RecommendationResult {
-  return { model: "ecmwf", day: "2026-07-15", today: "2026-07-15", dayOver: false, fetchedAt: 0, fallback: undefined, sites };
+  return { model: "ecmwf", day: date("2026-07-15"), today: date("2026-07-15"), dayOver: false, fetchedAt: instant("2026-07-15T18:00Z"), fallback: undefined, sites };
 }
 
 function times(start: Coordinate, entries: Record<string, number>): TravelTimes {
@@ -172,11 +173,12 @@ describe("applyTravel", () => {
 
   it("doesNotMutateItsInputs", () => {
     const input = resultOf(rec("near", NEAR), rec("far", FAR));
-    const before = structuredClone(input);
+    // JSON, which writes each Temporal value as its string: `structuredClone` can't copy one.
+    const before = JSON.stringify(input);
     const t = times(START, { near: 5 });
     const tBefore = structuredClone(t);
     applyTravel(input, START, t, SECONDS_PER_HOUR);
-    expect(input).toEqual(before);
+    expect(JSON.stringify(input)).toBe(before);
     expect(input.sites.every((r) => !("driveTime" in r))).toBe(true);
     expect(t).toEqual(tBefore);
   });
