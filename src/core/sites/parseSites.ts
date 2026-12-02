@@ -152,6 +152,16 @@ function parseSoaring(v: unknown, where: string): SiteSoaring {
   return soaring;
 }
 
+/** A site whose launches were all rejected. It carries their rejections, which say why. */
+class AllLaunchesRejected extends SiteDataError {
+  constructor(
+    where: string,
+    readonly launchRejections: SiteRejection[],
+  ) {
+    super(where, "every launch was rejected");
+  }
+}
+
 /** Parses each launch on its own, recording a malformed one in `rejected` and skipping it. */
 function parseLaunches(o: Obj, where: string, rejected: SiteRejection[]): Launch[] {
   const raw = arr(o, "launches", where);
@@ -164,7 +174,7 @@ function parseLaunches(o: Obj, where: string, rejected: SiteRejection[]): Launch
       rejected.push({ where: e.where, problem: e.problem, dropped: "launch" });
     }
   });
-  if (raw.length > 0 && launches.length === 0) fail(`${where}.launches`, "every launch was rejected");
+  if (raw.length > 0 && launches.length === 0) throw new AllLaunchesRejected(`${where}.launches`, rejected);
   return launches;
 }
 
@@ -222,10 +232,14 @@ export function parseSites(json: unknown): ParsedCatalog {
   const sites: Site[] = [];
   const rejected: SiteRejection[] = [];
   arr(top, "sites", "catalog").forEach((s, i) => {
+    // A dropped launch is reported only with a site that loads, or as the reason its site was dropped.
+    const launchRejections: SiteRejection[] = [];
     try {
-      sites.push(parseSite(s, `sites[${i}]`, rejected));
+      sites.push(parseSite(s, `sites[${i}]`, launchRejections));
+      rejected.push(...launchRejections);
     } catch (e) {
       if (!(e instanceof SiteDataError)) throw e;
+      if (e instanceof AllLaunchesRejected) rejected.push(...e.launchRejections);
       rejected.push({ where: e.where, problem: e.problem, dropped: "site" });
     }
   });

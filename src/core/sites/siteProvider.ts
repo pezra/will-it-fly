@@ -19,7 +19,14 @@ export function bundledSiteProvider(
   return {
     sites: async () => {
       const { sites, rejected } = parseSites(json);
-      if (rejected.length > 0) onRejected?.(rejected);
+      if (rejected.length > 0) {
+        try {
+          onRejected?.(rejected);
+        } catch (error) {
+          // Reporting must never cost the pilot the sites that did load.
+          console.error("Could not report rejected site records", error);
+        }
+      }
       return sites.filter((s) => s.trainingHill !== true);
     },
   };

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import sample from "../../fixtures/sites-sample.json?raw";
 import { DEFAULT_WIND_LIMITS, elevationM } from "../../../src/core/sites/site";
 import { bundledSiteProvider, memoizedProvider, type SiteProvider } from "../../../src/core/sites/siteProvider";
@@ -67,6 +67,17 @@ describe("bundledSiteProvider", () => {
     expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject([{ dropped: "site", where: expect.stringContaining("status") as string }]);
+  });
+
+  it("still serves the sites when onRejected throws", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const j = broken(["sites", 0, "status"], { state: "ajar" });
+    const sites = await bundledSiteProvider(j, () => {
+      throw new Error("reporting failed");
+    }).sites();
+    expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 
   it("does not call onRejected for a clean catalog", async () => {
@@ -161,6 +172,16 @@ describe("parseSites", () => {
     expect(rejected[0]?.where).toMatch(/rmhpa\/wolcott\)\.launches\[0\]\.name/);
     expect(rejected[1]?.where).toMatch(/rmhpa\/wolcott\)\.launches/);
     expect(rejected[1]?.problem).toMatch(/every launch was rejected/);
+  });
+
+  it("reports only the site when a dropped site also had a malformed launch", () => {
+    const j = broken(["sites", 0, "launches", 0, "name"], 5) as { sites: Record<string, unknown>[] };
+    j.sites[0]!["limits"] = "fast";
+    const { sites, rejected } = parseSites(j);
+    expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({ dropped: "site" });
+    expect(rejected[0]?.where).toMatch(/\.limits$/);
   });
 
   it("drops a launch that isn't an object", () => {

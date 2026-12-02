@@ -226,11 +226,24 @@ describe("sites.json", () => {
     for (const site of sites) {
       expect(site.launches.length, site.id).toBeGreaterThan(0);
       const kiting = KITING_IDS.includes(site.id);
-      for (const launch of site.launches) expect(launch.kind, launch.id).toBe(kiting ? "kite" : "foot");
+      for (const launch of site.launches) {
+        expect(kiting ? ["kite"] : ["foot", "tow"], launch.id).toContain(launch.kind);
+      }
       if (!kiting) {
         expect(site.kind, site.id).toBe("flying");
         expect(site.rating, site.id).toBeDefined();
       }
+    }
+  });
+
+  it("towLaunchesNeverSoar", () => {
+    // Ridge lift counts every launch when launchIds is absent, so a soaring site with a tow launch
+    // must list its soaring launches, and never a tow one.
+    for (const site of sites) {
+      const tow = site.launches.filter((l) => l.kind === "tow").map((l) => l.id);
+      if (site.soaring === undefined || tow.length === 0) continue;
+      expect(site.soaring.launchIds, site.id).toBeDefined();
+      for (const id of tow) expect(site.soaring.launchIds, site.id).not.toContain(id);
     }
   });
 
