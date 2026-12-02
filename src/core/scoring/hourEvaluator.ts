@@ -664,8 +664,9 @@ export function applyStormLookahead(
   return results.map((r) => {
     if (r.call === "noGo" || r.call === "noData") return r;
     if (r.reasons.some((x) => x.kind === "stormsComing")) return r;
+    let t = r.time;
     for (let k = 1; k <= defaults.stormLookaheadHours; k++) {
-      const t = r.time.add({ hours: k });
+      t = t.add(ONE_HOUR);
       if (!convective.has(hourKey(t))) continue;
       const added = reason("stormsComing", `storms forecast by ${formatHour(t)}`);
       return finish(r, [...r.reasons, added], defaults);

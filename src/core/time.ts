@@ -3,6 +3,11 @@ export type TimeZone = string;
 
 export const DENVER: TimeZone = "America/Denver";
 
+/** The date it is in `zone` at `now`. */
+export function todayIn(now: Temporal.Instant, zone: TimeZone): Temporal.PlainDate {
+  return now.toZonedDateTimeISO(zone).toPlainDate();
+}
+
 /** "HH:00" for the hour containing `time`, in its own zone. */
 export function formatHour(time: Temporal.ZonedDateTime): string {
   return `${String(time.hour).padStart(2, "0")}:00`;

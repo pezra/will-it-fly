@@ -38,6 +38,7 @@ import {
   fixtureSites,
   withoutDates,
 } from "../support/fixtureWeather";
+import { instant } from "../support/time";
 
 /**
  * The whole pipeline without a DOM: prefilter, OSRM, in range, then weather, wired the way
@@ -47,7 +48,7 @@ import {
  */
 
 /** 2026-11-07 11:00 MST, inside the recorded forecast. */
-const NOW = Temporal.Instant.from("2026-11-07T18:00:00Z");
+const NOW = instant("2026-11-07T18:00:00Z");
 const HOUR = SECONDS_PER_HOUR;
 const START: Coordinate = { latitude: 40.015, longitude: -105.27 };
 

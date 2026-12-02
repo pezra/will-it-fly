@@ -13,7 +13,7 @@ import neighborsURL from "../../fixtures/openmeteo-neighbors.url.txt?raw";
 import surfaceURL from "../../fixtures/openmeteo-surface.url.txt?raw";
 import { TEST_ZONE, mapStore } from "../../support/builders";
 import { BOULDER, BUTTE, GLENWOOD, fixtureSites } from "../../support/fixtureWeather";
-import { instant } from "../../support/time";
+import { date, instant } from "../../support/time";
 
 // Pins the ECMWF-primary output (calls, scores, reasons, windows, ranking) of the recorded forecast
 // so a change to how the models' roles are chosen can't move it by accident. The snapshot must not
@@ -95,7 +95,7 @@ async function recommend(
   };
   // A fresh cache each time, so runs never share a forecast.
   return getRecommendations(
-    { forceRefresh: false, siteIds: sites.map((s) => s.id), day: Temporal.PlainDate.from(day), model: "ecmwf" },
+    { forceRefresh: false, siteIds: sites.map((s) => s.id), day: date(day), model: "ecmwf" },
     {
       siteProvider: { sites: async () => sites },
       transport,

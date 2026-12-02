@@ -11,7 +11,7 @@ import {
 } from "../../src/ui/usage";
 import type { TrackerDeps } from "../../src/ui/usage";
 import { mapStore } from "../support/builders";
-import { date } from "../support/time";
+import { date, instant } from "../support/time";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -88,7 +88,7 @@ describe("sendsUsage", () => {
   });
 });
 
-const NOW = Temporal.Instant.from("2026-11-18T19:00Z");
+const NOW = instant("2026-11-18T19:00Z");
 
 /** Fake deps that record each URL sent to the beacon and to the image fallback. */
 function fakeDeps(overrides: Partial<TrackerDeps> = {}) {

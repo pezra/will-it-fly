@@ -1,7 +1,7 @@
 import { isRecord } from "./isRecord";
 import { tryParseJSON } from "./json";
 import type { KeyValueStore } from "./keyValueStore";
-import { DENVER } from "./time";
+import { DENVER, todayIn } from "./time";
 
 /** A calendar period (Denver time, ISO weeks starting Monday) a device is counted active in once. */
 export type Period = "day" | "week" | "month";
@@ -34,7 +34,7 @@ const PERIODS: readonly Period[] = ["day", "week", "month"];
  * ("2026-12-01"), the Monday of its ISO week ("2026-11-30") and the month ("2026-12").
  */
 export function periodKeys(now: Temporal.Instant): Record<Period, string> {
-  const day = now.toZonedDateTimeISO(DENVER).toPlainDate();
+  const day = todayIn(now, DENVER);
   return {
     day: day.toString(),
     week: day.subtract({ days: day.dayOfWeek - 1 }).toString(),

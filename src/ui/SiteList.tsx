@@ -14,6 +14,7 @@ import { radiusLabel, radiusMinutes } from "./travelSettings";
 import { SiteRow } from "./SiteRow";
 import { TravelBar } from "./TravelBar";
 import { trackEvent } from "./usage";
+import { todayIn } from "../core/time";
 
 function LocationNote({ location }: { location: Recommendations["location"] }) {
   if (location === "denied") {
@@ -107,7 +108,7 @@ export function SiteList({
   // With no start, a loaded result can only be a site page's own site, so it is not the list.
   const noStart = travel.stage === "needsStart" || travel.stage === "locating";
   if (state.status !== "loaded" || noStart) {
-    const today = now().toZonedDateTimeISO(timeZone).toPlainDate();
+    const today = todayIn(now(), timeZone);
     const message = stageMessage(travel.stage);
     return (
       <>

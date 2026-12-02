@@ -78,8 +78,8 @@ const FAILED: RecommendationsState = { status: "failed", message: "offline", kin
 
 describe("a day built separately from the loaded one", () => {
   // The route parses a new date on every hash change, and a result's is its own object.
-  const routeDay = Temporal.PlainDate.from("2026-11-10");
-  const prev = loaded("ecmwf", ["a", "b"], { requested: Temporal.PlainDate.from("2026-11-10") });
+  const routeDay = date("2026-11-10");
+  const prev = loaded("ecmwf", ["a", "b"], { requested: date("2026-11-10") });
 
   it("is the same day to the result loaded for it", () => {
     expect(loadDecision(prev, routeDay, "ecmwf", "flying", ["a"], undefined)).toBe("drop");
@@ -91,14 +91,14 @@ describe("a day built separately from the loaded one", () => {
   });
 
   it("is the same day to the load in flight for it", () => {
-    const inFlight = pending("ecmwf", ["a", "b", "c"], Temporal.PlainDate.from("2026-11-10"));
+    const inFlight = pending("ecmwf", ["a", "b", "c"], date("2026-11-10"));
     expect(loadDecision(prev, routeDay, "ecmwf", "flying", ["a", "b"], inFlight)).toBe("keep");
     const loadedA = loaded("ecmwf", ["a"]);
     expect(loadDecision(loadedA, routeDay, "ecmwf", "flying", ["a", "b"], inFlight)).toBe("load");
   });
 
   it("is still another day when it differs", () => {
-    const next = Temporal.PlainDate.from("2026-11-11");
+    const next = date("2026-11-11");
     expect(loadDecision(prev, next, "ecmwf", "flying", ["a"], undefined)).toBe("load");
     expect(pendingState(prev, next, "ecmwf", "flying")).toStrictEqual(LOADING);
   });

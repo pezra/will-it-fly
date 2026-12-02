@@ -15,7 +15,7 @@ import type { ModelName } from "../scoring/hourEvaluator";
 import { daylightDayFor, targetDay } from "../scoring/windowFinder";
 import type { SiteProvider } from "../sites/siteProvider";
 import type { Launch, Site } from "../sites/site";
-import { formatDate, sameDay } from "../time";
+import { formatDate, sameDay, todayIn } from "../time";
 import type { TimeZone } from "../time";
 import { evaluateLaunch } from "./evaluateLaunch";
 import { rankSites, recommendSite } from "./ranker";
@@ -361,7 +361,7 @@ export async function getRecommendations(
   onProgress?: (result: RecommendationResult, loading: readonly string[]) => void,
 ): Promise<RecommendationResult> {
   const now = deps.now();
-  const today = now.toZonedDateTimeISO(deps.timeZone).toPlainDate();
+  const today = todayIn(now, deps.timeZone);
   const defaults = deps.defaults ?? SCORING_DEFAULTS;
   const { model } = request;
   const source = sourceFor(request, now, today);
