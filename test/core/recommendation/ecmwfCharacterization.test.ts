@@ -95,7 +95,7 @@ async function recommend(
   };
   // A fresh cache each time, so runs never share a forecast.
   return getRecommendations(
-    { forceRefresh: false, siteIds: sites.map((s) => s.id), day, model: "ecmwf" },
+    { forceRefresh: false, siteIds: sites.map((s) => s.id), day: Temporal.PlainDate.from(day), model: "ecmwf" },
     {
       siteProvider: { sites: async () => sites },
       transport,

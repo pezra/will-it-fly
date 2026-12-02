@@ -18,7 +18,7 @@ import {
 import type { TravelStage } from "../../../src/core/travel/inRange";
 import { SECONDS_PER_HOUR } from "../../../src/core/units";
 import { testLaunch, testSite } from "../../support/builders";
-import { instant } from "../../support/time";
+import { date, instant } from "../../support/time";
 
 const START: Coordinate = { latitude: 40.015, longitude: -105.27 };
 const OTHER_START: Coordinate = { latitude: 39.19, longitude: -106.82 };
@@ -203,14 +203,19 @@ describe("weatherLoadKey", () => {
   });
 
   it("differsByDayAndBySet", () => {
-    expect(weatherLoadKey(undefined, "ecmwf", ["a"])).not.toBe(weatherLoadKey("2026-11-09", "ecmwf", ["a"]));
+    expect(weatherLoadKey(undefined, "ecmwf", ["a"])).not.toBe(weatherLoadKey(date("2026-11-09"), "ecmwf", ["a"]));
     expect(weatherLoadKey(undefined, "ecmwf", ["a"])).not.toBe(weatherLoadKey(undefined, "ecmwf", ["a", "b"]));
     expect(weatherLoadKey(undefined, "ecmwf", ["a,b"])).not.toBe(weatherLoadKey(undefined, "ecmwf", ["a", "b"]));
   });
 
   it("differsByModel", () => {
     expect(weatherLoadKey(undefined, "ecmwf", ["a"])).not.toBe(weatherLoadKey(undefined, "rrfs", ["a"]));
-    expect(weatherLoadKey("2026-11-09", "rrfs", ["b", "a"])).toBe(weatherLoadKey("2026-11-09", "rrfs", ["a", "b"]));
+    expect(weatherLoadKey(date("2026-11-09"), "rrfs", ["b", "a"])).toBe(weatherLoadKey(date("2026-11-09"), "rrfs", ["a", "b"]));
+  });
+
+  it("keepsItsTextFormatAndTreatsEqualDaysAlike", () => {
+    expect(weatherLoadKey(date("2026-11-09"), "rrfs", ["b", "a"])).toBe('["2026-11-09","rrfs",["a","b"]]');
+    expect(weatherLoadKey(undefined, "ecmwf", ["a"])).toBe('[null,"ecmwf",["a"]]');
   });
 
   it("doesNotReorderItsInput", () => {
@@ -266,8 +271,8 @@ describe("missingDestinations and mergeTimes", () => {
 describe("containsSites", () => {
   const result = (...sites: Site[]): RecommendationResult => ({
     model: "ecmwf",
-    day: "2026-11-07",
-    today: "2026-11-07",
+    day: date("2026-11-07"),
+    today: date("2026-11-07"),
     dayOver: false,
     fetchedAt: instant("2026-11-07T18:00Z"),
     fallback: undefined,

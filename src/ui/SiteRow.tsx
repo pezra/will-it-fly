@@ -1,6 +1,6 @@
 import type { SiteRecommendation } from "../core/recommendation/types";
 import type { ModelName } from "../core/scoring/hourEvaluator";
-import type { DayKey, TimeZone } from "../core/time";
+import type { TimeZone } from "../core/time";
 import { ResultBadge } from "./CallBadge";
 import { siteHref } from "./route";
 import { windowText } from "./timeZone";
@@ -14,7 +14,7 @@ export function SiteRow({
   deviceZone,
 }: {
   rec: SiteRecommendation;
-  day: DayKey | undefined;
+  day: Temporal.PlainDate | undefined;
   model: ModelName;
   deviceZone: TimeZone;
 }) {

@@ -32,7 +32,7 @@ import type {
 import type { SiteRecommendation } from "../../../src/core/recommendation/types";
 import { SCORING_DEFAULTS } from "../../../src/core/scoring/defaults";
 import type { ReasonKind } from "../../../src/core/scoring/hourEvaluator";
-import { byTime, formatDayKey, hourKey } from "../../../src/core/time";
+import { byTime, formatDate, hourKey } from "../../../src/core/time";
 import { windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
@@ -53,6 +53,7 @@ import {
   fixtureSlice,
   withoutDates,
 } from "../../support/fixtureWeather";
+import { date } from "../../support/time";
 
 const MIN_MS = 60_000;
 
@@ -126,7 +127,7 @@ function fixtureTransport(overrides: Partial<ForecastRaw> = {}): Stub {
 }
 
 /** Serves the recorded bodies for the single-day URLs of `day`. */
-function dayTransport(day: string): Stub {
+function dayTransport(day: Temporal.PlainDate): Stub {
   const urls: string[] = [];
   const transport: Transport = async (url) => {
     urls.push(url);
@@ -220,8 +221,8 @@ describe("getRecommendations", () => {
     expect(stub.urls.sort()).toEqual([...recordedURLs].sort());
     // Today and tomorrow.
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-08"))).toBe(true);
-    expect(result.day).toBe("2026-11-07");
-    expect(result.today).toBe("2026-11-07");
+    expect(result.day.toString()).toBe("2026-11-07");
+    expect(result.today.toString()).toBe("2026-11-07");
     expect(result.dayOver).toBe(false);
     expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
     expect(result.fallback).toBeUndefined();
@@ -505,7 +506,7 @@ describe("getRecommendations", () => {
     // has daylight on Denver's Nov 7, for the default day or for a day asked for by name.
     const inAuckland = (body: string) => body.split('"timezone":"America/Denver"').join('"timezone":"Pacific/Auckland"');
     const overrides = { surface: inAuckland(surfaceJSON), levels: inAuckland(levelsJSON) };
-    for (const day of [undefined, "2026-11-07"]) {
+    for (const day of [undefined, date("2026-11-07")]) {
       await expect(
         getRecommendations(request({ day }), deps(fixtureTransport(overrides), newCache())),
       ).rejects.toThrow("doesn't cover the target day");
@@ -515,8 +516,8 @@ describe("getRecommendations", () => {
   it("targetsTomorrowAfterTodaysSunset", async () => {
     const cache = newCache();
     const result = await getRecommendations(request(), deps(fixtureTransport(), cache, NOW_EVENING));
-    expect(result.day).toBe("2026-11-08");
-    expect(result.today).toBe("2026-11-07");
+    expect(result.day.toString()).toBe("2026-11-08");
+    expect(result.today.toString()).toBe("2026-11-07");
     const open = result.sites.filter((r) => r.site.status.state === "open");
     expect(open).toHaveLength(3);
     for (const r of open) {
@@ -529,41 +530,41 @@ describe("getRecommendations", () => {
   it("aRequestedTomorrowComesFromTheMainForecast", async () => {
     const stub = fixtureTransport();
     const cache = newCache();
-    const result = await getRecommendations(request({ day: "2026-11-08" }), deps(stub, cache));
+    const result = await getRecommendations(request({ day: date("2026-11-08") }), deps(stub, cache));
     expect(stub.urls.sort()).toEqual([...recordedURLs].sort());
-    expect(result.day).toBe("2026-11-08");
+    expect(result.day.toString()).toBe("2026-11-08");
     expect(result.dayOver).toBe(false);
     const daylight = result.sites[0]?.launches[0]?.daylight ?? [];
     expect(daylight.length).toBeGreaterThan(0);
     expect(daylight.every((h) => h.time.toPlainDate().toString() === "2026-11-08")).toBe(true);
     // Switching back to today reuses the cached main forecast.
-    const today = await getRecommendations(request({ day: "2026-11-07" }), deps(stub, cache));
+    const today = await getRecommendations(request({ day: date("2026-11-07") }), deps(stub, cache));
     expect(stub.urls).toHaveLength(3);
-    expect(today.day).toBe("2026-11-07");
+    expect(today.day.toString()).toBe("2026-11-07");
   });
 
   it("aRequestedTodayAfterSunsetIsOver", async () => {
     const cache = newCache();
     const result = await getRecommendations(
-      request({ day: "2026-11-07" }),
+      request({ day: date("2026-11-07") }),
       deps(fixtureTransport(), cache, NOW_EVENING),
     );
-    expect(result.day).toBe("2026-11-07");
+    expect(result.day.toString()).toBe("2026-11-07");
     expect(result.dayOver).toBe(true);
     expect(result.sites.every((r) => r.best === undefined)).toBe(true);
   });
 
   it("aLaterDayIsFetchedOnItsOwnIntoDayEntries", async () => {
-    const stub = dayTransport("2026-11-07");
+    const stub = dayTransport(date("2026-11-07"));
     const cache = newCache();
-    const later = request({ day: "2026-11-07" });
+    const later = request({ day: date("2026-11-07") });
     const result = await getRecommendations(later, deps(stub, cache, NOW_EARLIER));
     expect(stub.urls).toHaveLength(3);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-07"))).toBe(true);
-    expect(result.day).toBe("2026-11-07");
-    expect(result.today).toBe("2026-11-05");
+    expect(result.day.toString()).toBe("2026-11-07");
+    expect(result.today.toString()).toBe("2026-11-05");
     expect(result.dayOver).toBe(false);
-    const onDay = (id: string): string => dayKey("2026-11-07", id);
+    const onDay = (id: string): string => dayKey(date("2026-11-07"), id);
     for (const { id } of openSites()) {
       expect(cachedAt(cache, id)).toBeUndefined();
       expect(cachedAt(cache, id, onDay)).toBe(NOW_EARLIER);
@@ -580,10 +581,10 @@ describe("getRecommendations", () => {
   it("aDayEntryThatDoesntCoverItsDayIsNotUsed", async () => {
     const cache = newCache();
     // Fresh entries under the Nov 9 keys, but the cached responses cover Nov 7 and 8, not Nov 9.
-    seed(cache, NOW_EARLIER - MIN_MS, undefined, (id) => dayKey("2026-11-09", id));
+    seed(cache, NOW_EARLIER - MIN_MS, undefined, (id) => dayKey(date("2026-11-09"), id));
     const stub = throwingTransport();
     await expect(
-      getRecommendations(request({ day: "2026-11-09" }), deps(stub, cache, NOW_EARLIER)),
+      getRecommendations(request({ day: date("2026-11-09") }), deps(stub, cache, NOW_EARLIER)),
     ).rejects.toThrow("offline");
     expect(stub.urls).toHaveLength(3);
   });
@@ -591,7 +592,7 @@ describe("getRecommendations", () => {
   it("aDayOutsideTheRangeIsRejectedWithoutFetching", async () => {
     const stub = fixtureTransport();
     const cache = newCache();
-    for (const day of ["2026-11-06", "2026-11-22"]) {
+    for (const day of [date("2026-11-06"), date("2026-11-22")]) {
       await expect(
         getRecommendations(request({ day }), deps(stub, cache)),
       ).rejects.toBeInstanceOf(DayOutOfRangeError);
@@ -599,7 +600,7 @@ describe("getRecommendations", () => {
     expect(stub.urls).toEqual([]);
     // 14 days out is still allowed: it is fetched, and the recorded days don't cover it.
     await expect(
-      getRecommendations(request({ day: "2026-11-21" }), deps(stub, cache)),
+      getRecommendations(request({ day: date("2026-11-21") }), deps(stub, cache)),
     ).rejects.toThrow("doesn't cover the target day");
     expect(stub.urls).toHaveLength(3);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-21&end_date=2026-11-21"))).toBe(true);
@@ -796,8 +797,8 @@ describe("getRecommendations per site", () => {
         outcomes.push({ day, dayOver, fetchedAt: fetchedAt.epochMilliseconds });
       }
     }
-    const glenwoodFirst = { day: "2026-11-07", dayOver: false, fetchedAt: now - 50 * MIN_MS };
-    const boulderFirst = { ...glenwoodFirst, day: "2026-11-08" };
+    const glenwoodFirst = { day: date("2026-11-07"), dayOver: false, fetchedAt: now - 50 * MIN_MS };
+    const boulderFirst = { ...glenwoodFirst, day: date("2026-11-08") };
     expect(outcomes).toEqual([glenwoodFirst, boulderFirst, glenwoodFirst, boulderFirst]);
   });
 
@@ -805,10 +806,10 @@ describe("getRecommendations per site", () => {
     const cache = newCache();
     // Fresh main entries that even cover Nov 7, but a far-out day never reads them.
     seed(cache, NOW_EARLIER - MIN_MS);
-    const onDay = (id: string): string => dayKey("2026-11-07", id);
+    const onDay = (id: string): string => dayKey(date("2026-11-07"), id);
     seed(cache, NOW_EARLIER - 2 * MIN_MS, [GLENWOOD, BOULDER], onDay);
     const stub = subsetTransport([BUTTE]);
-    const result = await getRecommendations(request({ day: "2026-11-07" }), deps(stub, cache, NOW_EARLIER));
+    const result = await getRecommendations(request({ day: date("2026-11-07") }), deps(stub, cache, NOW_EARLIER));
     expect(stub.urls).toHaveLength(3);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-07"))).toBe(true);
     expect(result.fetchedAt.epochMilliseconds).toBe(NOW_EARLIER - 2 * MIN_MS);
@@ -841,13 +842,13 @@ describe("getRecommendations per site", () => {
     const store = countingStore();
     const cache = createSiteForecastCache(store);
     const stub = fixtureTransport();
-    for (const day of [undefined, "2026-11-08"]) {
+    for (const day of [undefined, date("2026-11-08")]) {
       const { fetchedAt, ...result } = await getRecommendations(request({ siteIds: [], day }), deps(stub, cache));
       expect(fetchedAt.epochMilliseconds).toBe(NOW);
       expect(result).toEqual({
         model: "ecmwf",
-        day: day ?? "2026-11-07",
-        today: "2026-11-07",
+        day: day ?? date("2026-11-07"),
+        today: date("2026-11-07"),
         dayOver: false,
         fallback: undefined,
         sites: [],
@@ -1234,7 +1235,7 @@ describe("getRecommendations with RRFS primary", () => {
     const forecasts = parseForecasts(recorded, openSiteLaunches());
     let windows = 0;
     let differsFromECMWF = false;
-    for (const day of ["2026-11-07", "2026-11-08"]) {
+    for (const day of [date("2026-11-07"), date("2026-11-08")]) {
       const result = await getRecommendations(request({ day, model: "rrfs" }), deps(fixtureTransport(), newCache()));
       expect(result.model).toBe("rrfs");
       const launches = result.sites.flatMap((rec) => rec.launches.map((l) => ({ site: rec.site, l })));
@@ -1262,7 +1263,7 @@ describe("getRecommendations with RRFS primary", () => {
 
   it("aDayRRFSDoesNotCoverFallsBackToECMWF", async () => {
     const missing = noRRFSOnNov8();
-    const day = "2026-11-08";
+    const day = date("2026-11-08");
     const rrfs = await getRecommendations(request({ day, model: "rrfs" }), deps(fixtureTransport(missing), newCache()));
     const ecmwf = await getRecommendations(request({ day, model: "ecmwf" }), deps(fixtureTransport(missing), newCache()));
     expect(rrfs.model).toBe("rrfs");
@@ -1281,7 +1282,7 @@ describe("getRecommendations with RRFS primary", () => {
 
     // Nov 7 still has RRFS, so it stays primary there.
     const nov7 = await getRecommendations(
-      request({ day: "2026-11-07", model: "rrfs" }),
+      request({ day: date("2026-11-07"), model: "rrfs" }),
       deps(fixtureTransport(missing), newCache()),
     );
     const nov7Launches = nov7.sites.flatMap((rec) => rec.launches);
@@ -1311,8 +1312,8 @@ describe("resolveTargetDay", () => {
   it("uses the first forecast that has daylight days", () => {
     const [a, b] = parseForecasts(recorded, openSiteLaunches());
     if (a === undefined || b === undefined) never();
-    expect(resolveTargetDay([{ ...a, days: [] }, b], ms(NOW), "2026-11-07")).toBe("2026-11-07");
-    expect(resolveTargetDay([{ ...a, days: [] }, { ...b, days: [] }], ms(NOW), "2026-11-07")).toBeUndefined();
+    expect(resolveTargetDay([{ ...a, days: [] }, b], ms(NOW), date("2026-11-07"))?.toString()).toBe("2026-11-07");
+    expect(resolveTargetDay([{ ...a, days: [] }, { ...b, days: [] }], ms(NOW), date("2026-11-07"))).toBeUndefined();
   });
 
   it("reads each forecast's sunrise in that forecast's zone", () => {
@@ -1327,12 +1328,12 @@ describe("resolveTargetDay", () => {
         sunset: d.sunset.withTimeZone("Pacific/Auckland"),
       })),
     });
-    expect(resolveTargetDay([auckland(a), auckland(b)], ms(NOW), "2026-11-07")).toBeUndefined();
-    expect(resolveTargetDay([auckland(a), b], ms(NOW), "2026-11-07")).toBe("2026-11-07");
+    expect(resolveTargetDay([auckland(a), auckland(b)], ms(NOW), date("2026-11-07"))).toBeUndefined();
+    expect(resolveTargetDay([auckland(a), b], ms(NOW), date("2026-11-07"))?.toString()).toBe("2026-11-07");
     // After sunset the target is Nov 8, whose Auckland-zone key the shifted sunrises also have, so
     // only the lookup of today keeps this one out.
-    expect(resolveTargetDay([auckland(a)], ms(NOW_EVENING), "2026-11-07")).toBeUndefined();
-    expect(resolveTargetDay([auckland(a), b], ms(NOW_EVENING), "2026-11-07")).toBe("2026-11-08");
+    expect(resolveTargetDay([auckland(a)], ms(NOW_EVENING), date("2026-11-07"))).toBeUndefined();
+    expect(resolveTargetDay([auckland(a), b], ms(NOW_EVENING), date("2026-11-07"))?.toString()).toBe("2026-11-08");
   });
 });
 
@@ -1387,7 +1388,7 @@ function withFirstSunset(raw: ForecastRaw, at: number): ForecastRaw {
 
 /** The recorded slice moved by whole days so that its first day is `start` (the recording starts on Nov 7). */
 function onDays(id: string, start: string): ForecastRaw {
-  const days = (Date.parse(`${start}T00:00:00Z`) - Date.parse("2026-11-07T00:00:00Z")) / DAY_MS;
+  const { days } = date("2026-11-07").until(date(start));
   return shifted(fixtureSlice(id), days * DAY_S);
 }
 
@@ -1422,11 +1423,11 @@ describe("getRecommendations in the device's zone", () => {
   it("todayIsTheDevicesDate", async () => {
     // NOW is 2026-11-07 11:00 in Denver and 2026-11-08 03:00 in Tokyo.
     const denver = await getRecommendations(request(), deps(fixtureTransport(), newCache(), NOW, "America/Denver"));
-    expect(denver.today).toBe("2026-11-07");
+    expect(denver.today.toString()).toBe("2026-11-07");
     const stub = slicesTransport(openIds(), onDays);
     const tokyo = await getRecommendations(request(), deps(stub, newCache(), NOW, "Asia/Tokyo"));
-    expect(tokyo.today).toBe("2026-11-08");
-    expect(tokyo.day).toBe("2026-11-08");
+    expect(tokyo.today.toString()).toBe("2026-11-08");
+    expect(tokyo.day.toString()).toBe("2026-11-08");
     expect(stub.urls).toHaveLength(3);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
   });
@@ -1437,12 +1438,13 @@ describe("getRecommendations in the device's zone", () => {
     const now = GLENWOOD_SUNSET - 10 * MIN_MS;
     const slice = (id: string): ForecastRaw =>
       id === BUTTE ? withFirstSunset(fixtureSlice(GLENWOOD), GLENWOOD_SUNSET - 20 * MIN_MS) : fixtureSlice(GLENWOOD);
+    // The requested day is parsed on its own, as the route does, never the result's `today`.
     const load = async (siteIds: string[], day?: string) => {
       const { day: shown, today, dayOver } = await getRecommendations(
-        request({ siteIds, day }),
+        request({ siteIds, day: day === undefined ? undefined : date(day) }),
         deps(slicesTransport(siteIds, slice), newCache(), now),
       );
-      return { day: shown, today, dayOver };
+      return { day: shown.toString(), today: today.toString(), dayOver };
     };
     const today = "2026-11-07";
     const tomorrow = "2026-11-08";
@@ -1462,8 +1464,8 @@ describe("getRecommendations in the device's zone", () => {
     );
     expect(stub.urls).toHaveLength(3);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
-    expect(result.today).toBe("2026-11-08");
-    expect(result.day).toBe("2026-11-08");
+    expect(result.today.toString()).toBe("2026-11-08");
+    expect(result.day.toString()).toBe("2026-11-08");
     expect(result.dayOver).toBe(false);
     const boulder = result.sites.find((r) => r.site.id === BOULDER) ?? never();
     const daylight = boulder.launches[0]?.daylight ?? [];
@@ -1479,16 +1481,19 @@ describe("getRecommendations in the device's zone", () => {
     const inZurich = (id: string): ForecastRaw => shifted(fixtureSlice(id), -8 * 3600, "Europe/Zurich");
     const stub = slicesTransport([BOULDER], inZurich);
     const load = (day?: string) =>
-      getRecommendations(request({ siteIds: [BOULDER], day }), deps(stub, newCache(), now, "America/Denver"));
+      getRecommendations(
+        request({ siteIds: [BOULDER], day: day === undefined ? undefined : date(day) }),
+        deps(stub, newCache(), now, "America/Denver"),
+      );
 
     const byDefault = await load();
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-08"))).toBe(true);
-    expect(byDefault.today).toBe("2026-11-07");
-    expect(byDefault.day).toBe("2026-11-08");
+    expect(byDefault.today.toString()).toBe("2026-11-07");
+    expect(byDefault.day.toString()).toBe("2026-11-08");
     expect(byDefault.dayOver).toBe(false);
 
     const today = await load("2026-11-07");
-    expect(today.day).toBe("2026-11-07");
+    expect(today.day.toString()).toBe("2026-11-07");
     expect(today.dayOver).toBe(true);
     expect(today.sites.find((r) => r.site.id === BOULDER)?.best).toBeUndefined();
   });
@@ -1496,18 +1501,18 @@ describe("getRecommendations in the device's zone", () => {
   it("theDayRangeFollowsTheDevicesDate", async () => {
     // NOW is 2026-11-08 03:00 in Tokyo, so the days are Nov 8 to Nov 22.
     const stub = slicesTransport(openIds(), onDays);
-    for (const day of ["2026-11-07", "2026-11-23"]) {
+    for (const day of [date("2026-11-07"), date("2026-11-23")]) {
       const error = await getRecommendations(request({ day }), deps(stub, newCache(), NOW, "Asia/Tokyo")).catch(
         (e: unknown) => e,
       );
       expect(error).toBeInstanceOf(DayOutOfRangeError);
-      expect((error as Error).message).toContain(`from ${formatDayKey("2026-11-08")} to ${formatDayKey("2026-11-22")}`);
+      expect((error as Error).message).toContain(`from ${formatDate(date("2026-11-08"))} to ${formatDate(date("2026-11-22"))}`);
     }
     expect(stub.urls).toEqual([]);
-    for (const day of ["2026-11-08", "2026-11-22"]) {
+    for (const day of [date("2026-11-08"), date("2026-11-22")]) {
       const result = await getRecommendations(request({ day }), deps(stub, newCache(), NOW, "Asia/Tokyo"));
-      expect(result.day).toBe(day);
-      expect(result.today).toBe("2026-11-08");
+      expect(result.day.toString()).toBe(day.toString());
+      expect(result.today.toString()).toBe("2026-11-08");
     }
   });
 
@@ -1526,13 +1531,13 @@ describe("getRecommendations in the device's zone", () => {
     // 2026-11-08 19:00 in Tokyo, the same date: the entry is reused.
     const sameDay = await load(Date.UTC(2026, 10, 8, 10));
     expect(stub.urls).toHaveLength(3);
-    expect(sameDay.today).toBe("2026-11-08");
+    expect(sameDay.today.toString()).toBe("2026-11-08");
     // 2026-11-10 03:00 in Tokyo, only Nov 9 11:00 in Denver: the entry doesn't have the device's today.
     const later = await load(Date.UTC(2026, 10, 9, 18));
     expect(stub.urls).toHaveLength(6);
     expect(stub.urls.slice(3).every((u) => u.includes("start_date=2026-11-10&end_date=2026-11-11"))).toBe(true);
-    expect(later.today).toBe("2026-11-10");
-    expect(later.day).toBe("2026-11-10");
+    expect(later.today.toString()).toBe("2026-11-10");
+    expect(later.day.toString()).toBe("2026-11-10");
   });
 
   it("progressShowsTheCachedFarSiteAndTheResultFollowsTheNearSite", async () => {
@@ -1545,10 +1550,10 @@ describe("getRecommendations in the device's zone", () => {
     const result = await getRecommendations(
       request({ siteIds: [BOULDER, GLENWOOD] }),
       deps(subsetTransport([BOULDER]), cache, now),
-      (partial) => progress.push(partial.day),
+      (partial) => progress.push(partial.day.toString()),
     );
     expect(progress).toEqual(["2026-11-07"]);
-    expect(result.day).toBe("2026-11-08");
+    expect(result.day.toString()).toBe("2026-11-08");
     expect(result.dayOver).toBe(false);
   });
 });

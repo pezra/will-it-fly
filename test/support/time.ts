@@ -13,3 +13,8 @@ export function instant(iso: string): Temporal.Instant {
 export function zdt(iso: string, zone: TimeZone = TEST_ZONE): Temporal.ZonedDateTime {
   return instant(iso).toZonedDateTimeISO(zone);
 }
+
+/** A calendar date, from "YYYY-MM-DD". */
+export function date(iso: string): Temporal.PlainDate {
+  return Temporal.PlainDate.from(iso);
+}

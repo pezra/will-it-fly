@@ -3,7 +3,6 @@ import { MODEL_LABEL, MODEL_NAMES, isModelName } from "../core/scoring/hourEvalu
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import { SITE_KINDS, isSiteKind } from "../core/sites/site";
 import type { SiteKind } from "../core/sites/site";
-import type { DayKey } from "../core/time";
 import { radiusOptionLabel, startIdentity } from "./format";
 import { listHref } from "./route";
 import { RADIUS_CHOICES, radiusMinutes } from "./travelSettings";
@@ -30,7 +29,7 @@ export function TravelBar({
   travel: Travel;
   model: ModelName;
   setModel: (model: ModelName) => void;
-  routeDay: DayKey | undefined;
+  routeDay: Temporal.PlainDate | undefined;
 }) {
   const { settings, searchState } = travel;
   // The box shows the chosen place's name, and follows the start when it changes.

@@ -11,8 +11,7 @@ import { SCORING_DEFAULTS } from "../core/scoring/defaults";
 import { CHECK_MODEL, MODEL_LABEL, effectiveIdealArcs } from "../core/scoring/hourEvaluator";
 import type { Coordinate, DegreeArc, Launch, Site, SiteKind } from "../core/sites/site";
 import { effectiveLimits } from "../core/sites/site";
-import { addDays, formatDayKey } from "../core/time";
-import type { DayKey } from "../core/time";
+import { formatDate, sameDay } from "../core/time";
 import { radiusLabel } from "./travelSettings";
 import type { TravelStart } from "./travelSettings";
 
@@ -180,10 +179,10 @@ export function idealLabel(launch: Launch): string {
 }
 
 /** "Today", "Tomorrow" or "Tue, Nov 10". */
-export function dayLabel(day: DayKey, today: DayKey): string {
-  if (day === today) return "Today";
-  if (day === addDays(today, 1)) return "Tomorrow";
-  return formatDayKey(day);
+export function dayLabel(day: Temporal.PlainDate, today: Temporal.PlainDate): string {
+  if (sameDay(day, today)) return "Today";
+  if (sameDay(day, today.add({ days: 1 }))) return "Tomorrow";
+  return formatDate(day);
 }
 
 export function callLabel(call: "noGo" | "noData"): string {

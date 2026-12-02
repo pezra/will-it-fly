@@ -12,6 +12,7 @@ import { sitePoints } from "../../../src/core/forecast/sitePoints";
 import type { RemovableStore } from "../../../src/core/keyValueStore";
 import type { Launch } from "../../../src/core/sites/site";
 import { mapStore, testLaunch } from "../../support/builders";
+import { date } from "../../support/time";
 
 const HOUR_MS = 3_600_000;
 
@@ -65,7 +66,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("SiteForecastCache", () => {
   it("keysNameTheSiteAndDay", () => {
     expect(mainKey("rmhpa/x")).toBe("main:rmhpa/x");
-    expect(dayKey("2026-11-12", "rmhpa/x")).toBe("day:2026-11-12:rmhpa/x");
+    expect(dayKey(date("2026-11-12"), "rmhpa/x")).toBe("day:2026-11-12:rmhpa/x");
   });
 
   it("aSavedEntryIsAHitInTheNextSnapshot", () => {
@@ -122,7 +123,7 @@ describe("SiteForecastCache", () => {
     expect(cache.open().get("main:a", launches)).toBeUndefined();
     cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0) });
     expect(cache.open().get("main:b", launches)).toBeUndefined();
-    expect(cache.open().get(dayKey("2026-11-12", "a"), launches)).toBeUndefined();
+    expect(cache.open().get(dayKey(date("2026-11-12"), "a"), launches)).toBeUndefined();
   });
 
   it.each([
@@ -219,7 +220,7 @@ describe("SiteForecastCache", () => {
     const snapshot = cache.open();
     snapshot.get("main:a", launches);
     snapshot.commit({
-      saves: [save("main:b"), save("main:c"), save(dayKey("2026-11-12", "d"))],
+      saves: [save("main:b"), save("main:c"), save(dayKey(date("2026-11-12"), "d"))],
       used: ["main:a"],
       now: ms(2 * HOUR_MS),
     });
@@ -293,7 +294,7 @@ describe("SiteForecastCache", () => {
     const map = new Map<string, string>();
     const mains = Array.from({ length: MAX_CACHED_SITES - 2 }, (_, i) => mainKey(`s${i}`));
     // The day entries are the most recently used, yet still go first.
-    fill(map, [...mains, dayKey("2026-11-12", "d0"), dayKey("2026-11-13", "d1")]);
+    fill(map, [...mains, dayKey(date("2026-11-12"), "d0"), dayKey(date("2026-11-13"), "d1")]);
 
     const cache = createSiteForecastCache(mapStore(map));
     cache.open().commit({ saves: [save(mainKey("x")), save(mainKey("y"))], used: [], now: ms(100 * HOUR_MS) });
@@ -306,7 +307,7 @@ describe("SiteForecastCache", () => {
   it("moreEntriesThanTheCapInOneCommitKeepsAllOfThem", () => {
     const map = new Map<string, string>();
     fill(map, [mainKey("old"), mainKey("used")]);
-    const many = Array.from({ length: MAX_CACHED_SITES + 5 }, (_, i) => save(dayKey("2026-11-12", `s${i}`)));
+    const many = Array.from({ length: MAX_CACHED_SITES + 5 }, (_, i) => save(dayKey(date("2026-11-12"), `s${i}`)));
 
     const cache = createSiteForecastCache(mapStore(map));
     cache.open().commit({ saves: many, used: [mainKey("used")], now: ms(100 * HOUR_MS) });

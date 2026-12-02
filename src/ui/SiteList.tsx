@@ -5,8 +5,6 @@ import { EXAMPLE_PLACE, offersExample } from "./useTravel";
 import type { Travel } from "./useTravel";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import { missingSiteIds } from "../core/travel/inRange";
-import { addDays, dayKeyIn } from "../core/time";
-import type { DayKey } from "../core/time";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";
 import { HeldButton, useSecondTick } from "./HeldButton";
@@ -88,7 +86,7 @@ export function SiteList({
   setModel,
 }: {
   travel: Travel;
-  day: DayKey | undefined;
+  day: Temporal.PlainDate | undefined;
   model: ModelName;
   setModel: (model: ModelName) => void;
 }) {
@@ -109,7 +107,7 @@ export function SiteList({
   // With no start, a loaded result can only be a site page's own site, so it is not the list.
   const noStart = travel.stage === "needsStart" || travel.stage === "locating";
   if (state.status !== "loaded" || noStart) {
-    const today = dayKeyIn(now(), timeZone);
+    const today = now().toZonedDateTimeISO(timeZone).toPlainDate();
     const message = stageMessage(travel.stage);
     return (
       <>
@@ -182,7 +180,7 @@ export function SiteList({
       )}
       {result.dayOver ? (
         <p class="banner">
-          Today's sunset has passed. <a href={listHref(model, travel.mode, addDays(result.today, 1))}>See tomorrow</a>
+          Today's sunset has passed. <a href={listHref(model, travel.mode, result.today.add({ days: 1 }))}>See tomorrow</a>
         </p>
       ) : (
         <ul class="rows">

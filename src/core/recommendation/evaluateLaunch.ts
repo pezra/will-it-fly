@@ -7,7 +7,6 @@ import { daylightDayFor, daylightHours, findBestWindow } from "../scoring/window
 import { elevationM } from "../sites/site";
 import type { Launch, Site } from "../sites/site";
 import { ONE_HOUR, byTime, hourKey } from "../time";
-import type { DayKey } from "../time";
 import type { DaylightRow, LaunchEvaluation } from "./types";
 
 /** Evaluates the hours in time order, then runs the storm look-ahead (which matches by time). */
@@ -172,7 +171,7 @@ export function evaluateLaunch(
   site: Site,
   launch: Launch,
   forecast: LaunchForecast,
-  day: DayKey,
+  day: Temporal.PlainDate,
   now: Temporal.Instant,
   model: ModelName,
   defaults: ScoringDefaults = SCORING_DEFAULTS,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { KeyValueStore } from "../../src/core/keyValueStore";
-import { USAGE_KEY, countURL, newPeriods } from "../../src/core/usage";
+import { USAGE_KEY, countURL, newPeriods, periodKeys } from "../../src/core/usage";
 import { mapStore } from "../support/builders";
 import { instant } from "../support/time";
 
@@ -112,5 +112,66 @@ describe("newPeriods", () => {
     expect(newPeriods(store, tue)).toEqual(["day", "week", "month"]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe("the stored usage markers", () => {
+  // 2026-12-01 12:00 MST, a Tuesday.
+  const dec1 = at("2026-12-01T19:00:00Z");
+
+  it("stores exactly the day, the Monday of its week and the month, as strings", () => {
+    const store = memoryStore();
+    newPeriods(store, dec1);
+    expect(store.get(USAGE_KEY)).toBe('{"day":"2026-12-01","week":"2026-11-30","month":"2026-12"}');
+  });
+
+  it("counts a value stored before dates were Temporal as the same periods", () => {
+    const store = memoryStore('{"day":"2026-12-01","week":"2026-11-30","month":"2026-12"}');
+    const set = vi.spyOn(store, "set");
+    expect(newPeriods(store, dec1)).toEqual([]);
+    expect(set).not.toHaveBeenCalled();
+  });
+});
+
+describe("periodKeys", () => {
+  it("starts the week on a Monday just after local midnight", () => {
+    // Mon 2027-01-04 00:30 MST: the week starts that day.
+    expect(periodKeys(at("2027-01-04T07:30:00Z"))).toEqual({ day: "2027-01-04", week: "2027-01-04", month: "2027-01" });
+  });
+
+  it("keeps the fall-back Sunday in its week, late in the day", () => {
+    // Sun 2026-11-01 23:30 MST, after the DST change; UTC is already Monday.
+    const t = at("2026-11-02T06:30:00Z");
+    expect(t.toZonedDateTimeISO("UTC").dayOfWeek).toBe(1);
+    expect(periodKeys(t)).toEqual({ day: "2026-11-01", week: "2026-10-26", month: "2026-11" });
+    expect(periodKeys(at("2026-11-02T07:30:00Z")).week).toBe("2026-11-02"); // Mon 00:30 MST
+  });
+
+  it("keeps Denver's year and month at a year boundary when UTC has moved on", () => {
+    // 2026-12-31 23:30 MST is 2027-01-01 06:30 UTC.
+    expect(periodKeys(at("2027-01-01T06:30:00Z"))).toEqual({ day: "2026-12-31", week: "2026-12-28", month: "2026-12" });
+  });
+
+  it("is the Denver month, not UTC's, on the evening of the last day", () => {
+    expect(periodKeys(at("2026-12-01T05:30:00Z")).month).toBe("2026-11"); // Nov 30 22:30 MST
+    expect(periodKeys(at("2026-12-01T07:30:00Z")).month).toBe("2026-12"); // Dec 1 00:30 MST
+  });
+
+  it("gives the Monday of a midweek day", () => {
+    expect(periodKeys(at("2026-10-28T18:00:00Z")).week).toBe("2026-10-26"); // Wed
+  });
+
+  it("gives the previous Monday late on a Sunday, even when UTC is already Monday", () => {
+    const t = at("2026-11-16T06:30:00Z"); // Sun 2026-11-15 23:30 MST
+    expect(t.toZonedDateTimeISO("UTC").dayOfWeek).toBe(1);
+    expect(periodKeys(t).week).toBe("2026-11-09");
+  });
+
+  it("crosses a year boundary to the previous year's Monday", () => {
+    expect(periodKeys(at("2026-01-01T19:00:00Z")).week).toBe("2025-12-29"); // Thu
+  });
+
+  it("handles the spring-forward Sunday", () => {
+    expect(periodKeys(at("2026-03-08T18:00:00Z")).week).toBe("2026-03-02"); // Sun 12:00 MDT
   });
 });

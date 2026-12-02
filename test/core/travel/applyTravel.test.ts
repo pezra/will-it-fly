@@ -8,7 +8,7 @@ import { estimateDriveSeconds, startKey, withinReach } from "../../../src/core/t
 import type { DriveTime } from "../../../src/core/travel/driveTime";
 import { SECONDS_PER_HOUR } from "../../../src/core/units";
 import { testLaunch, testSite } from "../../support/builders";
-import { instant, zdt } from "../../support/time";
+import { date, instant, zdt } from "../../support/time";
 
 const START: Coordinate = { latitude: 40.0149, longitude: -105.2749 };
 const OTHER_START: Coordinate = { latitude: 39.0, longitude: -106.5 };
@@ -44,7 +44,7 @@ function rec(
 }
 
 function resultOf(...sites: SiteRecommendation[]): RecommendationResult {
-  return { model: "ecmwf", day: "2026-07-15", today: "2026-07-15", dayOver: false, fetchedAt: instant("2026-07-15T18:00Z"), fallback: undefined, sites };
+  return { model: "ecmwf", day: date("2026-07-15"), today: date("2026-07-15"), dayOver: false, fetchedAt: instant("2026-07-15T18:00Z"), fallback: undefined, sites };
 }
 
 function times(start: Coordinate, entries: Record<string, number>): TravelTimes {

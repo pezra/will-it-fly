@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadDefaultModel, MODEL_SETTINGS_KEY, saveDefaultModel, switchModel } from "../../src/ui/modelSettings";
 import { mapStore } from "../support/builders";
+import { date } from "../support/time";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -75,14 +76,14 @@ describe("switchModel", () => {
   it("keeps the Kite list and its day", () => {
     const store = mapStore();
     expect(switchModel(store, { page: "list", mode: "kiting", model: "ecmwf" }, "rrfs")).toBe("#/kite?model=rrfs");
-    expect(switchModel(store, { page: "list", mode: "kiting", day: "2026-11-12", model: "rrfs" }, "ecmwf")).toBe(
+    expect(switchModel(store, { page: "list", mode: "kiting", day: date("2026-11-12"), model: "rrfs" }, "ecmwf")).toBe(
       "#/kite/2026-11-12?model=ecmwf",
     );
   });
 
   it("keeps the page and day of a site route", () => {
     const store = mapStore();
-    const hash = switchModel(store, { page: "site", id: "a/b", day: "2026-11-10", model: "rrfs" }, "ecmwf");
+    const hash = switchModel(store, { page: "site", id: "a/b", day: date("2026-11-10"), model: "rrfs" }, "ecmwf");
     expect(hash).toBe("#/day/2026-11-10/site/a%2Fb?model=ecmwf");
     expect(loadDefaultModel(store)).toBe("ecmwf");
   });

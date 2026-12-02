@@ -4,7 +4,6 @@ import type { ForecastRaw } from "./openMeteoClient";
 import { sitePoints } from "./sitePoints";
 import type { SitePoints } from "./sitePoints";
 import type { Launch } from "../sites/site";
-import type { DayKey } from "../time";
 
 export const SITE_CACHE_KEY = "will-it-fly/forecast-v4";
 /** Entries kept across main and day keys, about 25 KB each for a site with one forecast point. */
@@ -57,8 +56,8 @@ export function mainKey(siteId: string): string {
   return `main:${siteId}`;
 }
 
-export function dayKey(day: DayKey, siteId: string): string {
-  return `day:${day}:${siteId}`;
+export function dayKey(day: Temporal.PlainDate, siteId: string): string {
+  return `day:${day.toString()}:${siteId}`;
 }
 
 interface Entry extends CachedSiteForecast {

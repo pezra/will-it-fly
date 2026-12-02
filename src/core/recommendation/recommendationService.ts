@@ -15,8 +15,8 @@ import type { ModelName } from "../scoring/hourEvaluator";
 import { daylightDayFor, targetDay } from "../scoring/windowFinder";
 import type { SiteProvider } from "../sites/siteProvider";
 import type { Launch, Site } from "../sites/site";
-import { addDays, dayKeyIn, formatDayKey } from "../time";
-import type { DayKey, TimeZone } from "../time";
+import { formatDate, sameDay } from "../time";
+import type { TimeZone } from "../time";
 import { evaluateLaunch } from "./evaluateLaunch";
 import { rankSites, recommendSite } from "./ranker";
 import type { RecommendationResult, Unloaded } from "./types";
@@ -33,7 +33,7 @@ export interface RecommendationRequest {
    * The day to evaluate, a date on the device. Undefined means the default: today, or tomorrow after
    * today's sunset. Today and tomorrow come from the main forecast; a later day is fetched on its own.
    */
-  day?: DayKey | undefined;
+  day?: Temporal.PlainDate | undefined;
   /** The primary model. With RRFS, a launch falls back to ECMWF where RRFS doesn't cover the day. */
   model: ModelName;
   /**
@@ -67,9 +67,9 @@ export const MAX_DAYS_AHEAD = 14;
 
 /** Thrown for a requested day before today or more than `MAX_DAYS_AHEAD` days after it. */
 export class DayOutOfRangeError extends Error {
-  constructor(day: DayKey, today: DayKey) {
+  constructor(day: Temporal.PlainDate, today: Temporal.PlainDate) {
     super(
-      `There's no forecast for ${formatDayKey(day)}. Pick a day from ${formatDayKey(today)} to ${formatDayKey(addDays(today, MAX_DAYS_AHEAD))}.`,
+      `There's no forecast for ${formatDate(day)}. Pick a day from ${formatDate(today)} to ${formatDate(today.add({ days: MAX_DAYS_AHEAD }))}.`,
     );
     this.name = "DayOutOfRangeError";
   }
@@ -77,16 +77,16 @@ export class DayOutOfRangeError extends Error {
 
 /**
  * The default day, from the sunset of the first forecast that covers today (it decides for every
- * site). `todayKey` is the device's date.
+ * site). `todayDate` is the device's date.
  */
 function defaultDay(
   forecasts: readonly LaunchForecast[],
   now: Temporal.Instant,
-  todayKey: DayKey,
-): DayKey | undefined {
+  todayDate: Temporal.PlainDate,
+): Temporal.PlainDate | undefined {
   for (const { days } of forecasts) {
-    const today = daylightDayFor(days, todayKey);
-    if (today !== undefined) return targetDay(now, today.sunset, todayKey);
+    const today = daylightDayFor(days, todayDate);
+    if (today !== undefined) return targetDay(now, today.sunset, todayDate);
   }
   return undefined;
 }
@@ -98,25 +98,25 @@ function defaultDay(
 export function resolveTargetDay(
   forecasts: readonly LaunchForecast[],
   now: Temporal.Instant,
-  todayKey: DayKey,
-): DayKey | undefined {
+  todayDate: Temporal.PlainDate,
+): Temporal.PlainDate | undefined {
   for (const { days } of forecasts) {
-    const today = daylightDayFor(days, todayKey);
+    const today = daylightDayFor(days, todayDate);
     if (today === undefined) continue;
-    const which = targetDay(now, today.sunset, todayKey);
+    const which = targetDay(now, today.sunset, todayDate);
     if (daylightDayFor(days, which) !== undefined) return which;
   }
   return undefined;
 }
 
 /** True when some forecast has daylight for the day. */
-function covers(forecasts: readonly LaunchForecast[], day: DayKey): boolean {
+function covers(forecasts: readonly LaunchForecast[], day: Temporal.PlainDate): boolean {
   return forecasts.some((f) => daylightDayFor(f.days, day) !== undefined);
 }
 
 interface Loaded {
   forecasts: LaunchForecast[];
-  day: DayKey;
+  day: Temporal.PlainDate;
   /** The oldest fetch time among the loaded sites. */
   fetchedAt: Temporal.Instant;
   fallback: FetchFailureKind | undefined;
@@ -133,7 +133,7 @@ interface Source {
   /** The days to fetch. */
   dates: ForecastDates;
   /** The day to evaluate, from the parsed forecasts. Undefined when they don't cover it. */
-  dayFor: (forecasts: readonly LaunchForecast[]) => DayKey | undefined;
+  dayFor: (forecasts: readonly LaunchForecast[]) => Temporal.PlainDate | undefined;
 }
 
 interface Usable {
@@ -332,13 +332,17 @@ async function loadForecasts(
  * Where the requested day comes from, given the device's `today`. Throws `DayOutOfRangeError` for a
  * day that can't be asked for.
  */
-function sourceFor(request: RecommendationRequest, now: Temporal.Instant, today: DayKey): Source {
+function sourceFor(request: RecommendationRequest, now: Temporal.Instant, today: Temporal.PlainDate): Source {
   const { day } = request;
-  const main = { start: today, end: addDays(today, 1) };
+  const tomorrow = today.add({ days: 1 });
+  const main = { start: today, end: tomorrow };
   if (day === undefined) return { keyFor: mainKey, dates: main, dayFor: (f) => resolveTargetDay(f, now, today) };
-  if (day < today || day > addDays(today, MAX_DAYS_AHEAD)) throw new DayOutOfRangeError(day, today);
+  const compare = (a: Temporal.PlainDate, b: Temporal.PlainDate): number => Temporal.PlainDate.compare(a, b);
+  if (compare(day, today) < 0 || compare(day, today.add({ days: MAX_DAYS_AHEAD })) > 0) {
+    throw new DayOutOfRangeError(day, today);
+  }
   const dayFor = (f: readonly LaunchForecast[]) => (covers(f, day) ? day : undefined);
-  return day <= addDays(today, 1)
+  return compare(day, tomorrow) <= 0
     ? { keyFor: mainKey, dates: main, dayFor }
     : { keyFor: (siteId) => dayKey(day, siteId), dates: { start: day, end: day }, dayFor };
 }
@@ -357,7 +361,7 @@ export async function getRecommendations(
   onProgress?: (result: RecommendationResult, loading: readonly string[]) => void,
 ): Promise<RecommendationResult> {
   const now = deps.now();
-  const today = dayKeyIn(now, deps.timeZone);
+  const today = now.toZonedDateTimeISO(deps.timeZone).toPlainDate();
   const defaults = deps.defaults ?? SCORING_DEFAULTS;
   const { model } = request;
   const source = sourceFor(request, now, today);
@@ -388,7 +392,7 @@ export async function getRecommendations(
         });
         return recommendSite(site, evaluations);
       });
-    const dayOver = day === today && defaultDay(forecasts, now, today) !== today;
+    const dayOver = sameDay(day, today) && !sameDay(defaultDay(forecasts, now, today), today);
     return { model, day, today, dayOver, fetchedAt, fallback, unloaded, rateLimitReason, sites: rankSites(recs) };
   };
 

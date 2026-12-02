@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ModelName } from "../../src/core/scoring/hourEvaluator";
 import type { RecommendationResult } from "../../src/core/recommendation/types";
 import type { SiteKind } from "../../src/core/sites/site";
-import type { DayKey } from "../../src/core/time";
 import type { FetchFailureKind } from "../../src/core/forecast/fetchFailure";
 import {
   afterLoad,
@@ -21,15 +20,19 @@ import {
 } from "../../src/ui/useRecommendations";
 import type { Hold, LoadOutcome, PendingLoad, RecommendationsState } from "../../src/ui/useRecommendations";
 import { testSite } from "../support/builders";
+import { date } from "../support/time";
 
-const DAY: DayKey = "2026-11-10";
-const OTHER_DAY: DayKey = "2026-11-11";
+// The states and pending loads below build their day afresh each time, so every comparison with
+// `DAY` is between separately built equal dates, as between a route's day and a loaded one.
+const DAY_TEXT = "2026-11-10";
+const DAY = date(DAY_TEXT);
+const OTHER_DAY = date("2026-11-11");
 
 function result(model: ModelName, ids: readonly string[]): RecommendationResult {
   return {
     model,
-    day: DAY,
-    today: "2026-11-09",
+    day: date(DAY_TEXT),
+    today: date("2026-11-09"),
     dayOver: false,
     fetchedAt: Temporal.Instant.fromEpochMilliseconds(0),
     fallback: undefined,
@@ -41,7 +44,7 @@ function loaded(
   model: ModelName,
   ids: readonly string[],
   extra: {
-    requested?: DayKey | undefined;
+    requested?: Temporal.PlainDate | undefined;
     mode?: SiteKind | undefined;
     refreshing?: boolean;
     refreshError?: string;
@@ -50,7 +53,7 @@ function loaded(
 ): RecommendationsState {
   const { refreshing = false, refreshError, loading } = extra;
   // `requested: undefined` is the default day, not "use DAY", and `mode: undefined` a site page's load.
-  const requested = "requested" in extra ? extra.requested : DAY;
+  const requested = "requested" in extra ? extra.requested : date(DAY_TEXT);
   const mode = "mode" in extra ? extra.mode : "flying";
   const state: RecommendationsState = { status: "loaded", requested, mode, result: result(model, ids), refreshing };
   return {
@@ -64,7 +67,7 @@ function loaded(
 function pending(
   model: ModelName,
   ids: readonly string[],
-  day: DayKey | undefined = DAY,
+  day: Temporal.PlainDate | undefined = date(DAY_TEXT),
   mode: SiteKind | undefined = "flying",
 ): PendingLoad {
   return { day, model, mode, ids };
@@ -72,6 +75,34 @@ function pending(
 
 const LOADING: RecommendationsState = { status: "loading" };
 const FAILED: RecommendationsState = { status: "failed", message: "offline", kind: "network" };
+
+describe("a day built separately from the loaded one", () => {
+  // The route parses a new date on every hash change, and a result's is its own object.
+  const routeDay = Temporal.PlainDate.from("2026-11-10");
+  const prev = loaded("ecmwf", ["a", "b"], { requested: Temporal.PlainDate.from("2026-11-10") });
+
+  it("is the same day to the result loaded for it", () => {
+    expect(loadDecision(prev, routeDay, "ecmwf", "flying", ["a"], undefined)).toBe("drop");
+    expect(pendingState(prev, routeDay, "ecmwf", "flying")).toStrictEqual(
+      loaded("ecmwf", ["a", "b"], { refreshing: true }),
+    );
+    expect(visibleState(prev, routeDay, "ecmwf", "flying")).toBe(prev);
+    expect(droppedState(prev, routeDay, "ecmwf", "flying")).toStrictEqual(prev);
+  });
+
+  it("is the same day to the load in flight for it", () => {
+    const inFlight = pending("ecmwf", ["a", "b", "c"], Temporal.PlainDate.from("2026-11-10"));
+    expect(loadDecision(prev, routeDay, "ecmwf", "flying", ["a", "b"], inFlight)).toBe("keep");
+    const loadedA = loaded("ecmwf", ["a"]);
+    expect(loadDecision(loadedA, routeDay, "ecmwf", "flying", ["a", "b"], inFlight)).toBe("load");
+  });
+
+  it("is still another day when it differs", () => {
+    const next = Temporal.PlainDate.from("2026-11-11");
+    expect(loadDecision(prev, next, "ecmwf", "flying", ["a"], undefined)).toBe("load");
+    expect(pendingState(prev, next, "ecmwf", "flying")).toStrictEqual(LOADING);
+  });
+});
 
 describe("loadDecision", () => {
   it("dropsWhenTheSameDayModelAndIdsAreLoadedAndNothingIsPending", () => {

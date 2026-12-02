@@ -3,7 +3,6 @@ import type { ModelHour } from "../forecast/models";
 import type { HourResult, ModelName, ReasonKind, Severity } from "../scoring/hourEvaluator";
 import type { FlyingWindow } from "../scoring/windowFinder";
 import type { Launch, Site } from "../sites/site";
-import type { DayKey } from "../time";
 import type { DriveTime } from "../travel/driveTime";
 
 /**
@@ -76,9 +75,9 @@ export interface RecommendationResult {
   /** The requested primary model. A launch may still fall back to ECMWF (`LaunchEvaluation.fellBack`). */
   model: ModelName;
   /** The day the sites are evaluated for. */
-  day: DayKey;
-  /** Today's day key (by the clock the result was computed with). */
-  today: DayKey;
+  day: Temporal.PlainDate;
+  /** Today's date on the device (by the clock the result was computed with). */
+  today: Temporal.PlainDate;
   /** True when `day` is today and today's sunset has passed, so no hour is left to fly. */
   dayOver: boolean;
   /** When the forecast was fetched: the oldest fetch among the sites. */

@@ -9,7 +9,7 @@ import { ForecastStatus } from "./ForecastStatus";
 import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
-import type { DayKey, TimeZone } from "../core/time";
+import type { TimeZone } from "../core/time";
 import { windowText } from "./timeZone";
 import type { Recommendations, RecommendationsState } from "./useRecommendations";
 
@@ -85,7 +85,7 @@ export function SiteDetail({
   catalogIds,
 }: {
   siteId: string;
-  day: DayKey | undefined;
+  day: Temporal.PlainDate | undefined;
   model: ModelName;
   mode: SiteKind;
   recs: Recommendations;
@@ -177,7 +177,7 @@ export function SiteDetail({
         <p class="banner">No flyable window: {rec.mainReason.text}</p>
       )}
       {showsBriefing(site, state.result.dayOver) && (
-        <BriefingSection key={`${site.id} ${state.result.day}`} site={site} day={state.result.day} />
+        <BriefingSection key={`${site.id} ${state.result.day.toString()}`} site={site} day={state.result.day} />
       )}
       {site.notes !== undefined && (
         <details class="notes">

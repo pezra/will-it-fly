@@ -5,11 +5,11 @@ import { findBestWindow } from "../../../src/core/scoring/windowFinder";
 import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
 import type { HourResult, ReasonKind } from "../../../src/core/scoring/hourEvaluator";
 import type { Launch, Site } from "../../../src/core/sites/site";
-import { DENVER, byTime, dayKeyIn, formatHour } from "../../../src/core/time";
+import { byTime, formatHour } from "../../../src/core/time";
 import { METERS_PER_FOOT } from "../../../src/core/units";
 import { kinds, testLaunch, testSite } from "../../support/builders";
 import { REFERENCE_TIME, perfectHour } from "../../support/hourBuilder";
-import { zdt } from "../../support/time";
+import { date, zdt } from "../../support/time";
 
 const launch: Launch = testLaunch({
   directions: { ok: [{ from: 225, to: 315 }], ideal: [{ from: 250, to: 290 }] },
@@ -132,7 +132,7 @@ describe("evaluateLaunch", () => {
 
   it("joinsEachDaylightHourWithBothModelsByTime", () => {
     const f = forecast({ ecmwf: [0, 1, 2, 3, 4].map(hour), rrfs: [0, 2, 3, 4].map(hour), days: [day] });
-    const e = evaluateLaunch(site, launch, f, dayKeyIn(t(0).toInstant(), DENVER), t(0).toInstant(), "ecmwf");
+    const e = evaluateLaunch(site, launch, f, t(0).toPlainDate(), t(0).toInstant(), "ecmwf");
     const { ecmwf, rrfs } = evaluateForecast(site, launch, f, "ecmwf");
     expect(e.model).toBe("ecmwf");
     expect(e.fellBack).toBe(false);
@@ -148,7 +148,7 @@ describe("evaluateLaunch", () => {
   it("hasNoDaylightOrWindowWhenTheDayIsNotCovered", () => {
     const f = forecast({ ecmwf: [0, 1].map(hour), days: [] });
     for (const model of ["ecmwf", "rrfs"] as const) {
-      const e = evaluateLaunch(site, launch, f, dayKeyIn(t(0).toInstant(), DENVER), t(0).toInstant(), model);
+      const e = evaluateLaunch(site, launch, f, t(0).toPlainDate(), t(0).toInstant(), model);
       expect(e.model).toBe(model);
       expect(e.fellBack).toBe(false);
       expect(e.daylight).toEqual([]);
@@ -167,7 +167,7 @@ describe("evaluateLaunch", () => {
     });
 
     it("finds the daylight by the day key in the forecast's zone and keeps the zone", () => {
-      const e = evaluateLaunch(site, launch, laForecast, "2026-01-14", sunrise.toInstant(), "ecmwf");
+      const e = evaluateLaunch(site, launch, laForecast, date("2026-01-14"), sunrise.toInstant(), "ecmwf");
       expect(e.daylight.length).toBe(4);
       expect(e.daylight.map((row) => row.time.timeZoneId)).toEqual([LA, LA, LA, LA]);
       expect(e.window?.start.timeZoneId).toBe(LA);
@@ -175,7 +175,7 @@ describe("evaluateLaunch", () => {
     });
 
     it("has no daylight for the day key the sunrise has in Denver", () => {
-      const e = evaluateLaunch(site, launch, laForecast, "2026-01-15", sunrise.toInstant(), "ecmwf");
+      const e = evaluateLaunch(site, launch, laForecast, date("2026-01-15"), sunrise.toInstant(), "ecmwf");
       expect(e.daylight).toEqual([]);
       expect(e.window).toBeUndefined();
     });
@@ -199,7 +199,7 @@ describe("evaluateLaunch with RRFS primary", () => {
   const day = { sunrise: t(0).subtract({ minutes: 30 }), sunset: t(4) };
   /** Twelve daylight hours, 0 to 11. */
   const longDay = { sunrise: t(0).subtract({ minutes: 30 }), sunset: t(12) };
-  const key = dayKeyIn(t(0).toInstant(), DENVER);
+  const key = t(0).toPlainDate();
   const range = (from: number, to: number): number[] =>
     Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const windy = (k: number, windMph: number): ModelHour =>

@@ -18,7 +18,7 @@ import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import { distanceM } from "../../../src/core/sites/coordinate";
 import { testLaunch, testSite } from "../../support/builders";
-import { zdt } from "../../support/time";
+import { date, zdt } from "../../support/time";
 
 const T0 = zdt("2026-07-15T18:00Z");
 /** `k` hours after `T0`. */
@@ -122,8 +122,8 @@ describe("rankSites", () => {
 describe("withDistances", () => {
   const result = (sites: SiteRecommendation[]): RecommendationResult => ({
     model: "ecmwf",
-    day: "2026-11-08",
-    today: "2026-11-08",
+    day: date("2026-11-08"),
+    today: date("2026-11-08"),
     dayOver: false,
     fetchedAt: FETCHED_AT,
     fallback: undefined,
@@ -140,7 +140,7 @@ describe("withDistances", () => {
     const after = withDistances(before, where);
     expect(names(after.sites)).toEqual(["near", "far"]);
     expect(after.sites[0]?.distanceM).toBeCloseTo(distanceM(where, { latitude: 39.6, longitude: -106 }), 3);
-    expect(after.day).toBe("2026-11-08");
+    expect(after.day.toString()).toBe("2026-11-08");
     expect(after.fetchedAt).toBe(FETCHED_AT);
     expect(before.sites[0]?.distanceM).toBeUndefined();
   });
@@ -359,8 +359,8 @@ describe("recommendSite", () => {
     expect(r.call).toBe("closed");
     const result: RecommendationResult = {
       model: "ecmwf",
-      day: "2026-11-08",
-      today: "2026-11-08",
+      day: date("2026-11-08"),
+      today: date("2026-11-08"),
       dayOver: false,
       fetchedAt: FETCHED_AT,
       fallback: undefined,

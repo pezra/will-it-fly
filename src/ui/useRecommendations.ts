@@ -15,7 +15,8 @@ import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { SiteKind } from "../core/sites/site";
 import { bundledSiteProvider } from "../core/sites/siteProvider";
 import { containsSites, weatherLoadKey } from "../core/travel/inRange";
-import type { DayKey, TimeZone } from "../core/time";
+import { sameDay } from "../core/time";
+import type { TimeZone } from "../core/time";
 import type { DebugParams } from "./debugParams";
 import { createVisibilityTracker, once } from "./errorReporting";
 import { isHeld, loadFailureMessage, unloadedMessage } from "./format";
@@ -36,7 +37,7 @@ export type RecommendationsState =
   | {
       status: "loaded";
       /** The day that was asked for (undefined for the default day). */
-      requested: DayKey | undefined;
+      requested: Temporal.PlainDate | undefined;
       /** The list's mode that was asked for, undefined for a site page's own load. */
       mode: SiteKind | undefined;
       result: RecommendationResult;
@@ -94,7 +95,7 @@ const TICK_MS = 60_000;
 
 /** The latest load, while it is in flight. */
 export interface PendingLoad {
-  day: DayKey | undefined;
+  day: Temporal.PlainDate | undefined;
   model: ModelName;
   /** The list's mode, undefined for a site page's own load. */
   mode: SiteKind | undefined;
@@ -113,12 +114,12 @@ function modeServes(loadedMode: SiteKind | undefined, mode: SiteKind | undefined
 /** `state` when it is a result loaded for `day` with `model` as the primary model, for `mode`. */
 function loadedFor(
   state: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): Extract<RecommendationsState, { status: "loaded" }> | undefined {
   if (state.status !== "loaded") return undefined;
-  return state.requested === day && state.result.model === model && modeServes(state.mode, mode)
+  return sameDay(state.requested, day) && state.result.model === model && modeServes(state.mode, mode)
     ? state
     : undefined;
 }
@@ -135,7 +136,7 @@ function loadedFor(
  */
 export function loadDecision(
   prev: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
   ids: readonly string[] | undefined,
@@ -146,7 +147,7 @@ export function loadDecision(
   if (loaded === undefined || !containsSites(loaded.result, ids)) return "load";
   const covering =
     pending !== undefined &&
-    pending.day === day &&
+    sameDay(pending.day, day) &&
     pending.model === model &&
     modeServes(pending.mode, mode) &&
     ids.every((id) => pending.ids.includes(id));
@@ -161,7 +162,7 @@ export function loadDecision(
  */
 export function droppedState(
   prev: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): RecommendationsState {
@@ -196,7 +197,7 @@ export function failedState(prev: RecommendationsState, message: string, kind: F
 export function progressApplies(
   prev: RecommendationsState,
   progress: RecommendationResult,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): boolean {
@@ -213,7 +214,7 @@ export function progressApplies(
  */
 export function pendingState(
   prev: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): RecommendationsState {
@@ -231,7 +232,7 @@ export function pendingState(
  */
 export function visibleState(
   state: RecommendationsState,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
 ): RecommendationsState {
@@ -413,7 +414,7 @@ export function resumeAction(
  */
 export function useRecommendations(
   debug: DebugParams,
-  day: DayKey | undefined,
+  day: Temporal.PlainDate | undefined,
   model: ModelName,
   mode: SiteKind | undefined,
   siteIds: readonly string[] | undefined,
@@ -440,7 +441,10 @@ export function useRecommendations(
   const latestIds = useRef({ key, siteIds });
   latestIds.current = { key, siteIds };
 
-  // Keyed on the string: a Temporal value is never a hook dependency.
+  // Keyed on the strings: a Temporal value is never a hook dependency. Two equal days are different
+  // objects (each hash change parses a new one), so a dependency on `day` itself would restart the
+  // load for the same day.
+  const dayText = day?.toString();
   const debugNow = debug.now?.toString();
   const now = useCallback(() => debug.now ?? Temporal.Now.instant(), [debugNow]);
   const timeZone = useMemo(() => deviceTimeZone(debug), [debug.tz]);
@@ -574,7 +578,7 @@ export function useRecommendations(
     // `mode` is here for the same reason, and the key has no mode, so it also covers a switch to
     // a mode that wants the same ids (none in range in either, say).
     // `key` changes only with `ids`; it's here for the latest order's check.
-    [deps, day, model, mode, ids, key],
+    [deps, dayText, model, mode, ids, key],
   );
 
   // `load` changes exactly when the day, the model, the mode, the ids or the deps do, so this runs
@@ -678,6 +682,6 @@ export function useRecommendations(
   const retry = useCallback(() => {
     if (!isHeld(retryAt, performance.now())) load(false);
   }, [load, retryAt]);
-  const state = useMemo(() => visibleState(base, day, model, mode), [base, day, model, mode]);
+  const state = useMemo(() => visibleState(base, day, model, mode), [base, dayText, model, mode]);
   return { state, now, timeZone, refresh, retry, retryAt, autoRetry: autoRetries(hold), rateLimitReason: hold?.reason };
 }

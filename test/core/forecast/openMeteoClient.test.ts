@@ -16,6 +16,7 @@ import type { Launch } from "../../../src/core/sites/site";
 import { DENVER } from "../../../src/core/time";
 import { testLaunch } from "../../support/builders";
 import { RECORDED_DATES } from "../../support/fixtureWeather";
+import { date } from "../../support/time";
 import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
 import neighborsJSON from "../../fixtures/openmeteo-neighbors.json?raw";
 import surfaceJSON from "../../fixtures/openmeteo-surface.json?raw";
@@ -135,9 +136,9 @@ describe("OpenMeteoClient", () => {
 
   it("singleDayRequestsCarryTheDayInAllThreeURLs", () => {
     for (const url of [
-      surfaceRequestURL(recordedSites, { start: "2026-11-12", end: "2026-11-12" }),
-      levelsRequestURL(recordedSites, { start: "2026-11-12", end: "2026-11-12" }),
-      neighborRequestURL(recordedSites, { start: "2026-11-12", end: "2026-11-12" }),
+      surfaceRequestURL(recordedSites, { start: date("2026-11-12"), end: date("2026-11-12") }),
+      levelsRequestURL(recordedSites, { start: date("2026-11-12"), end: date("2026-11-12") }),
+      neighborRequestURL(recordedSites, { start: date("2026-11-12"), end: date("2026-11-12") }),
     ]) {
       expect(queryParam(url, "start_date")).toBe("2026-11-12");
       expect(queryParam(url, "end_date")).toBe("2026-11-12");

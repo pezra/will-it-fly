@@ -10,7 +10,7 @@ import {
 } from "../../../src/core/scoring/windowFinder";
 import type { Confidence } from "../../../src/core/scoring/windowFinder";
 import { DENVER, byTime, formatHour } from "../../../src/core/time";
-import { instant, zdt } from "../../support/time";
+import { date, instant, zdt } from "../../support/time";
 
 // 2026-06-15, MDT (UTC-6). Denver hour h is (h + 6):00Z.
 const at = (h: number): Temporal.ZonedDateTime => zdt("2026-06-15T06:00Z").add({ hours: h });
@@ -53,9 +53,9 @@ describe("windowLabel", () => {
 describe("targetDay", () => {
   it("is today before sunset and at sunset, tomorrow after", () => {
     const sunset = DAY.sunset.toInstant();
-    expect(targetDay(sunset.subtract({ milliseconds: 1 }), DAY.sunset, "2026-06-15")).toBe("2026-06-15");
-    expect(targetDay(sunset, DAY.sunset, "2026-06-15")).toBe("2026-06-15");
-    expect(targetDay(sunset.add({ milliseconds: 1 }), DAY.sunset, "2026-06-15")).toBe("2026-06-16");
+    expect(targetDay(sunset.subtract({ milliseconds: 1 }), DAY.sunset, date("2026-06-15")).toString()).toBe("2026-06-15");
+    expect(targetDay(sunset, DAY.sunset, date("2026-06-15")).toString()).toBe("2026-06-15");
+    expect(targetDay(sunset.add({ milliseconds: 1 }), DAY.sunset, date("2026-06-15")).toString()).toBe("2026-06-16");
   });
 });
 
@@ -63,26 +63,26 @@ describe("daylightDayFor", () => {
   const tomorrow = { sunrise: DAY.sunrise.add({ hours: 24 }), sunset: DAY.sunset.add({ hours: 24 }) };
   const days = [DAY, tomorrow];
 
-  it("picks the entry by Denver day key", () => {
-    expect(daylightDayFor(days, "2026-06-15")).toBe(DAY);
-    expect(daylightDayFor(days, "2026-06-16")).toBe(tomorrow);
+  it("picks the entry by its Denver date", () => {
+    expect(daylightDayFor(days, date("2026-06-15"))).toBe(DAY);
+    expect(daylightDayFor(days, date("2026-06-16"))).toBe(tomorrow);
   });
 
   it("is undefined when the day isn't in the response", () => {
-    expect(daylightDayFor([DAY], "2026-06-16")).toBeUndefined();
-    expect(daylightDayFor([tomorrow], "2026-06-15")).toBeUndefined();
-    expect(daylightDayFor([], "2026-06-15")).toBeUndefined();
-    expect(daylightDayFor(days, "2026-06-17")).toBeUndefined();
+    expect(daylightDayFor([DAY], date("2026-06-16"))).toBeUndefined();
+    expect(daylightDayFor([tomorrow], date("2026-06-15"))).toBeUndefined();
+    expect(daylightDayFor([], date("2026-06-15"))).toBeUndefined();
+    expect(daylightDayFor(days, date("2026-06-17"))).toBeUndefined();
   });
 
-  it("matches the sunrise's day key in the sunrise's own zone", () => {
+  it("matches the sunrise's date in the sunrise's own zone", () => {
     // 07:30Z is 23:30 on Jan 14 in Los Angeles but 00:30 on Jan 15 in Denver.
     const dayIn = (zone: string) => ({ sunrise: zdt("2026-01-15T07:30Z", zone), sunset: zdt("2026-01-15T17:00Z", zone) });
     const la = dayIn("America/Los_Angeles");
     const denver = dayIn(DENVER);
-    expect(daylightDayFor([la], "2026-01-14")).toBe(la);
-    expect(daylightDayFor([la], "2026-01-15")).toBeUndefined();
-    expect(daylightDayFor([denver], "2026-01-15")).toBe(denver);
+    expect(daylightDayFor([la], date("2026-01-14"))).toBe(la);
+    expect(daylightDayFor([la], date("2026-01-15"))).toBeUndefined();
+    expect(daylightDayFor([denver], date("2026-01-15"))).toBe(denver);
   });
 });
 
@@ -119,8 +119,8 @@ describe("daylightHours", () => {
   it("after sunset the target is tomorrow, using tomorrow's daylight hours", () => {
     const tomorrow = { sunrise: DAY.sunrise.add({ hours: 24 }), sunset: DAY.sunset.add({ hours: 24 }) };
     const now = DAY.sunset.add({ minutes: 30 }).toInstant();
-    const which = targetDay(now, DAY.sunset, "2026-06-15");
-    expect(which).toBe("2026-06-16");
+    const which = targetDay(now, DAY.sunset, date("2026-06-15"));
+    expect(which.toString()).toBe("2026-06-16");
     const day = daylightDayFor([DAY, tomorrow], which);
     expect(day).toBe(tomorrow);
     const twoDays = Array.from({ length: 48 }, (_, h) => hr(h, "good"));
@@ -500,8 +500,8 @@ describe("DST fall-back (2026-11-01, 25-hour day)", () => {
   it("daylight selection and day lookup use the Denver calendar", () => {
     const nextDay = { sunrise: day.sunrise.add({ hours: 24 }), sunset: day.sunset.add({ hours: 24 }) };
     const now = instant("2026-11-01T05:30Z"); // 23:30 MDT on Oct 31
-    expect(daylightDayFor([nextDay, day], "2026-11-01")).toBe(day);
-    expect(daylightDayFor([day, nextDay], "2026-10-31")).toBeUndefined();
+    expect(daylightDayFor([nextDay, day], date("2026-11-01"))).toBe(day);
+    expect(daylightDayFor([day, nextDay], date("2026-10-31"))).toBeUndefined();
     const sel = daylightHours(results, day, now);
     expect(sel.length).toBe(10);
   });
@@ -509,7 +509,7 @@ describe("DST fall-back (2026-11-01, 25-hour day)", () => {
   it("after sunset on Oct 31 the target is Nov 1", () => {
     const oct31 = { sunrise: zdt("2026-10-31T13:20Z"), sunset: zdt("2026-10-31T23:55Z") };
     const now = oct31.sunset.add({ hours: 3 }).toInstant();
-    expect(targetDay(now, oct31.sunset, "2026-10-31")).toBe("2026-11-01");
-    expect(daylightDayFor([oct31, day], "2026-11-01")).toBe(day);
+    expect(targetDay(now, oct31.sunset, date("2026-10-31")).toString()).toBe("2026-11-01");
+    expect(daylightDayFor([oct31, day], date("2026-11-01"))).toBe(day);
   });
 });

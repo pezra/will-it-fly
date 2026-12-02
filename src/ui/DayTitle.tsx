@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { SiteKind } from "../core/sites/site";
-import type { DayKey } from "../core/time";
+import { sameDay } from "../core/time";
 import { DayPicker } from "./DayPicker";
 import { dayLabel } from "./format";
 
@@ -20,14 +20,14 @@ export function DayTitle({
   mode,
   children,
 }: {
-  shownDay: DayKey;
-  today: DayKey;
+  shownDay: Temporal.PlainDate;
+  today: Temporal.PlainDate;
   model: ModelName;
   mode: SiteKind;
   children?: ComponentChildren;
 }) {
-  const [openFor, setOpenFor] = useState<DayKey | undefined>(undefined);
-  const open = openFor === shownDay;
+  const [openFor, setOpenFor] = useState<Temporal.PlainDate | undefined>(undefined);
+  const open = sameDay(openFor, shownDay);
   return (
     <div class="day-title">
       <header class="list-header">

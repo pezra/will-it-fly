@@ -8,6 +8,7 @@ import type { ForecastDates, ForecastRaw } from "../../src/core/forecast/openMet
 import { bundledSiteProvider } from "../../src/core/sites/siteProvider";
 import type { Site } from "../../src/core/sites/site";
 import { testLaunch } from "./builders";
+import { date } from "./time";
 import levelsJSON from "../fixtures/openmeteo-levels.json?raw";
 import neighborsJSON from "../fixtures/openmeteo-neighbors.json?raw";
 import surfaceJSON from "../fixtures/openmeteo-surface.json?raw";
@@ -18,7 +19,7 @@ export const BOULDER = "rmhpa/boulder-wonderland";
 export const COPPER = "rmhpa/copper-mountain";
 
 /** The days the fixture was recorded for, as its URLs ask for them. */
-export const RECORDED_DATES: ForecastDates = { start: "2026-11-07", end: "2026-11-08" };
+export const RECORDED_DATES: ForecastDates = { start: date("2026-11-07"), end: date("2026-11-08") };
 
 /** The URL without `start_date` and `end_date`, so requests for any days compare equal. */
 export function withoutDates(url: string): string {

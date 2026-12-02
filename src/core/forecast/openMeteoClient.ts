@@ -4,7 +4,7 @@ import { offset } from "../sites/coordinate";
 import { elevationM } from "../sites/site";
 import type { Coordinate, Launch } from "../sites/site";
 import { isTimeZone } from "../time";
-import type { DayKey, TimeZone } from "../time";
+import type { TimeZone } from "../time";
 import { PRESSURE_LEVELS } from "./models";
 import { sitePoints } from "./sitePoints";
 import type {
@@ -105,8 +105,8 @@ const LEVEL_HOURLY_VARIABLES = PRESSURE_LEVELS.flatMap((level) =>
  * (`timezone=auto`), so every location gets the same calendar days in its own zone.
  */
 export interface ForecastDates {
-  start: DayKey;
-  end: DayKey;
+  start: Temporal.PlainDate;
+  end: Temporal.PlainDate;
 }
 
 interface Point {
@@ -189,8 +189,8 @@ function makeURL(
     ["models", models.join(",")],
     ["wind_speed_unit", "mph"],
     ["timezone", "auto"],
-    ["start_date", dates.start],
-    ["end_date", dates.end],
+    ["start_date", dates.start.toString()],
+    ["end_date", dates.end.toString()],
     ["timeformat", "unixtime"],
   ];
   const query = items.map(([k, v]) => `${k}=${v}`).join("&");

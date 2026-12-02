@@ -20,7 +20,6 @@ import {
   wantedSiteIds,
 } from "../../src/core/travel/inRange";
 import type { TravelStage } from "../../src/core/travel/inRange";
-import type { DayKey } from "../../src/core/time";
 import { SECONDS_PER_HOUR } from "../../src/core/units";
 import { activeMode } from "../../src/ui/route";
 import { maxSeconds } from "../../src/ui/travelSettings";
@@ -194,12 +193,12 @@ class Pipeline {
   /** `useTravel`'s merged drive times. */
   times: TravelTimes | undefined;
   /** `useRecommendations`' loaded result, with the day and mode it was asked for. */
-  loaded: { day: DayKey | undefined; mode: SiteKind | undefined; result: RecommendationResult } | undefined;
+  loaded: { day: Temporal.PlainDate | undefined; mode: SiteKind | undefined; result: RecommendationResult } | undefined;
   /** How many times `getRecommendations` ran. */
   loads = 0;
   private wanted: readonly string[] | undefined;
   private wantedMode: SiteKind | undefined;
-  private day: DayKey | undefined;
+  private day: Temporal.PlainDate | undefined;
 
   constructor({ catalog = flyingCatalog, osrm, driveCache = mapStore() }: PipelineOptions = {}) {
     this.catalog = catalog;
@@ -252,7 +251,7 @@ class Pipeline {
   async load(
     ids: readonly string[] | undefined,
     mode: SiteKind | undefined,
-    day?: DayKey,
+    day?: Temporal.PlainDate,
     forceRefresh = false,
   ): Promise<void> {
     this.wanted = ids;

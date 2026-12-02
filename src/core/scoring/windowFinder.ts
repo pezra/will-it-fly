@@ -1,6 +1,5 @@
 import type { DaylightDay } from "../forecast/models";
-import { ONE_HOUR, addDays, formatHour } from "../time";
-import type { DayKey } from "../time";
+import { ONE_HOUR, formatHour } from "../time";
 import { SCORING_DEFAULTS, runLengthWeight } from "./defaults";
 import type { ScoringDefaults } from "./defaults";
 import { sortedReasons } from "./hourEvaluator";
@@ -9,8 +8,6 @@ import { confidenceWeight, runConfidence } from "./modelAgreement";
 import type { Confidence } from "./modelAgreement";
 
 export type { Confidence } from "./modelAgreement";
-
-export type { DayKey } from "../time";
 
 export interface FlyingWindow {
   /** Start of the first hour, in the launch's zone. */
@@ -31,13 +28,17 @@ export interface FlyingWindow {
 }
 
 /** `today`, or tomorrow when `now` is after today's sunset. */
-export function targetDay(now: Temporal.Instant, sunsetToday: Temporal.ZonedDateTime, today: DayKey): DayKey {
-  return Temporal.Instant.compare(now, sunsetToday.toInstant()) > 0 ? addDays(today, 1) : today;
+export function targetDay(
+  now: Temporal.Instant,
+  sunsetToday: Temporal.ZonedDateTime,
+  today: Temporal.PlainDate,
+): Temporal.PlainDate {
+  return Temporal.Instant.compare(now, sunsetToday.toInstant()) > 0 ? today.add({ days: 1 }) : today;
 }
 
 /** The daylight entry for a day, matched by the date of its sunrise in the sunrise's own zone. */
-export function daylightDayFor(days: readonly DaylightDay[], key: DayKey): DaylightDay | undefined {
-  return days.find((d) => d.sunrise.toPlainDate().toString() === key);
+export function daylightDayFor(days: readonly DaylightDay[], date: Temporal.PlainDate): DaylightDay | undefined {
+  return days.find((d) => d.sunrise.toPlainDate().equals(date));
 }
 
 /**
