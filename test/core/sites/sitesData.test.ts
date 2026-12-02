@@ -167,7 +167,7 @@ describe("sites.json", () => {
     expect(arcsContain(buttes.directions.ok, 270)).toBe(false);
   });
 
-  // Judgment calls the author made on 2026-11-08 (see the curationNotes in the JSON).
+  // Judgment calls Peter Williams made on 2026-11-08 (see the curationNotes in the JSON).
   it("authorDirectionDecisions", () => {
     function launch(id: string): Launch {
       const found = sites.flatMap((s) => s.launches).find((l) => l.id === id);
@@ -252,7 +252,7 @@ describe("sites.json", () => {
     }
   });
 
-  // The author's directions from issue #14 (2026-11-11). Circle Park's arcs wrap through north.
+  // Peter Williams's directions from issue #14 (2026-11-11). Circle Park's arcs wrap through north.
   it("kitingParkDirections", () => {
     const circle = launchById("manual/circle-park/field").directions;
     expect(arcsContain(circle.ok, 0)).toBe(true);

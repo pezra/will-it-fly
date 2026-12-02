@@ -99,7 +99,7 @@ The rules are in `src/core/scoring/hourEvaluator.ts`, and every threshold and we
 
 ## Site data
 
-Sites live in `sites.json`, curated by hand from the guides in its `sources` list. Each source has an `id`, a `name` the footer credits it by, and a `url` whose host matches its sites' `sourceURL`s. The `manual` source is for sites the author added directly. `parseSites` validates the file when it loads. It drops a malformed launch or site and reports it, so one bad record doesn't break the app. `test/core/sites/sitesData.test.ts` fails on any rejection, and checks the file for plausible values.
+Sites live in `sites.json`, curated by hand from the guides in its `sources` list. Each source has an `id`, a `name` the footer credits it by, and a `url` whose host matches its sites' `sourceURL`s. The `manual` source is for sites a person adds directly, without a guide. `parseSites` validates the file when it loads. It drops a malformed launch or site and reports it, so one bad record doesn't break the app. `test/core/sites/sitesData.test.ts` fails on any rejection, and checks the file for plausible values.
 
 Each site has an `id` (`<source>/<slug>`, where the source is a `sources` id), `name`, `sourceURL`, optional `rating`, `status` (`{"state": "open"}` or `{"state": "closed", "reason": "..."}`), site-level PG `limits` in mph (`minMph`, `idealMph`, `idealMaxMph`, `maxMph`, `gustFactorMph`), optional `notes` (pilot information: hazards, access, advice), optional `curationNotes` (provenance and judgment calls: how the data was taken from the source; the site page shows it and the briefing never includes it), and `launches`. Each launch has an `id` (`<site id>/<slug>`), `name`, `kind`, `coordinate`, `elevationFt`, `directions` and optional `limits` that replace the site's.
 
@@ -108,6 +108,8 @@ A launch's `kind` is required and is `"foot"`, `"tow"` or `"kite"`. A site has n
 `directions` holds `ok` and `ideal` lists of arcs, `{"from": 250, "to": 310}` in degrees clockwise. An arc can wrap through north (`{"from": 337.5, "to": 135}`). An empty `ok` means the direction isn't curated, and the launch is then always flyable at best. An empty `ideal` means anywhere in `ok` counts as ideal.
 
 The `*Source` fields (`elevationSource`, `limitsSource`, `directionsSource`) and `landingZones` are notes for curators that the app never shows. It reads only whether `limitsSource` starts with "default", to tell the briefing prompt the limits are placeholders; it ignores the rest. `curationNotes` is the exception among curator fields: the site page shows it.
+
+`curationNotes` attributes the people who added and curated a site, by name and date. A site added without a guide says who added it ("Added by Peter Williams (2026-11-10)"), and any call a person made rather than the guide, such as a rating, a soaring or XC call, or a direction, is credited to them ("The soaring note is Peter Williams's (2026-11-09)."). A `soaring` or `xc` note that is someone's call starts with their name and the date ("Peter Williams (2026-11-09): ...").
 
 How to read a site guide and turn it into these fields is in the `add-sites` skill, `.agents/skills/add-sites/SKILL.md`.
 
