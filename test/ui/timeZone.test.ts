@@ -24,6 +24,15 @@ describe("zoneSuffix", () => {
   it("is empty in the device's zone", () => {
     expect(zoneSuffix(jan("America/Denver"), "America/Denver", "en-US")).toBe("");
   });
+  it("is empty when the device names the same zone another way", () => {
+    // Open-Meteo gives current names; a device may report an older one, or ?tz another case.
+    expect(zoneSuffix(jan("Asia/Kolkata"), "Asia/Calcutta", "en-US")).toBe("");
+    expect(zoneSuffix(jan("America/Indiana/Indianapolis"), "America/Indianapolis", "en-US")).toBe("");
+    expect(zoneSuffix(jan("America/Denver"), "america/denver", "en-US")).toBe("");
+  });
+  it("names the time's zone when another zone has the same offset", () => {
+    expect(zoneSuffix(jan("America/Phoenix"), "America/Denver", "en-US")).toBe(" MST");
+  });
   it("names the time's zone when it differs", () => {
     expect(zoneSuffix(jan("America/Los_Angeles"), "America/Denver", "en-US")).toBe(" PST");
     expect(zoneSuffix(jul("America/Los_Angeles"), "America/Denver", "en-US")).toBe(" PDT");

@@ -21,10 +21,11 @@ export function deviceTimeZone(debug: Pick<DebugParams, "tz">): TimeZone {
 
 /**
  * `""` when `time` is in the device's zone, else " " and the abbreviation of its zone at that time
- * ("PST").
+ * ("PST"). Zones are compared by Temporal, not by name: a device may name the site's zone another way
+ * ("Asia/Calcutta" for Open-Meteo's "Asia/Kolkata").
  */
 export function zoneSuffix(time: Temporal.ZonedDateTime, deviceZone: TimeZone, locale?: string): string {
-  return time.timeZoneId === deviceZone ? "" : ` ${zoneAbbreviation(time, locale)}`;
+  return time.withTimeZone(deviceZone).equals(time) ? "" : ` ${zoneAbbreviation(time, locale)}`;
 }
 
 /**

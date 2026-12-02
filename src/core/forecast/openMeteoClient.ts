@@ -454,7 +454,7 @@ export function parseForecasts(raw: ForecastRaw, sites: readonly (readonly Launc
       return point;
     });
     start += points.length;
-    // A site with no launches has no points, and nothing to read the ring for.
+    // Never true (`sitePoints` gives every site at least one point); it narrows `shared` for the ring.
     if (shared === undefined) return [];
 
     const ring = s * NEIGHBOR_POINTS_PER_SITE;
