@@ -110,6 +110,15 @@ describe("briefingPrompt", () => {
   });
 });
 
+describe("briefingPrompt tow launches", () => {
+  it("marks a tow launch's line and not a foot launch's", () => {
+    const site = testSite({ launches: [testLaunch({ name: "Ridge", kind: "foot" }), testLaunch({ name: "Field", kind: "tow" })] });
+    const lines = briefingPrompt(site, date("2026-06-01")).split("\n");
+    expect(lines.find((l) => l.startsWith("- Field"))).toMatch(/^- Field \(tow launch\): /);
+    expect(lines.find((l) => l.startsWith("- Ridge"))).toMatch(/^- Ridge: /);
+  });
+});
+
 describe("briefingLinks", () => {
   const tricky = "a & b # c ? d\nline two 270°";
   const links = briefingLinks(tricky);

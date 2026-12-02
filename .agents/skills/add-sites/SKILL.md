@@ -24,7 +24,7 @@ Follow the source's grouping, except:
 - Drive time uses a site's first launch. Launches far apart or with separate entrances are separate sites. Put the one nearest parking first.
 - `status` is per site, so a launch with its own closure is its own site.
 - A site's call comes from its best launch, so a launch with empty `ok` makes the whole site flyable in any wind. Keep uncurated launches out of curated sites.
-- Leave out training hills and tow sites as flying sites. A park for ground handling is a kiting site (below).
+- A training hill goes in as its own site with `"trainingHill": true`; the app hides it. A park for ground handling is a kiting site (below).
 
 ## Kiting sites
 
@@ -38,7 +38,7 @@ A kiting site is a park for ground handling. Add one only when the author gives 
 ## Launches
 
 - Ids: `<source>/<slug>`, `<site id>/<slug>`. Coordinates to 4 decimals.
-- `"kind": "foot"` on every launch, as the line after `name`. (Tow launches aren't supported yet.)
+- `"kind": "foot"` on every launch, as the line after `name`. Use `"kind": "tow"` for a tow launch. Its directions are the tow directions the source gives; if it gives none or says any wind, ask the author, with `ok` empty until they answer. Tow launches never go in `soaring.launchIds`.
 - Names: the site's name only, as the source writes it. Don't add a region, even for a regional guide, since the drive time gives the context.
 - Directions:
   1. Explicit ok and ideal ranges as written.

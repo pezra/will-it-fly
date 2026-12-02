@@ -415,3 +415,26 @@ export function heldLabel(label: string, retryAt: number | undefined, now: numbe
   if (retryAt === undefined || now >= retryAt) return label;
   return `${label} in ${countdown(retryAt - now)}`;
 }
+
+/** "Foot" or "Tow" for a launch of a flying site; undefined for a kiting site's launch. */
+export function launchKindLabel(site: Site, launch: Launch): "Foot" | "Tow" | undefined {
+  if (site.kind === "kiting") return undefined;
+  return launch.kind === "tow" ? "Tow" : "Foot";
+}
+
+/**
+ * What a flying site's launches are: "Foot", "Tow" or "Foot & tow". Undefined for a kiting site or
+ * one with no launches.
+ */
+export function launchKindsLabel(site: Site): string | undefined {
+  if (site.kind === "kiting" || site.launches.length === 0) return undefined;
+  const tow = site.launches.some((l) => l.kind === "tow");
+  const foot = site.launches.some((l) => l.kind !== "tow");
+  return tow && foot ? "Foot & tow" : tow ? "Tow" : "Foot";
+}
+
+/** The list's launch label: `launchKindsLabel` except that an all-foot site shows nothing. */
+export function listLaunchKindsLabel(site: Site): string | undefined {
+  const label = launchKindsLabel(site);
+  return label === "Foot" ? undefined : label;
+}

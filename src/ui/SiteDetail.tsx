@@ -6,7 +6,7 @@ import { BriefingSection } from "./BriefingSection";
 import { showsBriefing } from "./briefing";
 import { ResultBadge } from "./CallBadge";
 import { ForecastStatus } from "./ForecastStatus";
-import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
+import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, launchKindLabel, launchKindsLabel, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
 import type { TimeZone } from "../core/time";
@@ -15,10 +15,17 @@ import type { Recommendations, RecommendationsState } from "./useRecommendations
 
 function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluation: LaunchEvaluation; deviceZone: TimeZone }) {
   const { launch, window } = evaluation;
+  const kind = launchKindLabel(site, launch);
   return (
     <section class="launch">
       <h3>{launch.name}</h3>
       <dl class="facts">
+        {kind !== undefined && (
+          <>
+            <dt>Launch</dt>
+            <dd>{kind}</dd>
+          </>
+        )}
         <dt>Elevation</dt>
         <dd>{feet(launch.elevationFt)}</dd>
         <dt>Works best</dt>
@@ -123,6 +130,7 @@ export function SiteDetail({
   const distance = miles(rec.distanceM);
   const cautions = cautionLine(best?.window.cautions ?? []);
   const closedReason = site.status.state === "closed" ? site.status.reason : undefined;
+  const launchKinds = launchKindsLabel(site);
   return (
     <>
       {back}
@@ -136,6 +144,12 @@ export function SiteDetail({
           <>
             <dt>Rating</dt>
             <dd>{site.rating}</dd>
+          </>
+        )}
+        {launchKinds !== undefined && (
+          <>
+            <dt>Launch</dt>
+            <dd>{launchKinds}</dd>
           </>
         )}
         <dt>Forecast model</dt>

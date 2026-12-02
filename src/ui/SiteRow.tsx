@@ -4,7 +4,7 @@ import type { TimeZone } from "../core/time";
 import { ResultBadge } from "./CallBadge";
 import { siteHref } from "./route";
 import { windowText } from "./timeZone";
-import { cautionLine, confidenceLabel, driveLabel, miles } from "./format";
+import { cautionLine, confidenceLabel, driveLabel, listLaunchKindsLabel, miles } from "./format";
 
 /** `day` is the route's day (undefined for the default) and `model` its model, so the detail link keeps both. */
 export function SiteRow({
@@ -26,6 +26,7 @@ export function SiteRow({
       : miLabel === undefined
         ? driveLabel(rec.driveTime)
         : `${driveLabel(rec.driveTime)} · ${miLabel}`;
+  const kinds = listLaunchKindsLabel(site);
   const status = site.status;
   const note =
     status.state === "closed"
@@ -45,6 +46,7 @@ export function SiteRow({
         </div>
         <div class="row-meta">
           {site.rating !== undefined && <span>{site.rating}</span>}
+          {kinds !== undefined && <span>{kinds}</span>}
           {distance !== undefined && <span>{distance}</span>}
           {best !== undefined && (
             <>
