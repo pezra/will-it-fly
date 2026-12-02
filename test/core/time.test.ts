@@ -9,6 +9,7 @@ import {
   isTimeZone,
   parseDate,
   sameDay,
+  sameZone,
   zoneAbbreviation,
 } from "../../src/core/time";
 import type { TimeZone } from "../../src/core/time";
@@ -104,6 +105,17 @@ describe("time in other zones", () => {
     expect(isTimeZone("Europe/Zurich")).toBe(true);
     expect(isTimeZone("Mars/Base")).toBe(false);
     expect(isTimeZone("")).toBe(false);
+  });
+});
+
+describe("sameZone", () => {
+  it("matches an alias and a different case, as Temporal does", () => {
+    expect(sameZone("Asia/Calcutta", "Asia/Kolkata")).toBe(true);
+    expect(sameZone("america/denver", "America/Denver")).toBe(true);
+    expect(sameZone("UTC", "Etc/UTC")).toBe(true);
+  });
+  it("is false for different zones, even with the same offset now", () => {
+    expect(sameZone("America/Phoenix", "America/Denver")).toBe(false);
   });
 });
 

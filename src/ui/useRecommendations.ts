@@ -23,7 +23,7 @@ import { isHeld, loadFailureMessage, unloadedMessage } from "./format";
 import type { LocationResult, LocationStatus } from "./location";
 import { reportError } from "./sentry";
 import { localStorageStore } from "./storage";
-import { deviceTimeZone } from "./timeZone";
+import { deviceTimeZone, nextZone } from "./timeZone";
 import { fetchTransport } from "./transport";
 
 /**
@@ -92,6 +92,9 @@ export interface Recommendations extends ForecastLoad {
 
 /** How often the forecast age re-renders while the page is visible. */
 const TICK_MS = 60_000;
+
+/** How often the device's time zone is re-read while the app stays open. */
+const ZONE_CHECK_MS = 3_600_000;
 
 /** The latest load, while it is in flight. */
 export interface PendingLoad {
@@ -447,7 +450,22 @@ export function useRecommendations(
   const dayText = day?.toString();
   const debugNow = debug.now?.toString();
   const now = useCallback(() => debug.now ?? Temporal.Now.instant(), [debugNow]);
-  const timeZone = useMemo(() => deviceTimeZone(debug), [debug.tz]);
+  // State, not a memo: the device can change zone while the app is open (see `checkZone` below).
+  const [timeZone, setTimeZone] = useState(() => deviceTimeZone(debug));
+  // What `checkZone` compares against, so it reads the latest zone without being re-created.
+  const zoneRef = useRef(timeZone);
+  zoneRef.current = timeZone;
+  const debugTzRef = useRef(debug.tz);
+  debugTzRef.current = debug.tz;
+  // Re-reads the device's zone. Returns whether it changed. Loads read the zone from `zoneRef` when
+  // they start, so a change doesn't re-create `load`; the caller loads when it should.
+  const checkZone = useCallback((): boolean => {
+    const next = nextZone(zoneRef.current, debugTzRef.current, Temporal.Now.timeZoneId());
+    if (next === zoneRef.current) return false;
+    zoneRef.current = next;
+    setTimeZone(next);
+    return true;
+  }, []);
   const deps = useMemo(
     () => ({
       siteProvider: bundledSiteProvider(),
@@ -456,9 +474,8 @@ export function useRecommendations(
       // Built once here: creating it also removes the old one-blob cache.
       cache: createSiteForecastCache(localStorageStore()),
       now,
-      timeZone,
     }),
-    [debug.baseURL, now, timeZone],
+    [debug.baseURL, now],
   );
 
   // The latest request wins; an older response that lands late is ignored.
@@ -525,7 +542,7 @@ export function useRecommendations(
       };
       getRecommendations(
         { forceRefresh: forceRefresh && !cacheOnly, day, siteIds: order, model, cacheOnly },
-        { ...deps, signal: abort.signal },
+        { ...deps, timeZone: zoneRef.current, signal: abort.signal },
         onProgress,
       ).then(
         (result) => {
@@ -618,12 +635,16 @@ export function useRecommendations(
     const resume = () => {
       setTick((t) => t + 1);
       startTimer();
+      // Before the load below, which reads the zone, so a zone change while away is loaded for.
+      const zoneChanged = checkZone();
       // Decided before loading, since `load` clears the remembered retry. A due auto-retry runs
       // here even if the timer's retry wasn't remembered (a drop while hidden clears it); the load
       // spends the hold, so the timer's late fire does nothing.
       const due = autoRetryDue(holdRef.current, performance.now());
       const action = resumeAction(retryOnVisible.current, inFlight.current, due);
       if (action.load) load(action.forceRefresh, action.isRetry);
+      // A load in flight was started in the old zone; the latest load wins.
+      else if (zoneChanged) load(false);
     };
     // The tracker hears each change before `resume` runs, so a retry started here doesn't count
     // the page as hidden after its own start.
@@ -650,6 +671,18 @@ export function useRecommendations(
       window.removeEventListener("pageshow", onPageShow);
     };
   }, [load]);
+
+  // A device in motion changes zone with the app open; most changes are seen on resume, and this
+  // catches the rest (a page that stays visible). A read is trivial, so it runs hidden too, and a
+  // change reloads, since today, the default day and `dayOver` are the device's.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (checkZone()) loadRef.current(false);
+    }, ZONE_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [checkZone]);
 
   // The auto-retry: when a hold that auto-retries ends, the load re-runs, or, if the page is hidden
   // then, it runs when the page is next visible (through the resume path above, as a fresh load).

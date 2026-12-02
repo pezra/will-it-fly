@@ -38,6 +38,15 @@ export function isTimeZone(value: string): boolean {
 }
 
 /**
+ * True when `a` and `b` are the same zone as Temporal sees it, so an alias ("Asia/Calcutta" for
+ * "Asia/Kolkata") or another case matches. Names are never compared as text.
+ */
+export function sameZone(a: TimeZone, b: TimeZone): boolean {
+  const t = Temporal.Instant.fromEpochMilliseconds(0);
+  return t.toZonedDateTimeISO(a).equals(t.toZonedDateTimeISO(b));
+}
+
+/**
  * One hour of exact time, to step a `ZonedDateTime` by, so a DST change still steps one real hour.
  * A `Duration` rather than `{ hours: 1 }`, which the polyfill parses on every call.
  */

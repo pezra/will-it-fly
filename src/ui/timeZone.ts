@@ -1,4 +1,4 @@
-import { isTimeZone, zoneAbbreviation } from "../core/time";
+import { isTimeZone, sameZone, zoneAbbreviation } from "../core/time";
 import { windowLabel } from "../core/scoring/windowFinder";
 import type { FlyingWindow } from "../core/scoring/windowFinder";
 import type { TimeZone } from "../core/time";
@@ -14,9 +14,21 @@ export function resolveDeviceZone(debugTz: string | undefined, resolved: string 
   return "UTC";
 }
 
-/** The device's time zone for this page load. Today is the device's date in it. */
+/**
+ * The device's time zone right now. Today is the device's date in it. The hook re-reads it when the
+ * app comes back to the foreground and hourly, since a device can change zone while the app is open.
+ */
 export function deviceTimeZone(debug: Pick<DebugParams, "tz">): TimeZone {
   return resolveDeviceZone(debug.tz, Temporal.Now.timeZoneId());
+}
+
+/**
+ * The zone to use after a re-read: the new one when it's a different zone from `current`, else
+ * `current` itself, so state doesn't change for the same zone under another name ("Asia/Calcutta").
+ */
+export function nextZone(current: TimeZone, debugTz: string | undefined, resolved: string | undefined): TimeZone {
+  const next = resolveDeviceZone(debugTz, resolved);
+  return sameZone(next, current) ? current : next;
 }
 
 /**
@@ -25,7 +37,7 @@ export function deviceTimeZone(debug: Pick<DebugParams, "tz">): TimeZone {
  * ("Asia/Calcutta" for Open-Meteo's "Asia/Kolkata").
  */
 export function zoneSuffix(time: Temporal.ZonedDateTime, deviceZone: TimeZone, locale?: string): string {
-  return time.withTimeZone(deviceZone).equals(time) ? "" : ` ${zoneAbbreviation(time, locale)}`;
+  return sameZone(time.timeZoneId, deviceZone) ? "" : ` ${zoneAbbreviation(time, locale)}`;
 }
 
 /**

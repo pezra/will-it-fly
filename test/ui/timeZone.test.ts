@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveDeviceZone, windowText, zoneSuffix } from "../../src/ui/timeZone";
+import { nextZone, resolveDeviceZone, windowText, zoneSuffix } from "../../src/ui/timeZone";
 import { zdt } from "../support/time";
 
 describe("resolveDeviceZone", () => {
@@ -52,5 +52,23 @@ describe("windowText", () => {
   it("takes the zone from the window", () => {
     // The same instants read in Denver, and labeled, for a device in Los Angeles.
     expect(windowText(windowIn("America/Denver"), "America/Los_Angeles", "en-US")).toBe("03:00\u201308:00 MDT");
+  });
+});
+
+describe("nextZone", () => {
+  it("returns the new zone when the device's zone changed", () => {
+    expect(nextZone("America/Denver", undefined, "America/Los_Angeles")).toBe("America/Los_Angeles");
+  });
+  it("returns the current zone itself for the same zone under another name", () => {
+    const current = "Asia/Kolkata";
+    expect(nextZone(current, undefined, "Asia/Calcutta")).toBe(current);
+    expect(nextZone("America/Denver", undefined, "america/denver")).toBe("America/Denver");
+  });
+  it("is pinned by a valid debug zone, whatever the device resolved", () => {
+    expect(nextZone("Europe/Zurich", "Europe/Zurich", "America/Denver")).toBe("Europe/Zurich");
+  });
+  it("falls back to UTC for an invalid resolved zone", () => {
+    expect(nextZone("America/Denver", undefined, "Mars/Base")).toBe("UTC");
+    expect(nextZone("America/Denver", undefined, undefined)).toBe("UTC");
   });
 });
