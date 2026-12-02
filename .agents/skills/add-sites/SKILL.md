@@ -15,7 +15,7 @@ description: Add flying sites to sites.json from a site guide (club pages, a Goo
 - RMHPA (`rmhpa/`): one page per site under https://www.rmhpa.org/flying-sites.
 - Pawnee (`pawnee/`): pawneeparagliding.com redirects to a My Map, `mid=1I8Q0FGZfJT_J_VO8GnWyizANwfYgwPu6`. Each folder is a site.
 - BHGC (`bhgc/`): one page per region, e.g. https://www.bhgc.org/sites/laketahoe-renoarea/index.html, with `#site_<slug>` anchors. Its data file, https://raw.githubusercontent.com/BHGC/website/master/content/sites/sites.dcf, has `WindDirections` the page doesn't show. `Requirements` are hang gliding ratings. HangGliding.org links block automated fetches.
-- Manual (`manual/`): sites the author gives directly. `sourceURL` is https://github.com/pezra/will-it-fly/blob/main/sites.json, and what the author gave goes in the curation notes.
+- Manual (`manual/`): sites the author gives directly. `sourceURL` is https://github.com/pezra/will-it-fly/blob/main/sites.json, and what the author gave goes in `curationNotes`.
 
 ## Sites
 
@@ -47,9 +47,9 @@ A kiting site is a park for ground handling. Add one only when the author gives 
   4. Nothing, and no clear slope or a knob that drops off on several sides (`also` in `terrain.py`): ask the author, with `ok` empty until they answer.
 
   Compass points are 22.5° apart: "best W-WNW" is ideal 270–292.5. "Works NE-E-SE" with no "best" is ok only. "Best with S" is ideal `{180, 180}`. Arcs go the short way. Record the reading in `directionsSource`.
-- Elevation, if missing: one call to `https://api.open-meteo.com/v1/elevation?latitude=a,b&longitude=x,y`, m × 3.28084, `"elevationSource": "open-meteo"`. If the source's elevation is over 150 ft from the terrain's (`!` in `terrain.py`), keep the source's and say so in the notes.
+- Elevation, if missing: one call to `https://api.open-meteo.com/v1/elevation?latitude=a,b&longitude=x,y`, m × 3.28084, `"elevationSource": "open-meteo"`. If the source's elevation is over 150 ft from the terrain's (`!` in `terrain.py`), keep the source's and say so in `curationNotes`.
 - Limits, if missing: `{ "minMph": 0, "maxMph": 15, "gustFactorMph": 5 }`, `"limitsSource": "default"`.
-- Rating, `soaring`, `xc`: only from the source or the author. Otherwise `"Unrated"`, and ask. Ratings for other sports (H for hang gliding) go in the notes, and the site stays Unrated. Author's calls go in the notes as "the author's (YYYY-MM-DD)".
+- Rating, `soaring`, `xc`: only from the source or the author. Otherwise `"Unrated"`, and ask. Ratings for other sports (H for hang gliding) go in the notes, and the site stays Unrated. Author's calls go in `curationNotes` as "the author's (YYYY-MM-DD)".
 - Seasonal closures aren't modeled: keep the site open and lead its notes with the closure.
 
 ## Terrain
@@ -67,11 +67,11 @@ python3 -I $S/terrain.py <scratch>/tiles launch <lat> <lon>     # estimates the 
 
 ## Writing
 
-Put the new sites in a JSON list, in key order, and run `python3 -I $S/append_sites.py sites.json <new>.json`. It writes them in the file's own formatting, refuses ids already there and sets `curatedOn`.
+Put the new sites in a JSON list, in key order (`curationNotes` right after `notes`), and run `python3 -I $S/append_sites.py sites.json <new>.json`. It writes them in the file's own formatting, refuses ids already there and sets `curatedOn`.
 
 ## Notes
 
-Pilot information first: closures, directions, hazards, access, camping. Then `Curation notes:` with every judgment call, what was derived or left out, and the source. Paraphrase.
+`notes` holds pilot information: closures, directions, hazards, ratings and skills, access, camping, local weather resources. It goes into the briefing prompt, so anything a pilot needs belongs here, and when a sentence could go either way, it stays in `notes`. `curationNotes` holds every judgment call, what was derived or left out, and the source, with no `Curation notes:` prefix. The site page shows it, and the briefing never sees it. Leave out either key when it would be empty. Paraphrase.
 
 ## Tests and docs
 

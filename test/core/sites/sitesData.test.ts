@@ -131,6 +131,13 @@ describe("sites.json", () => {
     }
   });
 
+  it("notesHaveNoCurationMarker", () => {
+    for (const site of sites) {
+      expect(site.notes ?? "", site.id).not.toContain("Curation notes:");
+      expect(site.curationNotes ?? "", site.id).not.toContain("Curation notes:");
+    }
+  });
+
   it("closedSites", () => {
     const closed = sites.filter((s) => s.status.state !== "open").map((s) => s.id).sort();
     expect(closed).toEqual(["rmhpa/blodgett-open-space", "rmhpa/copper-mountain", "rmhpa/wolcott"]);
@@ -160,7 +167,7 @@ describe("sites.json", () => {
     expect(arcsContain(buttes.directions.ok, 270)).toBe(false);
   });
 
-  // Judgment calls the author made on 2026-11-08 (see the notes in the JSON).
+  // Judgment calls the author made on 2026-11-08 (see the curationNotes in the JSON).
   it("authorDirectionDecisions", () => {
     function launch(id: string): Launch {
       const found = sites.flatMap((s) => s.launches).find((l) => l.id === id);
@@ -187,7 +194,7 @@ describe("sites.json", () => {
     expect(arcsContain(section15.ideal, 130)).toBe(true);
   });
 
-  // BHGC gives no direction for these, so they're terrain estimates from 2026-11-09 (see the notes in the JSON).
+  // BHGC gives no direction for these, so they're terrain estimates from 2026-11-09 (see the curationNotes in the JSON).
   it("bhgcTerrainDirections", () => {
     function launch(id: string): Launch {
       const found = sites.flatMap((s) => s.launches).find((l) => l.id === id);
