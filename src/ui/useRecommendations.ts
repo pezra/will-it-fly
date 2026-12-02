@@ -13,7 +13,7 @@ import { DayOutOfRangeError, getRecommendations } from "../core/recommendation/r
 import type { RecommendationResult } from "../core/recommendation/types";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { SiteKind } from "../core/sites/site";
-import { appSiteProvider } from "./useCatalog";
+import { appSiteProvider } from "./siteCatalog";
 import { containsSites, weatherLoadKey } from "../core/travel/inRange";
 import { sameDay } from "../core/time";
 import type { TimeZone } from "../core/time";

@@ -174,10 +174,6 @@ function parseSite(v: unknown, where: string, rejected: SiteRejection[]): Site {
   // Name the record by id once we know it, for clearer messages.
   const w = id === undefined ? where : `${where} (${id})`;
   if (present(o, "kind")) fail(`${w}.kind`, "a site's kind comes from its launches; set kind on each launch");
-  const idField = str(o, "id", w);
-  const name = str(o, "name", w);
-  const sourceURL = str(o, "sourceURL", w);
-  const status = parseStatus(o["status"], `${w}.status`);
   const launches = parseLaunches(o, w, rejected);
   const kites = launches.filter((l) => l.kind === "kite").length;
   if (kites > 0 && kites < launches.length) fail(`${w}.launches`, "mixes kite launches with foot or tow launches");
@@ -185,11 +181,11 @@ function parseSite(v: unknown, where: string, rejected: SiteRejection[]): Site {
   if (typeof trainingHill !== "boolean") fail(`${w}.trainingHill`, "expected a boolean");
   if (trainingHill === true && kites > 0) fail(`${w}.trainingHill`, "a kiting site can't be a training hill");
   const site: Site = {
-    id: idField,
-    name,
+    id: str(o, "id", w),
+    name: str(o, "name", w),
     kind: kites > 0 ? "kiting" : "flying",
-    sourceURL,
-    status,
+    sourceURL: str(o, "sourceURL", w),
+    status: parseStatus(o["status"], `${w}.status`),
     launches,
     limits: parseLimits(o["limits"], `${w}.limits`),
   };
