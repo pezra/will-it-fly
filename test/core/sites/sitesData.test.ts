@@ -69,6 +69,8 @@ describe("sites.json", () => {
   });
 
   it("everySiteHasALaunchWithPlausibleLocation", () => {
+    // A site's kind comes from its launches, so the JSON carries none.
+    for (const raw of rawSites.sites) expect("kind" in raw, raw.id).toBe(false);
     for (const site of sites) {
       expect(site.launches.length, site.id).toBeGreaterThan(0);
       for (const l of site.launches) {
@@ -215,7 +217,10 @@ describe("sites.json", () => {
   it("kitingSitesAreTheThreeParks", () => {
     expect(sites.filter((s) => s.kind === "kiting").map((s) => s.id).sort()).toEqual([...KITING_IDS].sort());
     for (const site of sites) {
-      if (!KITING_IDS.includes(site.id)) {
+      expect(site.launches.length, site.id).toBeGreaterThan(0);
+      const kiting = KITING_IDS.includes(site.id);
+      for (const launch of site.launches) expect(launch.kind, launch.id).toBe(kiting ? "kite" : "foot");
+      if (!kiting) {
         expect(site.kind, site.id).toBe("flying");
         expect(site.rating, site.id).toBeDefined();
       }
@@ -235,7 +240,7 @@ describe("sites.json", () => {
       }
     }
     // Curator-only fields aren't parsed, so this reads the raw JSON.
-    for (const site of rawSites.sites.filter((s) => "kind" in s && s.kind === "kiting")) {
+    for (const site of rawSites.sites.filter((s) => KITING_IDS.includes(s.id))) {
       expect(site.limitsSource, site.id).toBe("author");
     }
   });

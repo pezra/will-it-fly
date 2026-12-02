@@ -30,7 +30,7 @@ Follow the source's grouping, except:
 
 A kiting site is a park for ground handling. Add one only when the author gives it. It differs from a flying site in these ways:
 
-- `"kind": "kiting"` (after `name`) and no `rating`.
+- `"kind": "kite"` on the launch (after its `name`), no site-level `kind`, and no `rating`.
 - `limits`: `{ "minMph": 5, "idealMph": 8, "idealMaxMph": 12, "maxMph": 18 }` with `"limitsSource": "author"`, unless the author gives others. Leave out `gustFactorMph`, which kiting doesn't read.
 - No `soaring` or `xc`. Kiting ignores them, and `sitesData.test.ts` rejects them.
 - One launch, on the field. The directions are the wind directions the author gives, not a slope's facing, so don't run the terrain script, and ask if they're missing.
@@ -38,6 +38,7 @@ A kiting site is a park for ground handling. Add one only when the author gives 
 ## Launches
 
 - Ids: `<source>/<slug>`, `<site id>/<slug>`. Coordinates to 4 decimals.
+- `"kind": "foot"` on every launch, as the line after `name`. (Tow launches aren't supported yet.)
 - Names: the site's name only, as the source writes it. Don't add a region, even for a regional guide, since the drive time gives the context.
 - Directions:
   1. Explicit ok and ideal ranges as written.

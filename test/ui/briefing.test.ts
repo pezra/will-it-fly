@@ -138,7 +138,7 @@ describe("showsBriefing", () => {
     expect(showsBriefing(testSite(), false)).toBe(true);
   });
   it("hides for kiting parks, closed sites and a finished day", () => {
-    expect(showsBriefing(testSite({ kind: "kiting" }), false)).toBe(false);
+    expect(showsBriefing(testSite({ kind: "kiting", launches: [testLaunch({ kind: "kite" })] }), false)).toBe(false);
     expect(showsBriefing(testSite({ status: { state: "closed", reason: "x" } }), false)).toBe(false);
     expect(showsBriefing(testSite(), true)).toBe(false);
   });

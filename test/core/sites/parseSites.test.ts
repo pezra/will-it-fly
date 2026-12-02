@@ -226,6 +226,7 @@ describe("parseSites", () => {
     expect(north).toStrictEqual({
       id: "rmhpa/glenwood-lookout/north",
       name: "North Launch",
+      kind: "foot",
       coordinate: { latitude: 39.5428, longitude: -107.3003 },
       elevationFt: 7875,
       directions: { ok: [{ from: 330, to: 30 }], ideal: [{ from: 350, to: 10 }] },
@@ -255,25 +256,70 @@ describe("parseSites", () => {
   });
 
   describe("kind", () => {
-    it("defaults an absent or null kind to flying", () => {
-      expect(sitesOf(sampleJson)[0]?.kind).toBe("flying");
-      expect(sitesOf(broken(["sites", 0, "kind"], null))[0]?.kind).toBe("flying");
+    /** The sample with each of the first site's launches given the matching kind. */
+    function withKinds(...kinds: unknown[]): unknown {
+      const copy = JSON.parse(sample) as { sites: { launches: Record<string, unknown>[] }[] };
+      kinds.forEach((kind, i) => {
+        const launch = copy.sites[0]!.launches[i]!;
+        if (kind === undefined) delete launch["kind"];
+        else launch["kind"] = kind;
+      });
+      return copy;
+    }
+
+    it("reads a launch's kind", () => {
+      expect(sitesOf(sampleJson)[0]?.launches.map((l) => l.kind)).toEqual(["foot", "foot"]);
+      expect(sitesOf(withKinds("tow", "foot"))[0]?.launches.map((l) => l.kind)).toEqual(["tow", "foot"]);
     });
 
-    it("reads kiting", () => {
-      expect(sitesOf(broken(["sites", 0, "kind"], "kiting"))[0]?.kind).toBe("kiting");
-      expect(sitesOf(broken(["sites", 0, "kind"], "flying"))[0]?.kind).toBe("flying");
-    });
-
-    it("rejects any other kind", () => {
-      for (const bad of ["kite", "", 3, true, {}]) {
-        const j = broken(["sites", 0, "kind"], bad);
-        const { sites, rejected } = parseSites(j);
-        expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+    it("rejects a launch with no kind, an unknown kind or a non-string kind", () => {
+      for (const bad of [undefined, null, "winch", "", 3, true]) {
+        const { sites, rejected } = parseSites(withKinds(bad, "foot"));
+        expect(sites[0]?.launches.map((l) => l.id)).toEqual(["rmhpa/glenwood-lookout/south"]);
         expect(rejected).toHaveLength(1);
-        expect(rejected[0]).toMatchObject({ dropped: "site" });
-        expect(rejected[0]?.where).toMatch(/rmhpa\/glenwood-lookout\)\.kind/);
+        expect(rejected[0]).toMatchObject({ dropped: "launch" });
+        expect(rejected[0]?.where).toBe("sites[0] (rmhpa/glenwood-lookout).launches[0].kind");
       }
+    });
+
+    it("derives the site's kind from its launches", () => {
+      expect(sitesOf(withKinds("kite", "kite"))[0]?.kind).toBe("kiting");
+      expect(sitesOf(withKinds("foot", "foot"))[0]?.kind).toBe("flying");
+      expect(sitesOf(withKinds("foot", "tow"))[0]?.kind).toBe("flying");
+      expect(sitesOf(withKinds("tow", "foot"))[0]?.kind).toBe("flying");
+    });
+
+    it("rejects a site that mixes kite launches with foot or tow launches", () => {
+      for (const other of ["foot", "tow"]) {
+        for (const kinds of [["kite", other], [other, "kite"]]) {
+          const { sites, rejected } = parseSites(withKinds(...kinds));
+          expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+          expect(rejected).toMatchObject([{ dropped: "site" }]);
+          expect(rejected[0]?.where).toBe("sites[0] (rmhpa/glenwood-lookout).launches");
+        }
+      }
+    });
+
+    it("rejects a site-level kind", () => {
+      for (const bad of ["kiting", "flying"]) {
+        const { sites, rejected } = parseSites(broken(["sites", 0, "kind"], bad));
+        expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+        expect(rejected).toMatchObject([
+          { dropped: "site", problem: expect.stringContaining("set kind on each launch") as unknown },
+        ]);
+        expect(rejected[0]?.where).toBe("sites[0] (rmhpa/glenwood-lookout).kind");
+      }
+    });
+
+    it("calls a site with no launches flying", () => {
+      expect(sitesOf(broken(["sites", 0, "launches"], []))[0]?.kind).toBe("flying");
+    });
+
+    it("keeps a kite site's good launch when its other launch is rejected", () => {
+      const { sites, rejected } = parseSites(withKinds("kite", "winch"));
+      expect(sites[0]?.kind).toBe("kiting");
+      expect(sites[0]?.launches).toHaveLength(1);
+      expect(rejected).toMatchObject([{ dropped: "launch" }]);
     });
   });
 

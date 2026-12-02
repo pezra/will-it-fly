@@ -1,11 +1,11 @@
 import { isRecord } from "../isRecord";
-import { isSiteKind } from "./site";
+import { isLaunchKind } from "./site";
 import type {
   DegreeArc,
   DirectionRanges,
   Launch,
+  LaunchKind,
   Site,
-  SiteKind,
   SiteSoaring,
   SiteSource,
   SiteStatus,
@@ -123,6 +123,7 @@ function parseLaunch(v: unknown, where: string): Launch {
   const launch: Launch = {
     id: str(o, "id", where),
     name: str(o, "name", where),
+    kind: parseLaunchKind(o, where),
     coordinate: { latitude: num(c, "latitude", coordWhere), longitude: num(c, "longitude", coordWhere) },
     elevationFt: num(o, "elevationFt", where),
     directions: parseDirections(o["directions"], `${where}.directions`),
@@ -131,10 +132,9 @@ function parseLaunch(v: unknown, where: string): Launch {
   return launch;
 }
 
-function parseKind(o: Obj, where: string): SiteKind {
-  if (!present(o, "kind")) return "flying";
-  const kind = o["kind"];
-  if (!isSiteKind(kind)) fail(`${where}.kind`, `unknown site kind '${String(kind)}'`);
+function parseLaunchKind(o: Obj, where: string): LaunchKind {
+  const kind = str(o, "kind", where);
+  if (!isLaunchKind(kind)) fail(`${where}.kind`, `unknown launch kind '${kind}'`);
   return kind;
 }
 
@@ -173,13 +173,21 @@ function parseSite(v: unknown, where: string, rejected: SiteRejection[]): Site {
   const id = optStr(o, "id", where);
   // Name the record by id once we know it, for clearer messages.
   const w = id === undefined ? where : `${where} (${id})`;
+  if (present(o, "kind")) fail(`${w}.kind`, "a site's kind comes from its launches; set kind on each launch");
+  const idField = str(o, "id", w);
+  const name = str(o, "name", w);
+  const sourceURL = str(o, "sourceURL", w);
+  const status = parseStatus(o["status"], `${w}.status`);
+  const launches = parseLaunches(o, w, rejected);
+  const kites = launches.filter((l) => l.kind === "kite").length;
+  if (kites > 0 && kites < launches.length) fail(`${w}.launches`, "mixes kite launches with foot or tow launches");
   const site: Site = {
-    id: str(o, "id", w),
-    name: str(o, "name", w),
-    kind: parseKind(o, w),
-    sourceURL: str(o, "sourceURL", w),
-    status: parseStatus(o["status"], `${w}.status`),
-    launches: parseLaunches(o, w, rejected),
+    id: idField,
+    name,
+    kind: kites > 0 ? "kiting" : "flying",
+    sourceURL,
+    status,
+    launches,
     limits: parseLimits(o["limits"], `${w}.limits`),
   };
   if (optStr(o, "limitsSource", w)?.startsWith("default") === true) site.limitsDefaulted = true;
@@ -198,8 +206,10 @@ function parseSite(v: unknown, where: string, rejected: SiteRejection[]): Site {
 
 /**
  * Validates a `{ sites }` catalog and returns fresh Site objects. Each launch and site is parsed on
- * its own: a malformed launch is dropped from its site, and a malformed site (or one whose launches
- * were all dropped) is dropped from the catalog, each recorded in `rejected`.
+ * its own: a malformed launch is dropped from its site, and a malformed site (including one with a
+ * site-level `kind`, one mixing kite launches with foot or tow ones, or one whose launches were all
+ * dropped) is dropped from the catalog, each recorded in `rejected`. A site's kind is derived from
+ * its launches: kiting when they are all kite launches.
  * JSON-only fields (elevationSource, directionsSource, landingZones) are dropped, and
  * limitsSource is kept only as `limitsDefaulted`, set when it starts with "default".
  * Throws SiteDataError when the file isn't an object or has no `sites` array, and rethrows anything

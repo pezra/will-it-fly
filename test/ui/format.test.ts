@@ -156,8 +156,9 @@ describe("limitsLine", () => {
     expect(limitsLine(site, testLaunch())).toBe("5–18 mph, ideal 8–12 mph, gust factor 6 mph");
   });
   it("leaves the gust factor out of a kiting site", () => {
-    const site = testSite({ kind: "kiting", limits: { minMph: 5, idealMph: 8, idealMaxMph: 12, maxMph: 18 } });
-    expect(limitsLine(site, testLaunch())).toBe("5–18 mph, ideal 8–12 mph");
+    const launch = testLaunch({ kind: "kite" });
+    const site = testSite({ kind: "kiting", launches: [launch], limits: { minMph: 5, idealMph: 8, idealMaxMph: 12, maxMph: 18 } });
+    expect(limitsLine(site, launch)).toBe("5–18 mph, ideal 8–12 mph");
   });
 });
 
