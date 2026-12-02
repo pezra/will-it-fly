@@ -1,12 +1,14 @@
 import * as Sentry from "@sentry/browser";
 import {
   MAX_EVENTS_PER_LOAD,
+  catalogRejectionEvent,
   createEventCap,
   createVisibilityTracker,
   makeApiFailureReporter,
   makeBeforeSend,
   reportingEnabled,
 } from "./errorReporting";
+import type { SiteRejection } from "../core/sites/parseSites";
 import { setRequestListener } from "./transport";
 
 /** A DSN is public by design. Sentry's Allowed Domains setting keeps other sites from using it. */
@@ -75,4 +77,10 @@ export function isReporting(): boolean {
 
 export function reportError(error: unknown): void {
   if (reporting) Sentry.captureException(error);
+}
+
+export function reportCatalogRejections(rejected: readonly SiteRejection[]): void {
+  if (!reporting) return;
+  const { message, extra } = catalogRejectionEvent(rejected);
+  Sentry.captureMessage(message, { level: "warning", extra });
 }

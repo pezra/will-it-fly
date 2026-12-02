@@ -83,7 +83,7 @@ beforeAll(async () => {
     launches: [testLaunch({ id: `${FAR}/main`, coordinate: { latitude: 39.2777, longitude: -108.9943 } })],
   });
   flyingCatalog = [...(await fixtureSites()), far];
-  kitingCatalog = flyingCatalog.map((s): Site => (s.id === BOULDER ? { ...s, kind: "kiting" } : s));
+  kitingCatalog = flyingCatalog.map((s): Site => (s.id === BOULDER ? { ...s, kind: "kiting", launches: s.launches.map((l) => ({ ...l, kind: "kite" })) } : s));
 });
 
 afterEach(() => vi.restoreAllMocks());

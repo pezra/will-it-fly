@@ -1675,7 +1675,11 @@ describe("kiting sites", () => {
   // The perfect hour at a kiting site: 10 mph from 270 (in the ideal 8-12 mph and the ideal arc),
   // gust 12 at h and h+1 (factor 2), CAPE 100.
   const KITING_LIMITS: WindLimits = { minMph: 5, idealMph: 8, idealMaxMph: 12, maxMph: 18 };
-  const KITING: Partial<Site> = { kind: "kiting", limits: KITING_LIMITS };
+  const KITING: Partial<Site> = {
+    kind: "kiting",
+    launches: [testLaunch({ kind: "kite" })],
+    limits: KITING_LIMITS,
+  };
   const kite = (o: CtxOptions = {}, defaults?: ScoringDefaults): HourResult =>
     evalWith({ ...o, site: { ...KITING, ...o.site } }, defaults);
   /** The same input at a flying site with the kiting limits. */

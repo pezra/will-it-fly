@@ -35,7 +35,7 @@ function launchDirections(l: Launch): string {
 export function briefingPrompt(site: Site, day: Temporal.PlainDate): string {
   const launches = site.launches.map(
     (l) =>
-      `- ${l.name}: ${l.coordinate.latitude.toFixed(5)}, ${l.coordinate.longitude.toFixed(5)}, ${feet(l.elevationFt)}. ` +
+      `- ${l.name}${l.kind === "tow" ? " (tow launch)" : ""}: ${l.coordinate.latitude.toFixed(5)}, ${l.coordinate.longitude.toFixed(5)}, ${feet(l.elevationFt)}. ` +
       `${launchDirections(l)} ${launchLimits(site, l)}`,
   );
   const lines = [

@@ -105,8 +105,22 @@ describe("briefingPrompt", () => {
     for (const label of ["Site notes:", "Soaring:", "XC:"]) expect(bare).not.toContain(label);
   });
 
+  it("leaves out curation notes", () => {
+    const p = briefingPrompt(testSite({ curationNotes: "elevation from Open-Meteo" }), date("2026-11-16"));
+    expect(p).not.toContain("elevation from Open-Meteo");
+  });
+
   it("carries nothing of the app's verdict", () => {
     expect(prompt).not.toContain("P9");
+  });
+});
+
+describe("briefingPrompt tow launches", () => {
+  it("marks a tow launch's line and not a foot launch's", () => {
+    const site = testSite({ launches: [testLaunch({ name: "Ridge", kind: "foot" }), testLaunch({ name: "Field", kind: "tow" })] });
+    const lines = briefingPrompt(site, date("2026-06-01")).split("\n");
+    expect(lines.find((l) => l.startsWith("- Field"))).toMatch(/^- Field \(tow launch\): /);
+    expect(lines.find((l) => l.startsWith("- Ridge"))).toMatch(/^- Ridge: /);
   });
 });
 
@@ -138,7 +152,7 @@ describe("showsBriefing", () => {
     expect(showsBriefing(testSite(), false)).toBe(true);
   });
   it("hides for kiting parks, closed sites and a finished day", () => {
-    expect(showsBriefing(testSite({ kind: "kiting" }), false)).toBe(false);
+    expect(showsBriefing(testSite({ kind: "kiting", launches: [testLaunch({ kind: "kite" })] }), false)).toBe(false);
     expect(showsBriefing(testSite({ status: { state: "closed", reason: "x" } }), false)).toBe(false);
     expect(showsBriefing(testSite(), true)).toBe(false);
   });

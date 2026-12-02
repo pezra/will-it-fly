@@ -28,6 +28,9 @@ import {
   idealLabel,
   isHeld,
   launchFallbackNote,
+  launchKindLabel,
+  launchKindsLabel,
+  listLaunchKindsLabel,
   limitsLine,
   loadFailureMessage,
   loadingMoreLine,
@@ -156,8 +159,9 @@ describe("limitsLine", () => {
     expect(limitsLine(site, testLaunch())).toBe("5–18 mph, ideal 8–12 mph, gust factor 6 mph");
   });
   it("leaves the gust factor out of a kiting site", () => {
-    const site = testSite({ kind: "kiting", limits: { minMph: 5, idealMph: 8, idealMaxMph: 12, maxMph: 18 } });
-    expect(limitsLine(site, testLaunch())).toBe("5–18 mph, ideal 8–12 mph");
+    const launch = testLaunch({ kind: "kite" });
+    const site = testSite({ kind: "kiting", launches: [launch], limits: { minMph: 5, idealMph: 8, idealMaxMph: 12, maxMph: 18 } });
+    expect(limitsLine(site, launch)).toBe("5–18 mph, ideal 8–12 mph");
   });
 });
 
@@ -677,5 +681,38 @@ describe("retryNotice", () => {
       form: "failed",
       message: `Open-Meteo, the weather service, says: ${daily}`,
     });
+  });
+});
+
+describe("launch kind labels", () => {
+  const foot = testLaunch({ kind: "foot" });
+  const tow = testLaunch({ kind: "tow" });
+  const flying = (...launches: ReturnType<typeof testLaunch>[]) => testSite({ launches });
+
+  it("labels a site by its launches, in either order", () => {
+    expect(launchKindsLabel(flying(foot, foot))).toBe("Foot");
+    expect(launchKindsLabel(flying(tow))).toBe("Tow");
+    expect(launchKindsLabel(flying(foot, tow))).toBe("Foot & tow");
+    expect(launchKindsLabel(flying(tow, foot))).toBe("Foot & tow");
+  });
+
+  it("has no site label for a kiting site or one with no launches", () => {
+    const kite = testLaunch({ kind: "kite" });
+    expect(launchKindsLabel(testSite({ kind: "kiting", launches: [kite] }))).toBeUndefined();
+    expect(launchKindsLabel(flying())).toBeUndefined();
+  });
+
+  it("leaves all-foot sites unlabeled in the list", () => {
+    expect(listLaunchKindsLabel(flying(foot))).toBeUndefined();
+    expect(listLaunchKindsLabel(flying(tow))).toBe("Tow");
+    expect(listLaunchKindsLabel(flying(foot, tow))).toBe("Foot & tow");
+    expect(listLaunchKindsLabel(testSite({ kind: "kiting", launches: [testLaunch({ kind: "kite" })] }))).toBeUndefined();
+  });
+
+  it("labels each launch of a flying site, not a kiting site's", () => {
+    expect(launchKindLabel(flying(foot, tow), foot)).toBe("Foot");
+    expect(launchKindLabel(flying(foot, tow), tow)).toBe("Tow");
+    const kite = testLaunch({ kind: "kite" });
+    expect(launchKindLabel(testSite({ kind: "kiting", launches: [kite] }), kite)).toBeUndefined();
   });
 });

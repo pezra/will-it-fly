@@ -15,7 +15,7 @@ description: Add flying sites to sites.json from a site guide (club pages, a Goo
 - RMHPA (`rmhpa/`): one page per site under https://www.rmhpa.org/flying-sites.
 - Pawnee (`pawnee/`): pawneeparagliding.com redirects to a My Map, `mid=1I8Q0FGZfJT_J_VO8GnWyizANwfYgwPu6`. Each folder is a site.
 - BHGC (`bhgc/`): one page per region, e.g. https://www.bhgc.org/sites/laketahoe-renoarea/index.html, with `#site_<slug>` anchors. Its data file, https://raw.githubusercontent.com/BHGC/website/master/content/sites/sites.dcf, has `WindDirections` the page doesn't show. `Requirements` are hang gliding ratings. HangGliding.org links block automated fetches.
-- Manual (`manual/`): sites the author gives directly. `sourceURL` is https://github.com/pezra/will-it-fly/blob/main/sites.json, and what the author gave goes in the curation notes.
+- Manual (`manual/`): sites the person adding them gives directly, without a guide. `sourceURL` is https://github.com/pezra/will-it-fly/blob/main/sites.json. `curationNotes` starts "Added by <name> (YYYY-MM-DD)" and says what they gave.
 
 ## Sites
 
@@ -24,31 +24,32 @@ Follow the source's grouping, except:
 - Drive time uses a site's first launch. Launches far apart or with separate entrances are separate sites. Put the one nearest parking first.
 - `status` is per site, so a launch with its own closure is its own site.
 - A site's call comes from its best launch, so a launch with empty `ok` makes the whole site flyable in any wind. Keep uncurated launches out of curated sites.
-- Leave out training hills and tow sites as flying sites. A park for ground handling is a kiting site (below).
+- A training hill goes in as its own site with `"trainingHill": true`; the app hides it. A park for ground handling is a kiting site (below).
 
 ## Kiting sites
 
-A kiting site is a park for ground handling. Add one only when the author gives it. It differs from a flying site in these ways:
+A kiting site is a park for ground handling. Add one only when the person adding sites gives it. It differs from a flying site in these ways:
 
-- `"kind": "kiting"` (after `name`) and no `rating`.
-- `limits`: `{ "minMph": 5, "idealMph": 8, "idealMaxMph": 12, "maxMph": 18 }` with `"limitsSource": "author"`, unless the author gives others. Leave out `gustFactorMph`, which kiting doesn't read.
+- `"kind": "kite"` on the launch (after its `name`), no site-level `kind`, and no `rating`.
+- `limits`: `{ "minMph": 5, "idealMph": 8, "idealMaxMph": 12, "maxMph": 18 }` with `"limitsSource": "author"`, unless the person adding it gives others. Leave out `gustFactorMph`, which kiting doesn't read.
 - No `soaring` or `xc`. Kiting ignores them, and `sitesData.test.ts` rejects them.
-- One launch, on the field. The directions are the wind directions the author gives, not a slope's facing, so don't run the terrain script, and ask if they're missing.
+- One launch, on the field. The directions are the wind directions the person adding it gives, not a slope's facing, so don't run the terrain script, and ask if they're missing.
 
 ## Launches
 
 - Ids: `<source>/<slug>`, `<site id>/<slug>`. Coordinates to 4 decimals.
+- `"kind": "foot"` on every launch, as the line after `name`. Use `"kind": "tow"` for a tow launch. Its directions are the tow directions the source gives; if it gives none or says any wind, ask the person adding the site, with `ok` empty until they answer. Tow launches never go in `soaring.launchIds`.
 - Names: the site's name only, as the source writes it. Don't add a region, even for a regional guide, since the drive time gives the context.
 - Directions:
   1. Explicit ok and ideal ranges as written.
   2. Only an ideal range or a stated facing: `ok` = the facing (or the ideal's middle) ±45°.
   3. Nothing: the terrain facing, checked on the contours, `ok` ±45°, `ideal` ±15°.
-  4. Nothing, and no clear slope or a knob that drops off on several sides (`also` in `terrain.py`): ask the author, with `ok` empty until they answer.
+  4. Nothing, and no clear slope or a knob that drops off on several sides (`also` in `terrain.py`): ask the person adding the site, with `ok` empty until they answer.
 
   Compass points are 22.5° apart: "best W-WNW" is ideal 270–292.5. "Works NE-E-SE" with no "best" is ok only. "Best with S" is ideal `{180, 180}`. Arcs go the short way. Record the reading in `directionsSource`.
-- Elevation, if missing: one call to `https://api.open-meteo.com/v1/elevation?latitude=a,b&longitude=x,y`, m × 3.28084, `"elevationSource": "open-meteo"`. If the source's elevation is over 150 ft from the terrain's (`!` in `terrain.py`), keep the source's and say so in the notes.
+- Elevation, if missing: one call to `https://api.open-meteo.com/v1/elevation?latitude=a,b&longitude=x,y`, m × 3.28084, `"elevationSource": "open-meteo"`. If the source's elevation is over 150 ft from the terrain's (`!` in `terrain.py`), keep the source's and say so in `curationNotes`.
 - Limits, if missing: `{ "minMph": 0, "maxMph": 15, "gustFactorMph": 5 }`, `"limitsSource": "default"`.
-- Rating, `soaring`, `xc`: only from the source or the author. Otherwise `"Unrated"`, and ask. Ratings for other sports (H for hang gliding) go in the notes, and the site stays Unrated. Author's calls go in the notes as "the author's (YYYY-MM-DD)".
+- Rating, `soaring`, `xc`: only from the source or the person adding the site. Otherwise `"Unrated"`, and ask. Ratings for other sports (H for hang gliding) go in the notes, and the site stays Unrated. A person's calls are credited by name and date in `curationNotes` ("The soaring note is Peter Williams's (2026-11-09)."), and a `soaring` or `xc` note that is their call starts "<name> (YYYY-MM-DD): ".
 - Seasonal closures aren't modeled: keep the site open and lead its notes with the closure.
 
 ## Terrain
@@ -59,18 +60,18 @@ python3 -I $S/terrain.py <scratch>/tiles launch <lat> <lon>     # estimates the 
 ```
 
 - An estimated facing (`*`) is the biggest drop within 200 m of the pin. It's wrong about one time in four, often because the pin is on the ridgetop, so check it on the contours. `launch` mode prints the drop toward each compass point.
-- Its soaring suggestion is a question for the author, never a reason to set `soaring`.
+- Its soaring suggestion is a question for the person adding the site, never a reason to set `soaring`.
 - A face of 100 m or less needs about 10 mph for ridge lift: `idealMph` 12, and if it soars, `"soaring": {..., "minMph": 10}`.
 - `$S/otm_stitch.py <lat> <lon> <dir>` shows contours, turbines, power lines and roads.
-- Use User-Agent `will-it-fly site curation`. Never send the author's details.
+- Use User-Agent `will-it-fly site curation`. Never send that person's details.
 
 ## Writing
 
-Put the new sites in a JSON list, in key order, and run `python3 -I $S/append_sites.py sites.json <new>.json`. It writes them in the file's own formatting, refuses ids already there and sets `curatedOn`.
+Put the new sites in a JSON list, in key order (`curationNotes` right after `notes`), and run `python3 -I $S/append_sites.py sites.json <new>.json`. It writes them in the file's own formatting, refuses ids already there and sets `curatedOn`.
 
 ## Notes
 
-Pilot information first: closures, directions, hazards, access, camping. Then `Curation notes:` with every judgment call, what was derived or left out, and the source. Paraphrase.
+`notes` holds pilot information: closures, directions, hazards, ratings and skills, access, camping, local weather resources. It goes into the briefing prompt, so anything a pilot needs belongs here, and when a sentence could go either way, it stays in `notes`. `curationNotes` holds every judgment call, what was derived or left out, and the source, with no `Curation notes:` prefix. The site page shows it, and the briefing never sees it. Leave out either key when it would be empty. Paraphrase.
 
 ## Tests and docs
 
@@ -83,4 +84,4 @@ Pilot information first: closures, directions, hazards, access, camping. Then `C
 
 ## Report
 
-How launches were grouped, what was left out, every estimate, and every Unrated site. Ask about ratings, soaring and XC with each launch's terrain line, and about any direction left for the author.
+How launches were grouped, what was left out, every estimate, and every Unrated site. Ask about ratings, soaring and XC with each launch's terrain line, and about any direction left for the person adding the site.

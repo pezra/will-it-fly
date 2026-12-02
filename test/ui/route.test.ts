@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MODEL_NAMES } from "../../src/core/scoring/hourEvaluator";
 import type { ModelName } from "../../src/core/scoring/hourEvaluator";
 import { activeMode, listHref, parseRoute, resolveRoute, routeHref, siteHref } from "../../src/ui/route";
-import { testSite } from "../support/builders";
+import { testLaunch, testSite } from "../support/builders";
 import { date } from "../support/time";
 
 const IDS = ["rmhpa/crested-butte", "a?b", "50%/off", "a?b/c%d", "plain", "a b&c=d#e"];
@@ -117,7 +117,7 @@ describe("kite routes", () => {
 });
 
 describe("activeMode", () => {
-  const catalog = [testSite({ id: "fly" }), testSite({ id: "kite", kind: "kiting" })];
+  const catalog = [testSite({ id: "fly" }), testSite({ id: "kite", kind: "kiting", launches: [testLaunch({ kind: "kite" })] })];
 
   it("is the list's own mode, with or without the catalog", () => {
     expect(activeMode({ page: "list", mode: "flying" }, catalog)).toBe("flying");

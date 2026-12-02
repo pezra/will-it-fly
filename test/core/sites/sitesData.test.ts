@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { arcsContain, normalizedDegrees } from "../../../src/core/sites/degreeArc";
 import type { DegreeArc, Launch, Site, WindLimits } from "../../../src/core/sites/site";
-import { bundledSiteProvider, bundledSources } from "../../../src/core/sites/siteProvider";
+import { parseSites } from "../../../src/core/sites/parseSites";
+import { bundledSources } from "../../../src/core/sites/siteProvider";
 import rawSites from "../../../sites.json";
 
 /** Sanity checks on the real curated sites.json. */
-const sites: Site[] = await bundledSiteProvider().sites();
+const catalog = parseSites(rawSites);
+const sites: Site[] = catalog.sites;
 
 function allLimits(site: Site): WindLimits[] {
   return [site.limits, ...site.launches.flatMap((l) => (l.limits === undefined ? [] : [l.limits]))];
@@ -32,6 +34,11 @@ function arcMidpoint(arc: DegreeArc): number {
 const KITING_IDS = ["manual/circle-park", "manual/foothills-community-park", "manual/carstens-park"];
 
 describe("sites.json", () => {
+  it("has no rejected records", () => {
+    const lines = catalog.rejected.map((r) => `${r.dropped}: ${r.where}: ${r.problem}`);
+    expect(lines).toEqual([]);
+  });
+
   it("hasAll38SitesWithUniqueIds", () => {
     expect(sites.length).toBe(38);
     expect(new Set(sites.map((s) => s.id)).size).toBe(sites.length);
@@ -62,6 +69,8 @@ describe("sites.json", () => {
   });
 
   it("everySiteHasALaunchWithPlausibleLocation", () => {
+    // A site's kind comes from its launches, so the JSON carries none.
+    for (const raw of rawSites.sites) expect("kind" in raw, raw.id).toBe(false);
     for (const site of sites) {
       expect(site.launches.length, site.id).toBeGreaterThan(0);
       for (const l of site.launches) {
@@ -122,6 +131,13 @@ describe("sites.json", () => {
     }
   });
 
+  it("notesHaveNoCurationMarker", () => {
+    for (const site of sites) {
+      expect(site.notes ?? "", site.id).not.toContain("Curation notes:");
+      expect(site.curationNotes ?? "", site.id).not.toContain("Curation notes:");
+    }
+  });
+
   it("closedSites", () => {
     const closed = sites.filter((s) => s.status.state !== "open").map((s) => s.id).sort();
     expect(closed).toEqual(["rmhpa/blodgett-open-space", "rmhpa/copper-mountain", "rmhpa/wolcott"]);
@@ -151,7 +167,7 @@ describe("sites.json", () => {
     expect(arcsContain(buttes.directions.ok, 270)).toBe(false);
   });
 
-  // Judgment calls the author made on 2026-11-08 (see the notes in the JSON).
+  // Judgment calls Peter Williams made on 2026-11-08 (see the curationNotes in the JSON).
   it("authorDirectionDecisions", () => {
     function launch(id: string): Launch {
       const found = sites.flatMap((s) => s.launches).find((l) => l.id === id);
@@ -178,7 +194,7 @@ describe("sites.json", () => {
     expect(arcsContain(section15.ideal, 130)).toBe(true);
   });
 
-  // BHGC gives no direction for these, so they're terrain estimates from 2026-11-09 (see the notes in the JSON).
+  // BHGC gives no direction for these, so they're terrain estimates from 2026-11-09 (see the curationNotes in the JSON).
   it("bhgcTerrainDirections", () => {
     function launch(id: string): Launch {
       const found = sites.flatMap((s) => s.launches).find((l) => l.id === id);
@@ -208,10 +224,26 @@ describe("sites.json", () => {
   it("kitingSitesAreTheThreeParks", () => {
     expect(sites.filter((s) => s.kind === "kiting").map((s) => s.id).sort()).toEqual([...KITING_IDS].sort());
     for (const site of sites) {
-      if (!KITING_IDS.includes(site.id)) {
+      expect(site.launches.length, site.id).toBeGreaterThan(0);
+      const kiting = KITING_IDS.includes(site.id);
+      for (const launch of site.launches) {
+        expect(kiting ? ["kite"] : ["foot", "tow"], launch.id).toContain(launch.kind);
+      }
+      if (!kiting) {
         expect(site.kind, site.id).toBe("flying");
         expect(site.rating, site.id).toBeDefined();
       }
+    }
+  });
+
+  it("towLaunchesNeverSoar", () => {
+    // Ridge lift counts every launch when launchIds is absent, so a soaring site with a tow launch
+    // must list its soaring launches, and never a tow one.
+    for (const site of sites) {
+      const tow = site.launches.filter((l) => l.kind === "tow").map((l) => l.id);
+      if (site.soaring === undefined || tow.length === 0) continue;
+      expect(site.soaring.launchIds, site.id).toBeDefined();
+      for (const id of tow) expect(site.soaring.launchIds, site.id).not.toContain(id);
     }
   });
 
@@ -228,12 +260,12 @@ describe("sites.json", () => {
       }
     }
     // Curator-only fields aren't parsed, so this reads the raw JSON.
-    for (const site of rawSites.sites.filter((s) => "kind" in s && s.kind === "kiting")) {
+    for (const site of rawSites.sites.filter((s) => KITING_IDS.includes(s.id))) {
       expect(site.limitsSource, site.id).toBe("author");
     }
   });
 
-  // The author's directions from issue #14 (2026-11-11). Circle Park's arcs wrap through north.
+  // Peter Williams's directions from issue #14 (2026-11-11). Circle Park's arcs wrap through north.
   it("kitingParkDirections", () => {
     const circle = launchById("manual/circle-park/field").directions;
     expect(arcsContain(circle.ok, 0)).toBe(true);

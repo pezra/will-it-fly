@@ -13,7 +13,7 @@ import { DayOutOfRangeError, getRecommendations } from "../core/recommendation/r
 import type { RecommendationResult } from "../core/recommendation/types";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { SiteKind } from "../core/sites/site";
-import { bundledSiteProvider } from "../core/sites/siteProvider";
+import { appSiteProvider } from "./siteCatalog";
 import { containsSites, weatherLoadKey } from "../core/travel/inRange";
 import { sameDay } from "../core/time";
 import type { TimeZone } from "../core/time";
@@ -468,7 +468,7 @@ export function useRecommendations(
   }, []);
   const deps = useMemo(
     () => ({
-      siteProvider: bundledSiteProvider(),
+      siteProvider: appSiteProvider,
       transport: fetchTransport,
       baseURL: debug.baseURL,
       // Built once here: creating it also removes the old one-blob cache.

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   apiFailure,
+  catalogRejectionEvent,
+  MAX_REPORTED_REJECTIONS,
   createApiFailureFilter,
   createEventCap,
   createVisibilityTracker,
@@ -431,5 +433,26 @@ describe("makeApiFailureReporter", () => {
     report(requestReport({ status: 503 }));
     report(requestReport({ status: 200 }));
     expect(calls[0]![1]).toMatchObject({ extra: { earlier_ok: 0 } });
+  });
+});
+
+describe("catalogRejectionEvent", () => {
+  const one = { where: "sites[3].launches[1].directions", problem: "not a list", dropped: "launch" as const };
+  it("namesTheCatalogAndTextsOneRejection", () => {
+    const event = catalogRejectionEvent([one]);
+    expect(event.message).toBe("Site catalog has rejected records");
+    expect(event.extra).toEqual({
+      count: 1,
+      rejected: ["sites[3].launches[1].directions: not a list (launch dropped)"],
+    });
+  });
+  it("countsAllButListsTheFirstFew", () => {
+    const event = catalogRejectionEvent(Array.from({ length: 25 }, () => one));
+    expect(event.extra.count).toBe(25);
+    expect(event.extra.rejected).toHaveLength(MAX_REPORTED_REJECTIONS);
+  });
+  it("cutsLongEntries", () => {
+    const event = catalogRejectionEvent([{ ...one, problem: "x".repeat(500) }]);
+    expect(event.extra.rejected[0]).toHaveLength(200);
   });
 });

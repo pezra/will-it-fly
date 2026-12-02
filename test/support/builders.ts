@@ -19,6 +19,7 @@ export function testLaunch(overrides: Partial<Launch> = {}): Launch {
   return {
     id: "test/site/launch",
     name: "Test launch",
+    kind: "foot",
     coordinate: { latitude: 39.5, longitude: -106 },
     elevationFt: PERFECT_LAUNCH_ELEVATION_M / METERS_PER_FOOT,
     directions: { ok: [], ideal: [] },

@@ -16,6 +16,7 @@
         {
           "id": "rmhpa/glenwood-lookout/north",
           "name": "North Launch",
+          "kind": "foot",
           "coordinate": { "latitude": 39.5428, "longitude": -107.3003 },
           "elevationFt": 7875,
           "elevationSource": "open-meteo",
@@ -29,6 +30,7 @@
         {
           "id": "rmhpa/glenwood-lookout/south",
           "name": "South Launch",
+          "kind": "foot",
           "coordinate": { "latitude": 39.5400, "longitude": -107.3000 },
           "elevationFt": 7800,
           "directions": {
@@ -50,6 +52,7 @@
         {
           "id": "rmhpa/wolcott/main",
           "name": "Main",
+          "kind": "foot",
           "coordinate": { "latitude": 39.7, "longitude": -106.7 },
           "elevationFt": 7000,
           "directions": { "ok": [], "ideal": [] }
