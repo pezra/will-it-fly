@@ -1,15 +1,27 @@
 import bundledSites from "../../../sites.json";
 import { parseSites, parseSources } from "./parseSites";
+import type { SiteRejection } from "./parseSites";
 import type { Site, SiteSource } from "./site";
 
 export interface SiteProvider {
   sites(): Promise<Site[]>;
 }
 
-/** Serves the curated catalog, validating it at runtime. A malformed catalog rejects. */
-export function bundledSiteProvider(json: unknown = bundledSites): SiteProvider {
+/**
+ * Serves the curated catalog, validating it at runtime. A malformed record is dropped, and
+ * `onRejected` hears about the dropped records, when there are any. A catalog that isn't a
+ * `{ sites: [...] }` object rejects.
+ */
+export function bundledSiteProvider(
+  json: unknown = bundledSites,
+  onRejected?: (rejected: SiteRejection[]) => void,
+): SiteProvider {
   return {
-    sites: async () => parseSites(json),
+    sites: async () => {
+      const { sites, rejected } = parseSites(json);
+      if (rejected.length > 0) onRejected?.(rejected);
+      return sites;
+    },
   };
 }
 

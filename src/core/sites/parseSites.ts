@@ -13,18 +13,34 @@ import type {
   WindLimits,
 } from "./site";
 
-/** Thrown for malformed site data. The message names the record and field path. */
+/** Thrown for malformed site data. `where` is the record and field path, `problem` what's wrong with it. */
 export class SiteDataError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(
+    readonly where: string,
+    readonly problem: string,
+  ) {
+    super(`${where}: ${problem}`);
     this.name = "SiteDataError";
   }
+}
+
+/** A record `parseSites` dropped, and what it dropped: one launch, or the whole site. */
+export interface SiteRejection {
+  where: string;
+  problem: string;
+  dropped: "launch" | "site";
+}
+
+/** What `parseSites` could read, and the records it dropped. */
+export interface ParsedCatalog {
+  sites: Site[];
+  rejected: SiteRejection[];
 }
 
 type Obj = Record<string, unknown>;
 
 function fail(where: string, problem: string): never {
-  throw new SiteDataError(`${where}: ${problem}`);
+  throw new SiteDataError(where, problem);
 }
 
 function obj(v: unknown, where: string): Obj {
@@ -136,7 +152,23 @@ function parseSoaring(v: unknown, where: string): SiteSoaring {
   return soaring;
 }
 
-function parseSite(v: unknown, where: string): Site {
+/** Parses each launch on its own, recording a malformed one in `rejected` and skipping it. */
+function parseLaunches(o: Obj, where: string, rejected: SiteRejection[]): Launch[] {
+  const raw = arr(o, "launches", where);
+  const launches: Launch[] = [];
+  raw.forEach((l, i) => {
+    try {
+      launches.push(parseLaunch(l, `${where}.launches[${i}]`));
+    } catch (e) {
+      if (!(e instanceof SiteDataError)) throw e;
+      rejected.push({ where: e.where, problem: e.problem, dropped: "launch" });
+    }
+  });
+  if (raw.length > 0 && launches.length === 0) fail(`${where}.launches`, "every launch was rejected");
+  return launches;
+}
+
+function parseSite(v: unknown, where: string, rejected: SiteRejection[]): Site {
   const o = obj(v, where);
   const id = optStr(o, "id", where);
   // Name the record by id once we know it, for clearer messages.
@@ -147,7 +179,7 @@ function parseSite(v: unknown, where: string): Site {
     kind: parseKind(o, w),
     sourceURL: str(o, "sourceURL", w),
     status: parseStatus(o["status"], `${w}.status`),
-    launches: arr(o, "launches", w).map((l, i) => parseLaunch(l, `${w}.launches[${i}]`)),
+    launches: parseLaunches(o, w, rejected),
     limits: parseLimits(o["limits"], `${w}.limits`),
   };
   if (optStr(o, "limitsSource", w)?.startsWith("default") === true) site.limitsDefaulted = true;
@@ -165,17 +197,27 @@ function parseSite(v: unknown, where: string): Site {
 }
 
 /**
- * Validates a `{ curatedOn?, sites }` catalog and returns fresh Site objects.
+ * Validates a `{ sites }` catalog and returns fresh Site objects. Each launch and site is parsed on
+ * its own: a malformed launch is dropped from its site, and a malformed site (or one whose launches
+ * were all dropped) is dropped from the catalog, each recorded in `rejected`.
  * JSON-only fields (elevationSource, directionsSource, landingZones) are dropped, and
  * limitsSource is kept only as `limitsDefaulted`, set when it starts with "default".
- * Throws SiteDataError on a malformed record.
+ * Throws SiteDataError when the file isn't an object or has no `sites` array, and rethrows anything
+ * that isn't a SiteDataError.
  */
-export function parseSites(json: unknown): Site[] {
+export function parseSites(json: unknown): ParsedCatalog {
   const top = obj(json, "catalog");
-  if (present(top, "curatedOn") && typeof top["curatedOn"] !== "string") {
-    fail("catalog.curatedOn", "expected a string");
-  }
-  return arr(top, "sites", "catalog").map((s, i) => parseSite(s, `sites[${i}]`));
+  const sites: Site[] = [];
+  const rejected: SiteRejection[] = [];
+  arr(top, "sites", "catalog").forEach((s, i) => {
+    try {
+      sites.push(parseSite(s, `sites[${i}]`, rejected));
+    } catch (e) {
+      if (!(e instanceof SiteDataError)) throw e;
+      rejected.push({ where: e.where, problem: e.problem, dropped: "site" });
+    }
+  });
+  return { sites, rejected };
 }
 
 /**

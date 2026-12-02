@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 import sample from "../../fixtures/sites-sample.json?raw";
 import { DEFAULT_WIND_LIMITS, elevationM } from "../../../src/core/sites/site";
 import { bundledSiteProvider } from "../../../src/core/sites/siteProvider";
-import { parseSites, parseSources, SiteDataError } from "../../../src/core/sites/parseSites";
+import { parseSites, parseSources, SiteDataError, type SiteRejection } from "../../../src/core/sites/parseSites";
 
 const sampleJson: unknown = JSON.parse(sample);
 
 function provider() {
   return bundledSiteProvider(sampleJson);
+}
+
+/** The sites `parseSites` kept. */
+function sitesOf(json: unknown) {
+  return parseSites(json).sites;
 }
 
 type Path = (string | number)[];
@@ -55,6 +60,21 @@ describe("bundledSiteProvider", () => {
     await expect(bundledSiteProvider("nope").sites()).rejects.toBeInstanceOf(SiteDataError);
   });
 
+  it("tells onRejected about dropped records, and keeps the rest", async () => {
+    const calls: SiteRejection[][] = [];
+    const j = broken(["sites", 0, "status"], { state: "ajar" });
+    const sites = await bundledSiteProvider(j, (r) => calls.push(r)).sites();
+    expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject([{ dropped: "site", where: expect.stringContaining("status") as string }]);
+  });
+
+  it("does not call onRejected for a clean catalog", async () => {
+    const calls: SiteRejection[][] = [];
+    await bundledSiteProvider(sampleJson, (r) => calls.push(r)).sites();
+    expect(calls).toEqual([]);
+  });
+
   it("defaultLimits", () => {
     expect(DEFAULT_WIND_LIMITS).toStrictEqual({ minMph: 0, maxMph: 15, gustFactorMph: 5 });
     expect(DEFAULT_WIND_LIMITS.idealMph).toBeUndefined();
@@ -62,54 +82,123 @@ describe("bundledSiteProvider", () => {
 });
 
 describe("parseSites", () => {
-  it("rejects a missing launches", () => {
-    const j = broken(["sites", 0, "launches"]);
-    expect(() => parseSites(j)).toThrow(SiteDataError);
-    expect(() => parseSites(j)).toThrow(/launches/);
+  it("rejects a site with a missing launches", () => {
+    const { sites, rejected } = parseSites(broken(["sites", 0, "launches"]));
+    expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.dropped).toBe("site");
+    expect(rejected[0]?.where).toMatch(/rmhpa\/glenwood-lookout\)\.launches/);
+  });
+
+  it("keeps a site given an empty launches", () => {
+    const { sites, rejected } = parseSites(broken(["sites", 0, "launches"], []));
+    expect(rejected).toEqual([]);
+    expect(sites[0]?.launches).toEqual([]);
   });
 
   it("parses a missing rating as undefined", () => {
-    const sites = parseSites(broken(["sites", 0, "rating"]));
+    const sites = sitesOf(broken(["sites", 0, "rating"]));
     expect(sites[0]?.rating).toBeUndefined();
     expect(sites[1]?.rating).toBe("P2");
   });
 
-  it("rejects a bad status state", () => {
-    const j = broken(["sites", 0, "status"], { state: "ajar" });
-    expect(() => parseSites(j)).toThrow(/status/);
-    expect(() => parseSites(j)).toThrow(/ajar/);
+  it("rejects a site with a bad status state", () => {
+    const { sites, rejected } = parseSites(broken(["sites", 0, "status"], { state: "ajar" }));
+    expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({ dropped: "site" });
+    expect(rejected[0]?.where).toMatch(/status/);
+    expect(rejected[0]?.problem).toMatch(/ajar/);
   });
 
-  it("rejects a non-numeric arc bound", () => {
+  it("rejects a site with bad limits, and no other", () => {
+    const { sites, rejected } = parseSites(broken(["sites", 1, "limits", "maxMph"], "windy"));
+    expect(sites.map((x) => x.id)).toEqual(["rmhpa/glenwood-lookout"]);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({ dropped: "site" });
+    expect(rejected[0]?.where).toMatch(/limits\.maxMph/);
+  });
+
+  it("drops a malformed launch and keeps the site's good one", () => {
     const j = broken(["sites", 0, "launches", 0, "directions", "ok", 0, "to"], "north");
-    expect(() => parseSites(j)).toThrow(/directions\.ok\[0\]\.to/);
+    const { sites, rejected } = parseSites(j);
+    expect(sites.map((x) => x.id)).toEqual(["rmhpa/glenwood-lookout", "rmhpa/wolcott"]);
+    expect(sites[0]?.launches.map((l) => l.id)).toEqual(["rmhpa/glenwood-lookout/south"]);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({ dropped: "launch" });
+    expect(rejected[0]?.where).toMatch(/launches\[0\]\.directions\.ok\[0\]\.to/);
   });
 
-  it("names the record in the message", () => {
-    const j = broken(["sites", 1, "name"]);
-    expect(() => parseSites(j)).toThrow(/rmhpa\/wolcott/);
+  it("drops a site whose only launch is malformed, recording both", () => {
+    const j = broken(["sites", 1, "launches", 0, "name"], 5);
+    const { sites, rejected } = parseSites(j);
+    expect(sites.map((x) => x.id)).toEqual(["rmhpa/glenwood-lookout"]);
+    expect(rejected.map((r) => r.dropped)).toEqual(["launch", "site"]);
+    expect(rejected[0]?.where).toMatch(/rmhpa\/wolcott\)\.launches\[0\]\.name/);
+    expect(rejected[1]?.where).toMatch(/rmhpa\/wolcott\)\.launches/);
+    expect(rejected[1]?.problem).toMatch(/every launch was rejected/);
+  });
+
+  it("drops a launch that isn't an object", () => {
+    const { sites, rejected } = parseSites(broken(["sites", 0, "launches", 1], 7));
+    expect(sites[0]?.launches).toHaveLength(1);
+    expect(rejected).toMatchObject([{ dropped: "launch" }]);
+  });
+
+  it("names the record in the rejection", () => {
+    const { rejected } = parseSites(broken(["sites", 1, "name"]));
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.where).toMatch(/rmhpa\/wolcott/);
+  });
+
+  it("has no rejections for a clean catalog", () => {
+    expect(parseSites(sampleJson).rejected).toEqual([]);
   });
 
   it("rejects a malformed top level", () => {
     expect(() => parseSites(null)).toThrow(SiteDataError);
     expect(() => parseSites({ sites: "x" })).toThrow(/sites/);
-    expect(() => parseSites({ curatedOn: 5, sites: [] })).toThrow(/curatedOn/);
+    expect(() => parseSites({ sites: 3 })).toThrow(SiteDataError);
+  });
+
+  it("no longer checks curatedOn", () => {
+    expect(parseSites({ curatedOn: 3, sites: [] })).toEqual({ sites: [], rejected: [] });
+  });
+
+  it("carries where and problem on a SiteDataError", () => {
+    try {
+      parseSites(null);
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(SiteDataError);
+      expect(e).toMatchObject({ where: "catalog", problem: "expected an object", message: "catalog: expected an object" });
+    }
+  });
+
+  it("rethrows an error that isn't a SiteDataError", () => {
+    const site = { ...(sampleJson as { sites: Record<string, unknown>[] }).sites[0] };
+    Object.defineProperty(site, "name", {
+      get() {
+        throw new TypeError("boom");
+      },
+    });
+    expect(() => parseSites({ sites: [site] })).toThrow(TypeError);
   });
 
   it("defaults a closed status without a reason to Closed", () => {
     const j = broken(["sites", 1, "status"], { state: "closed" });
-    expect(parseSites(j)[1]?.status).toEqual({ state: "closed", reason: "Closed" });
+    expect(sitesOf(j)[1]?.status).toEqual({ state: "closed", reason: "Closed" });
   });
 
   it("treats null optionals as absent", () => {
     const j = broken(["sites", 0, "notes"], null);
     const k = broken(["sites", 0, "limits", "idealMph"], null);
-    expect("notes" in parseSites(j)[0]!).toBe(false);
-    expect("idealMph" in parseSites(k)[0]!.limits).toBe(false);
+    expect("notes" in sitesOf(j)[0]!).toBe(false);
+    expect("idealMph" in sitesOf(k)[0]!.limits).toBe(false);
   });
 
   it("drops JSON-only fields", () => {
-    const north = parseSites(sampleJson)[0]?.launches[0];
+    const north = sitesOf(sampleJson)[0]?.launches[0];
     expect(north).toStrictEqual({
       id: "rmhpa/glenwood-lookout/north",
       name: "North Launch",
@@ -126,7 +215,7 @@ describe("parseSites", () => {
   });
 
   it("decodesSoaringAndXc", () => {
-    const sites = parseSites({
+    const sites = sitesOf({
       sites: [
         {
           ...(sampleJson as { sites: Record<string, unknown>[] }).sites[0],
@@ -137,71 +226,75 @@ describe("parseSites", () => {
     });
     expect(sites[0]?.soaring).toEqual({ notes: "n", minMph: 9, launchIds: ["a"] });
     expect(sites[0]?.xc).toEqual({ notes: "x" });
-    expect(() => parseSites(broken(["sites", 0, "soaring"], {}))).toThrow(SiteDataError);
+    const bad = parseSites(broken(["sites", 0, "soaring"], {}));
+    expect(bad.rejected).toMatchObject([{ dropped: "site" }]);
   });
 
   describe("kind", () => {
     it("defaults an absent or null kind to flying", () => {
-      expect(parseSites(sampleJson)[0]?.kind).toBe("flying");
-      expect(parseSites(broken(["sites", 0, "kind"], null))[0]?.kind).toBe("flying");
+      expect(sitesOf(sampleJson)[0]?.kind).toBe("flying");
+      expect(sitesOf(broken(["sites", 0, "kind"], null))[0]?.kind).toBe("flying");
     });
 
     it("reads kiting", () => {
-      expect(parseSites(broken(["sites", 0, "kind"], "kiting"))[0]?.kind).toBe("kiting");
-      expect(parseSites(broken(["sites", 0, "kind"], "flying"))[0]?.kind).toBe("flying");
+      expect(sitesOf(broken(["sites", 0, "kind"], "kiting"))[0]?.kind).toBe("kiting");
+      expect(sitesOf(broken(["sites", 0, "kind"], "flying"))[0]?.kind).toBe("flying");
     });
 
     it("rejects any other kind", () => {
       for (const bad of ["kite", "", 3, true, {}]) {
         const j = broken(["sites", 0, "kind"], bad);
-        expect(() => parseSites(j)).toThrow(SiteDataError);
-        expect(() => parseSites(j)).toThrow(/rmhpa\/glenwood-lookout\)\.kind/);
+        const { sites, rejected } = parseSites(j);
+        expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
+        expect(rejected).toHaveLength(1);
+        expect(rejected[0]).toMatchObject({ dropped: "site" });
+        expect(rejected[0]?.where).toMatch(/rmhpa\/glenwood-lookout\)\.kind/);
       }
     });
   });
 
   describe("idealMaxMph", () => {
     it("is read next to idealMph, on a site or a launch", () => {
-      const site = parseSites(broken(["sites", 0, "limits", "idealMaxMph"], 12))[0];
+      const site = sitesOf(broken(["sites", 0, "limits", "idealMaxMph"], 12))[0];
       expect(site?.limits).toStrictEqual({ minMph: 0, idealMph: 8, idealMaxMph: 12, maxMph: 15, gustFactorMph: 7 });
 
       const launchLimits = { minMph: 3, idealMph: 5, idealMaxMph: 9, maxMph: 12 };
-      const onLaunch = parseSites(broken(["sites", 0, "launches", 1, "limits"], launchLimits))[0];
+      const onLaunch = sitesOf(broken(["sites", 0, "launches", 1, "limits"], launchLimits))[0];
       expect(onLaunch?.launches[1]?.limits).toStrictEqual(launchLimits);
     });
 
     it("is absent when the JSON has none, or has null", () => {
-      expect("idealMaxMph" in parseSites(sampleJson)[0]!.limits).toBe(false);
+      expect("idealMaxMph" in sitesOf(sampleJson)[0]!.limits).toBe(false);
       const j = broken(["sites", 0, "limits", "idealMaxMph"], null);
-      expect("idealMaxMph" in parseSites(j)[0]!.limits).toBe(false);
+      expect("idealMaxMph" in sitesOf(j)[0]!.limits).toBe(false);
     });
 
     it("accepts idealMaxMph equal to idealMph", () => {
       const j = broken(["sites", 0, "limits", "idealMaxMph"], 8);
-      expect(parseSites(j)[0]?.limits.idealMaxMph).toBe(8);
+      expect(sitesOf(j)[0]?.limits.idealMaxMph).toBe(8);
     });
 
     it("rejects idealMaxMph below idealMph", () => {
       const j = broken(["sites", 0, "limits", "idealMaxMph"], 7.9);
-      expect(() => parseSites(j)).toThrow(SiteDataError);
-      expect(() => parseSites(j)).toThrow(/limits\.idealMaxMph/);
+      expect(parseSites(j).rejected).toMatchObject([{ dropped: "site" }]);
+      expect(parseSites(j).rejected[0]?.where).toMatch(/limits\.idealMaxMph/);
     });
 
     it("rejects idealMaxMph without idealMph", () => {
       const j = broken(["sites", 1, "limits", "idealMaxMph"], 12);
-      expect(() => parseSites(j)).toThrow(SiteDataError);
-      expect(() => parseSites(j)).toThrow(/rmhpa\/wolcott\)\.limits\.idealMaxMph/);
+      expect(parseSites(j).rejected).toMatchObject([{ dropped: "site" }]);
+      expect(parseSites(j).rejected[0]?.where).toMatch(/rmhpa\/wolcott\)\.limits\.idealMaxMph/);
     });
 
     it("rejects a non-numeric idealMaxMph", () => {
       const j = broken(["sites", 0, "limits", "idealMaxMph"], "12");
-      expect(() => parseSites(j)).toThrow(/limits\.idealMaxMph/);
+      expect(parseSites(j).rejected[0]?.where).toMatch(/limits\.idealMaxMph/);
     });
   });
 });
 
 describe("parseSites limitsSource", () => {
-  const flagged = (source?: string) => parseSites(broken(["sites", 0, "limitsSource"], source))[0]!.limitsDefaulted;
+  const flagged = (source?: string) => sitesOf(broken(["sites", 0, "limitsSource"], source))[0]!.limitsDefaulted;
 
   it("flags limits the curator defaulted", () => {
     expect(flagged("default")).toBe(true);

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { arcsContain, normalizedDegrees } from "../../../src/core/sites/degreeArc";
 import type { DegreeArc, Launch, Site, WindLimits } from "../../../src/core/sites/site";
-import { bundledSiteProvider, bundledSources } from "../../../src/core/sites/siteProvider";
+import { parseSites } from "../../../src/core/sites/parseSites";
+import { bundledSources } from "../../../src/core/sites/siteProvider";
 import rawSites from "../../../sites.json";
 
 /** Sanity checks on the real curated sites.json. */
-const sites: Site[] = await bundledSiteProvider().sites();
+const catalog = parseSites(rawSites);
+const sites: Site[] = catalog.sites;
 
 function allLimits(site: Site): WindLimits[] {
   return [site.limits, ...site.launches.flatMap((l) => (l.limits === undefined ? [] : [l.limits]))];
@@ -32,6 +34,11 @@ function arcMidpoint(arc: DegreeArc): number {
 const KITING_IDS = ["manual/circle-park", "manual/foothills-community-park", "manual/carstens-park"];
 
 describe("sites.json", () => {
+  it("has no rejected records", () => {
+    const lines = catalog.rejected.map((r) => `${r.dropped}: ${r.where}: ${r.problem}`);
+    expect(lines).toEqual([]);
+  });
+
   it("hasAll38SitesWithUniqueIds", () => {
     expect(sites.length).toBe(38);
     expect(new Set(sites.map((s) => s.id)).size).toBe(sites.length);

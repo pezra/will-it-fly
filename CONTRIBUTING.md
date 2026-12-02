@@ -99,7 +99,7 @@ The rules are in `src/core/scoring/hourEvaluator.ts`, and every threshold and we
 
 ## Site data
 
-Sites live in `sites.json`, curated by hand from the guides in its `sources` list. Each source has an `id`, a `name` the footer credits it by, and a `url` whose host matches its sites' `sourceURL`s. The `manual` source is for sites the author added directly. `parseSites` validates the file when it loads, and `test/core/sites/sitesData.test.ts` checks it for plausible values.
+Sites live in `sites.json`, curated by hand from the guides in its `sources` list. Each source has an `id`, a `name` the footer credits it by, and a `url` whose host matches its sites' `sourceURL`s. The `manual` source is for sites the author added directly. `parseSites` validates the file when it loads. It drops a malformed launch or site and reports it, so one bad record doesn't break the app. `test/core/sites/sitesData.test.ts` fails on any rejection, and checks the file for plausible values.
 
 Each site has an `id` (`<source>/<slug>`, where the source is a `sources` id), `name`, optional `kind`, `sourceURL`, optional `rating`, `status` (`{"state": "open"}` or `{"state": "closed", "reason": "..."}`), site-level PG `limits` in mph (`minMph`, `idealMph`, `idealMaxMph`, `maxMph`, `gustFactorMph`), optional `notes`, and `launches`. Each launch has an `id` (`<site id>/<slug>`), `name`, `coordinate`, `elevationFt`, `directions` and optional `limits` that replace the site's.
 
