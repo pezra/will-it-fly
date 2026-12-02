@@ -2,6 +2,32 @@
 
 Architectural decisions that would be costly to reverse. Newest first.
 
+## A bad site record is dropped and reported, not fatal (2026-12-02, `36-site-flags`)
+
+`parseSites` parses each launch and site on its own. A malformed launch is dropped from its site, a malformed site (or one left with no launches) from the catalog, and each is returned as a rejection naming the record and field. Only a file with no site list fails. The app parses the catalog once per page load and sends the rejections to the console and to Sentry as one warning, with the count and the first 20. The data test fails on any rejection, so the bundled file stays clean. Harvested sites (#34) will have bad records, and one bad field used to cost a pilot every site.
+
+### Rejected
+- Dropping the whole site for one bad launch. Its other launches are still good data.
+- One Sentry event per rejection. A broken harvest would use the 25-event cap and crowd out real errors.
+- Showing rejections in the app. A pilot can't act on them.
+
+## How a launch is flown is on the launch, and a site's kind follows from it (2026-12-02, `36-site-flags`)
+
+Every launch has a required `kind`, `foot`, `tow` or `kite`. A site's kind is no longer in `sites.json`: it is kiting when all its launches are kite launches and flying otherwise, and a site mixing the two is rejected, so scoring, the modes and the site page stay per site. Training hills go in `sites.json` with `"trainingHill": true` and `bundledSiteProvider` leaves them out, so they're kept for later without being shown. Tow launches are labeled and scored like foot launches. A site needing checking is still one with an empty `ok`; there is no separate provisional flag, so a fully populated harvested site gets the same calls as a curated one.
+
+### Rejected
+- A separate `launchType` beside the site's `kind`. Two fields for one question.
+- Splitting a mixed kite and flying site into two sites when parsing. No site needs it yet, and the JSON shape allows it later (noted on #34).
+- Grouping launches into sites by proximity when loading. Ids would change when a launch is added, and curated grouping follows entrances, closures and shared LZs.
+- A `provisional` flag. It says what an empty `ok` already says.
+
+## Pilot notes and curation notes are separate fields (2026-12-02, `36-site-flags`)
+
+`notes` holds what a pilot needs and goes into the briefing prompt. `curationNotes` holds how the data was taken from the guide, credited by name and date; the site page shows it and the briefing never does. Mixed together, the AI read our derivations as the guide's facts, which the briefing decision rules out.
+
+### Rejected
+- `curationNotes` on launches too. Launch provenance already has `directionsSource` and `elevationSource`, and a second place for it would drift.
+
 ## A site's hours are in its own zone, and today is the device's date (2026-12-02, `35-local-time-zones`)
 
 Each forecast is requested with `timezone=auto` and explicit dates, and carries the IANA zone Open-Meteo resolves for its point. Daylight, windows and the hourly table read in that zone, labeled with its abbreviation only when it isn't the device's. "Today" is the device's date, from a zone core is handed the way it's handed `now`, re-read on resume and hourly. The default day follows the nearest loaded site. Pinning everything to Denver read Reno's windows an hour off and got today wrong outside Mountain time, and a pilot plans in the site's local hours. Usage analytics still count Denver days, so their history stays comparable.
@@ -81,6 +107,8 @@ The conditions briefing hands a site-day to Claude or ChatGPT with a prompt buil
 - Detecting placeholder limits by comparing with `DEFAULT_WIND_LIMITS`. A guide can publish the same numbers.
 
 ## Sites have a kind, and Kite mode is in the list URL (2026-11-11, `14-kiting-sites`)
+
+(Updated 2026-12-02, `36-site-flags`: the kind is now derived from the launches' kinds, not set on the site.)
 
 A site in `sites.json` is `"kind": "flying"` (the default) or `"kiting"`, and its kind decides how it is scored, wherever it is shown. Kiting parks are scored on surface wind and gusts only, with the gust rules in `SCORING_DEFAULTS`. The mode only chooses which kind a list shows. Kite lists are `#/kite` and `#/kite/<date>`, and site pages have no mode in their URL, because the site's kind gives it. Nothing saves the mode on the device. The weather load is keyed by the list's mode like the model, and a site page loads with no mode. Kite has its own radius (`kiteMinutes`) in `willItFly.travel.v1`.
 
