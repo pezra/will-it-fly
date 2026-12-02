@@ -1,8 +1,6 @@
 import { expect } from "vitest";
-
-// Node 24 has no unflagged Temporal. Install the polyfill only where it's missing, so the suite
-// runs natively once Node ships it.
-if (typeof Temporal === "undefined") await import("temporal-polyfill/global");
+// Node 24 has no unflagged Temporal. The polyfill uses the native one where there is one.
+import "temporal-polyfill/global";
 
 /** The Temporal classes whose values `equals` compares. `Duration` has only `compare`. */
 const COMPARABLE = [
