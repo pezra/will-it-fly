@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { arcsContain, normalizedDegrees } from "../../../src/core/sites/degreeArc";
 import type { DegreeArc, Launch, Site, WindLimits } from "../../../src/core/sites/site";
+import { sourceProblem } from "../../../src/core/sites/buildSiteTiles";
 import { parseSites } from "../../../src/core/sites/parseSites";
 import { bundledSources } from "../../../src/core/sites/siteProvider";
 import { catalogJson, regionFiles, sourcesFile } from "../../support/catalog";
@@ -20,7 +21,6 @@ function allLimits(site: Site): WindLimits[] {
 }
 
 const sources = bundledSources(sourcesFile());
-const sourceHosts = new Map(sources.map((s) => [s.id, new URL(s.url).host]));
 
 function inRange(x: number, lo: number, hi: number): boolean {
   return x >= lo && x <= hi;
@@ -51,9 +51,7 @@ describe("site data", () => {
     const launchIds = sites.flatMap((s) => s.launches.map((l) => l.id));
     expect(new Set(launchIds).size).toBe(launchIds.length);
     for (const site of sites) {
-      const prefix = site.id.split("/")[0] ?? "";
-      expect([...sourceHosts.keys()], site.id).toContain(prefix);
-      expect(new URL(site.sourceURL).host, site.id).toBe(sourceHosts.get(prefix));
+      expect(sourceProblem(site.id, site.sourceURL, sources), site.id).toBeUndefined();
       for (const launch of site.launches) {
         expect(launch.id.startsWith(`${site.id}/`), launch.id).toBe(true);
       }
