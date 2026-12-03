@@ -4,22 +4,28 @@ import type { TimeZone } from "../core/time";
 import { ResultBadge } from "./CallBadge";
 import { siteHref } from "./route";
 import { windowText } from "./timeZone";
-import { cautionLine, confidenceLabel, driveLabel, listLaunchKindsLabel, miles } from "./format";
+import { cautionLine, confidenceLabel, distance as formatDistance, driveLabel, listLaunchKindsLabel, reasonText } from "./format";
+import type { UnitSystem } from "./unitSettings";
 
-/** `day` is the route's day (undefined for the default) and `model` its model, so the detail link keeps both. */
+/**
+ * `day` is the route's day (undefined for the default) and `model` its model, so the detail link
+ * keeps both. Distances and reasons are in `units`.
+ */
 export function SiteRow({
   rec,
   day,
   model,
   deviceZone,
+  units,
 }: {
   rec: SiteRecommendation;
   day: Temporal.PlainDate | undefined;
   model: ModelName;
   deviceZone: TimeZone;
+  units: UnitSystem;
 }) {
   const { site, best } = rec;
-  const miLabel = miles(rec.distanceM);
+  const miLabel = formatDistance(rec.distanceM, units);
   const distance =
     rec.driveTime === undefined
       ? miLabel
@@ -32,9 +38,9 @@ export function SiteRow({
     status.state === "closed"
       ? status.reason
       : best === undefined
-        ? rec.mainReason?.text
+        ? rec.mainReason && reasonText(rec.mainReason, units)
         : undefined;
-  const cautions = cautionLine(best?.window.cautions ?? []);
+  const cautions = cautionLine(best?.window.cautions ?? [], units);
   const highGusts = best?.window.warnings.some((r) => r.kind === "highGusts") ?? false;
 
   return (

@@ -14,6 +14,16 @@ Curated sites live in one file per ISO 3166-2 region under `sites/`. The build v
 - Adaptive tiles, such as a quadtree. More moving parts, and the grid size is one constant whose output lives only in a deploy, so it can change later.
 - The cell in site ids. Ids are in URLs, cache keys and usage paths, and a coordinate fix would break them.
 
+## Reasons carry values, and the UI words them in the pilot's units (2026-12-02, `37-metric-units`)
+
+A `Reason` is its kind, its severity and the values its wording needs, such as `{ windMph, maxMph }` or a storm's `by` time, in the scorer's units. The scorer writes no text. `reasonText` in the UI words a reason in mph, feet and miles or km/h, meters and kilometers, from a setting stored on the device that defaults from the device's region. Scoring, `SCORING_DEFAULTS`, the site data under `sites/` and the Open-Meteo requests stay in mph and feet. Metric units are display only (#37), and the worldwide sites of #34 bring pilots outside the US.
+
+### Rejected
+- Passing the units into `evaluateHour`. Scoring would depend on a display setting, and switching units would mean re-scoring every site.
+- Converting the scorer, the defaults and the site data to metric. A large change to the rules a pilot checks the README against, for no change in the calls.
+- Rewriting the text with a regex on "mph" and "ft". Brittle, and it breaks on the next reason someone words differently.
+- The units in the URL, like the model. A shared link should keep what it shows, not how the reader likes to read numbers.
+
 ## A bad site record is dropped and reported, not fatal (2026-12-02, `36-site-flags`)
 
 `parseSites` parses each launch and site on its own. A malformed launch is dropped from its site, a malformed site (or one left with no launches) from the catalog, and each is returned as a rejection naming the record and field. Only a file with no site list fails. The app parses the catalog once per page load and sends the rejections to the console and to Sentry as one warning, with the count and the first 20. The data test fails on any rejection, so the bundled file stays clean. Harvested sites (#34) will have bad records, and one bad field used to cost a pilot every site.

@@ -1,6 +1,6 @@
 import type { FetchFailureKind } from "../forecast/fetchFailure";
 import type { ModelHour } from "../forecast/models";
-import type { HourResult, ModelName, ReasonKind, Severity } from "../scoring/hourEvaluator";
+import type { HourResult, ModelName, Reason } from "../scoring/hourEvaluator";
 import type { FlyingWindow } from "../scoring/windowFinder";
 import type { Launch, Site } from "../sites/site";
 import type { DriveTime } from "../travel/driveTime";
@@ -9,11 +9,7 @@ import type { DriveTime } from "../travel/driveTime";
  * Why a site has no window. Mostly an hour-level reason, but "no flyable hour" has no `ReasonKind`
  * (and shouldn't: it never appears on an hour), so it is a kind of its own here.
  */
-export interface MainReason {
-  kind: ReasonKind | "noFlyableHour";
-  severity: Severity;
-  text: string;
-}
+export type MainReason = Reason | { kind: "noFlyableHour"; severity: "info" };
 
 /** One model's result for an hour (after the storm look-ahead) and the forecast hour it came from. */
 export interface ModelRow {

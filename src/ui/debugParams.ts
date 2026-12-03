@@ -7,6 +7,7 @@ import { isTimeZone } from "../core/time";
  *
  *   ?now=<ISO 8601>       pretend it is this time (a fixed clock), with an offset or Z
  *   ?tz=<IANA zone>       pretend the device is in this time zone (e.g. Europe/Zurich)
+ *   ?lang=<language tag>  pretend the device's language is this (e.g. de-CH), for the default units
  *   ?base=<URL>           Open-Meteo base URL (e.g. an unreachable host, to force a fetch failure)
  *   ?routeBase=<URL>      OSRM base URL (e.g. an unreachable host, to force estimated drive times)
  *   ?lat=..&lon=..        fake location
@@ -15,6 +16,7 @@ import { isTimeZone } from "../core/time";
 export interface DebugParams {
   now?: Temporal.Instant;
   tz?: string;
+  lang?: string;
   baseURL?: string;
   routeBaseURL?: string;
   location?: Coordinate;
@@ -40,6 +42,12 @@ export function parseDebugParams(search: string): DebugParams {
     else console.warn(`Ignoring ?tz=${tz}: not a time zone`);
   }
 
+  const lang = params.get("lang");
+  if (lang !== null) {
+    if (isLanguageTag(lang)) debug.lang = lang;
+    else console.warn(`Ignoring ?lang=${lang}: not a language tag`);
+  }
+
   const base = params.get("base");
   if (base !== null && base !== "") debug.baseURL = base;
 
@@ -63,4 +71,14 @@ export function parseDebugParams(search: string): DebugParams {
 /** The debug params for this page load: always empty outside `npm run dev`. */
 export function currentDebugParams(): DebugParams {
   return import.meta.env.DEV ? parseDebugParams(window.location.search) : {};
+}
+
+/** True for a well-formed BCP 47 language tag, such as "de-CH". */
+function isLanguageTag(text: string): boolean {
+  try {
+    new Intl.Locale(text);
+    return true;
+  } catch {
+    return false;
+  }
 }

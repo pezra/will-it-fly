@@ -1,7 +1,8 @@
 import type { DegreeArc, Launch, Site } from "../core/sites/site";
 import { formatLongDate } from "../core/time";
 import { compass } from "../core/units";
-import { arcLabel, arcsLabel, feet, limitsLine } from "./format";
+import { arcLabel, arcsLabel, elevation, limitsLine } from "./format";
+import type { UnitSystem } from "./unitSettings";
 
 const PLACEHOLDER_NOTE = " (the site guide publishes no limits; these are this app's placeholder defaults)";
 
@@ -18,9 +19,9 @@ function guideIdealLabel(ideal: readonly DegreeArc[]): string {
 }
 
 /** The launch's wind limits, flagged when they're the curator's placeholder defaults. */
-function launchLimits(site: Site, l: Launch): string {
+function launchLimits(site: Site, l: Launch, units: UnitSystem): string {
   const note = l.limits === undefined && site.limitsDefaulted === true ? PLACEHOLDER_NOTE : "";
-  return `Wind limits ${limitsLine(site, l)}${note}.`;
+  return `Wind limits ${limitsLine(site, l, units)}${note}.`;
 }
 
 function launchDirections(l: Launch): string {
@@ -29,14 +30,15 @@ function launchDirections(l: Launch): string {
 }
 
 /**
- * The prompt that asks an AI chat for its own conditions briefing for a site and day. It takes only
- * the site and the day, so nothing of the app's call, window or score can reach it.
+ * The prompt that asks an AI chat for its own conditions briefing for a site and day, in the
+ * pilot's `units`. It takes only the site and the day, so nothing of the app's call, window or
+ * score can reach it.
  */
-export function briefingPrompt(site: Site, day: Temporal.PlainDate): string {
+export function briefingPrompt(site: Site, day: Temporal.PlainDate, units: UnitSystem): string {
   const launches = site.launches.map(
     (l) =>
-      `- ${l.name}${l.kind === "tow" ? " (tow launch)" : ""}: ${l.coordinate.latitude.toFixed(5)}, ${l.coordinate.longitude.toFixed(5)}, ${feet(l.elevationFt)}. ` +
-      `${launchDirections(l)} ${launchLimits(site, l)}`,
+      `- ${l.name}${l.kind === "tow" ? " (tow launch)" : ""}: ${l.coordinate.latitude.toFixed(5)}, ${l.coordinate.longitude.toFixed(5)}, ${elevation(l.elevationFt, units)}. ` +
+      `${launchDirections(l)} ${launchLimits(site, l, units)}`,
   );
   const lines = [
     `I'm a paraglider pilot planning to fly ${site.name} on ${formatLongDate(day)}. Give me a weather and conditions briefing for that site and day.`,
@@ -52,7 +54,7 @@ export function briefingPrompt(site: Site, day: Temporal.PlainDate): string {
     "- the best time window to fly, if any",
     "- go or no-go, with your reasoning",
     "",
-    "Give times in the site's local time.",
+    `Give times in the site's local time, ${units === "metric" ? "wind in km/h and heights in meters" : "wind in mph and heights in feet"}.`,
     "",
     `Site: ${site.name}`,
     `Source: ${site.sourceURL}`,

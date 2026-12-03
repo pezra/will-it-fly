@@ -24,6 +24,7 @@ import type { DegreeArc, Launch, Site, WindLimits } from "../../../src/core/site
 import { DEFAULT_WIND_LIMITS, elevationM } from "../../../src/core/sites/site";
 import { appSites } from "../../support/catalog";
 import { DENVER, formatHour } from "../../../src/core/time";
+import { NEIGHBOR_DISTANCE_M } from "../../../src/core/forecast/openMeteoClient";
 import { METERS_PER_FOOT } from "../../../src/core/units";
 import {
   PERFECT_LAUNCH_ELEVATION_M,
@@ -33,6 +34,11 @@ import {
 import type { HourBuilder } from "../../support/hourBuilder";
 import { FLYING_ONLY_KINDS, TEST_LIMITS, kinds, testLaunch, testSite } from "../../support/builders";
 import { zdt } from "../../support/time";
+
+/** "15:00": the hour a storms-coming reason names, in its own zone. */
+function stormHour(reason: { by: Temporal.ZonedDateTime } | undefined): string | undefined {
+  return reason === undefined ? undefined : formatHour(reason.by);
+}
 
 const d = SCORING_DEFAULTS;
 const sites: Site[] = appSites();
@@ -511,7 +517,7 @@ describe("boundaries", () => {
 
   it("not-ideal says the direction is only OK", () => {
     const r = evalWith({ hour: hourWith((h) => (h.windDir = 240)) });
-    expect(r.reasons.find((reason) => reason.kind === "directionNotIdeal")?.text).toBe("wind direction only OK");
+    expect(r.reasons.find((reason) => reason.kind === "directionNotIdeal")).toEqual({ kind: "directionNotIdeal", severity: "caution" });
   });
 
   it("at light wind, ideal gets the bonus and not-ideal is a caution", () => {
@@ -706,7 +712,7 @@ describe("nil handling", () => {
     });
     expect(r.call).toBe("good");
     expect(kinds(r)).toEqual(kinds(PERFECT));
-    expect(r.reasons.filter((x) => /gust/i.test(x.text))).toEqual([]);
+    expect(r.reasons.filter((x) => /gust/i.test(x.kind))).toEqual([]);
   });
 
   it("a gust present in only one of h and h+1 is still checked for the warning", () => {
@@ -892,7 +898,7 @@ describe("high gusts warning", () => {
     expect(kinds(at).filter((k) => k !== "highGusts")).toEqual(kinds(PERFECT));
     const warning = at.reasons.find((x) => x.kind === "highGusts");
     expect(warning?.severity).toBe("warning");
-    expect(warning?.text).toMatch(/^high gusts possible/);
+    expect(warning?.gustFactorMph).toBeGreaterThan(0);
     expect(at.call).toBe("good");
     expect(at.score).toBe(PERFECT.score);
     expect(kinds(evalWith({ hour: hourWith((h) => (h.gustMph = 27.9)) }))).not.toContain("highGusts");
@@ -964,7 +970,7 @@ describe("neighbor check, mixed cases", () => {
     const r = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors });
     expect(r.call).toBe("noGo");
     const reason = r.reasons.find((x) => x.kind === "neighborWindStrong");
-    expect(reason?.text).toContain("5 mi S: N 12 mph (RRFS)");
+    expect(reason).toMatchObject({ distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 180, wind: { speedMph: 12, dirDeg: 0 }, model: "rrfs" });
   });
 
   it("uses RRFS even when ECMWF disagrees and RRFS is calm", () => {
@@ -981,7 +987,7 @@ describe("neighbor check, mixed cases", () => {
     const center: NeighborSample = { ecmwf: nw(10, 270), rrfs: nw(undefined, 270) };
     const r = evalWith({ neighborCenter: center, neighbors });
     const reason = r.reasons.find((x) => x.kind === "neighborWindStrong");
-    expect(reason?.text).toContain("5 mi E: N 12 mph (ECMWF)");
+    expect(reason).toMatchObject({ distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 90, wind: { speedMph: 12, dirDeg: 0 }, model: "ecmwf" });
   });
 
   it("falls back to ECMWF when every RRFS neighbor is undefined", () => {
@@ -991,7 +997,7 @@ describe("neighbor check, mixed cases", () => {
       ecmwf: p.bearingDeg === 0 ? nw(8, 350) : p.ecmwf,
     }));
     const r = evalWith({ neighbors });
-    expect(r.reasons.find((x) => x.kind === "neighborWind")?.text).toContain("(ECMWF)");
+    expect(r.reasons.find((x) => x.kind === "neighborWind")?.model).toBe("ecmwf");
   });
 
   it("skips undefined RRFS neighbors and still checks the others", () => {
@@ -1003,7 +1009,7 @@ describe("neighbor check, mixed cases", () => {
     });
     const r = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors });
     expect(r.call).toBe("noGo");
-    expect(r.reasons.find((x) => x.kind === "neighborWindStrong")?.text).toContain("5 mi W: E 15 mph (RRFS)");
+    expect(r.reasons.find((x) => x.kind === "neighborWindStrong")).toMatchObject({ distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 270, wind: { speedMph: 15, dirDeg: 90 }, model: "rrfs" });
   });
 
   it("names the worst neighbor", () => {
@@ -1014,7 +1020,7 @@ describe("neighbor check, mixed cases", () => {
     });
     const r = evalWith({ neighbors });
     expect(r.reasons.filter((x) => x.kind === "neighborWind")).toHaveLength(1);
-    expect(r.reasons.find((x) => x.kind === "neighborWind")?.text).toContain("5 mi S: N 8 mph");
+    expect(r.reasons.find((x) => x.kind === "neighborWind")).toMatchObject({ distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 180, wind: { speedMph: 8, dirDeg: 355 } });
   });
 
   it("all undefined gives n/a", () => {
@@ -1079,10 +1085,10 @@ describe("off-direction wind nearby", () => {
 
   it("names the neighbor, the same way for both tiers", () => {
     expect(offReasons(off(nw(8, 320)))).toEqual([
-      { kind: "neighborOffDirection", severity: "caution", text: "off-direction wind 5 mi S: NW 8 mph" },
+      { kind: "neighborOffDirection", severity: "caution", distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 180, wind: { speedMph: 8, dirDeg: 320 } },
     ]);
     expect(offReasons(off(nw(12, 0)))).toEqual([
-      { kind: "neighborOffDirectionStrong", severity: "noGo", text: "off-direction wind 5 mi S: N 12 mph" },
+      { kind: "neighborOffDirectionStrong", severity: "noGo", distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 180, wind: { speedMph: 12, dirDeg: 0 } },
     ]);
   });
 
@@ -1131,7 +1137,7 @@ describe("off-direction wind nearby", () => {
     // A center opposite the neighbor trips the inconsistency rule too. Both reasons show.
     const opposite = off(nw(12, 0), { neighborCenter: { ecmwf: nw(10, 180), rrfs: nw(10, 180) } });
     expect(kinds(opposite)).toContain("neighborWindStrong");
-    expect(offReasons(opposite).map((x) => x.text)).toEqual(["off-direction wind 5 mi S: N 12 mph"]);
+    expect(offReasons(opposite)).toEqual([{ kind: "neighborOffDirectionStrong", severity: "noGo", distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 180, wind: { speedMph: 12, dirDeg: 0 } }]);
   });
 
   it("applies when the launch wind is calm", () => {
@@ -1171,7 +1177,7 @@ describe("off-direction wind nearby", () => {
     it("falls back to ECMWF when the RRFS center is missing, flagging an off ECMWF neighbor", () => {
       const r = evalWith({ neighborCenter: center, neighbors: ecmwfNeighborAt(180, nw(12, 0)) });
       expect(r.call).toBe("noGo");
-      expect(offReasons(r).map((x) => x.text)).toEqual(["off-direction wind 5 mi S: N 12 mph"]);
+      expect(offReasons(r)).toEqual([{ kind: "neighborOffDirectionStrong", severity: "noGo", distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 180, wind: { speedMph: 12, dirDeg: 0 } }]);
     });
 
     it("gives no reason with no center on either model", () => {
@@ -1193,14 +1199,14 @@ describe("off-direction wind nearby", () => {
     });
     expect(noGoFirst.call).toBe("noGo");
     expect(offReasons(noGoFirst)).toEqual([
-      { kind: "neighborOffDirectionStrong", severity: "noGo", text: "off-direction wind 5 mi E: NNW 12 mph" },
+      { kind: "neighborOffDirectionStrong", severity: "noGo", distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 90, wind: { speedMph: 12, dirDeg: 346 } },
     ]);
     const farthest = evalWith({
       neighborCenter: QUIET_CENTER,
       neighbors: neighborsWith("rrfs", { 0: nw(8, 320), 180: nw(8, 0) }),
     });
     expect(offReasons(farthest)).toEqual([
-      { kind: "neighborOffDirection", severity: "caution", text: "off-direction wind 5 mi S: N 8 mph" },
+      { kind: "neighborOffDirection", severity: "caution", distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: 180, wind: { speedMph: 8, dirDeg: 0 } },
     ]);
   });
 
@@ -1285,14 +1291,14 @@ describe("the other model sees storms", () => {
     const r = evalWith({ model: "rrfs", other: { hour: stormy, next: undefined } });
     expect(kinds(r)).not.toContain("rrfsSeesStorms");
     expect(kinds(r)).toContain("ecmwfSeesStorms");
-    expect(r.reasons.find((x) => x.kind === "ecmwfSeesStorms")?.text).toBe("ECMWF sees storms");
+    expect(r.reasons.find((x) => x.kind === "ecmwfSeesStorms")?.severity).toBe("caution");
     expect(r.call).toBe("flyable");
   });
 
   it("is never ECMWF sees storms when evaluating ECMWF", () => {
     const r = evalWith({ other: { hour: stormy, next: undefined } });
     expect(kinds(r)).not.toContain("ecmwfSeesStorms");
-    expect(r.reasons.find((x) => x.kind === "rrfsSeesStorms")?.text).toBe("RRFS sees storms");
+    expect(r.reasons.find((x) => x.kind === "rrfsSeesStorms")?.severity).toBe("caution");
   });
 
   it("is not applied without the other model", () => {
@@ -1343,7 +1349,7 @@ describe("storm look-ahead", () => {
     expect(marked(out)).toEqual([1, 2]);
     const reason = out[1]?.reasons.find((x) => x.kind === "stormsComing");
     // Hour 3 is 15:00 MDT.
-    expect(reason?.text).toBe("storms forecast by 15:00");
+    expect(stormHour(reason)).toBe("15:00");
     expect(reason?.severity).toBe("caution");
   });
 
@@ -1354,8 +1360,8 @@ describe("storm look-ahead", () => {
       return applyStormLookahead(results, hours)[1]?.reasons.find((x) => x.kind === "stormsComing");
     };
     // The look-ahead names hour 3, which is 21:00Z.
-    expect(reasonIn("America/Los_Angeles")?.text).toBe("storms forecast by 13:00");
-    expect(reasonIn(DENVER)?.text).toBe("storms forecast by 14:00");
+    expect(stormHour(reasonIn("America/Los_Angeles"))).toBe("13:00");
+    expect(stormHour(reasonIn(DENVER))).toBe("14:00");
   });
 
   it("steps real hours across the Denver fall-back (2026-11-01)", () => {
@@ -1367,7 +1373,7 @@ describe("storm look-ahead", () => {
     expect(marked(out)).toEqual([1, 2]);
     // Stepping wall-clock hours would land hour 1's look-ahead on 02:00 MST (hour 4) instead.
     for (const i of [1, 2]) {
-      expect(out[i]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe("storms forecast by 01:00");
+      expect(stormHour(out[i]?.reasons.find((x) => x.kind === "stormsComing"))).toBe("01:00");
     }
   });
 
@@ -1471,9 +1477,7 @@ describe("storm look-ahead", () => {
     const { hours, results } = series(builders);
     const out = applyStormLookahead(results, hours);
     expect(marked(out)).toEqual([0, 1]);
-    expect(out[1]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe(
-      "storms forecast by 14:00",
-    );
+    expect(stormHour(out[1]?.reasons.find((x) => x.kind === "stormsComing"))).toBe("14:00");
   });
 
   it("matches hours by time, so a missing hour isn't skipped over", () => {
@@ -1485,7 +1489,7 @@ describe("storm look-ahead", () => {
     const out = applyStormLookahead(gapped(results), gapped(hours));
     expect(out.map((r) => r.time.since(REFERENCE_TIME).hours)).toEqual([0, 1, 3, 4, 5, 6]);
     expect(marked(out)).toEqual([1]);
-    expect(out[1]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe("storms forecast by 15:00");
+    expect(stormHour(out[1]?.reasons.find((x) => x.kind === "stormsComing"))).toBe("15:00");
   });
 
   it("keeps the input order", () => {
@@ -1790,7 +1794,7 @@ describe("kiting sites", () => {
     it("names the gust and the limit", () => {
       // Wind 15: gust factor 8, not a caution, and under near max.
       const r = kite(both(15, 23));
-      expect(r.reasons).toEqual([{ kind: "gustTooStrong", severity: "noGo", text: "gusts 23 mph over 20 mph" }]);
+      expect(r.reasons).toEqual([{ kind: "gustTooStrong", severity: "noGo", gustMph: 23, maxGustMph: 20 }]);
     });
 
     it("gust factor 8 mph is not a caution; 8.1 is, costing a caution's points", () => {
@@ -1807,7 +1811,7 @@ describe("kiting sites", () => {
     it("names the gust factor", () => {
       const r = kite(both(10, 19));
       expect(r.reasons).toEqual([
-        { kind: "kitingGusts", severity: "caution", text: "high gusts possible (gust factor 9 mph)" },
+        { kind: "kitingGusts", severity: "caution", gustFactorMph: 9 },
       ]);
     });
 
@@ -1822,7 +1826,7 @@ describe("kiting sites", () => {
 
     it("no gust in h or h+1 is n/a, and the other rules decide the call", () => {
       const r = kite(both(10, undefined));
-      expect(r.reasons).toEqual([{ kind: "gustUnavailable", severity: "info", text: "gusts: n/a" }]);
+      expect(r.reasons).toEqual([{ kind: "gustUnavailable", severity: "info" }]);
       expect(r.call).toBe("good");
       expect(r.score).toBe(KITE_PERFECT.score);
       const flyable = kite({
@@ -1997,7 +2001,7 @@ describe("Nov 7 2026 at Golden North (gusts not scored)", () => {
     // 10:00 and 11:00 are 3 mph from 3° and 37°: in the OK range, short of the ideal 45-90.
     expect(results.map((r) => r.call)).toEqual(["flyable", "flyable", "good", "good", "good", "good"]);
     for (const r of results) {
-      expect(r.reasons.filter((x) => /gust/i.test(x.text)), formatHour(r.time)).toEqual([]);
+      expect(r.reasons.filter((x) => /gust/i.test(x.kind)), formatHour(r.time)).toEqual([]);
       const cautions = r.reasons.filter((x) => x.severity === "caution" || x.severity === "noGo");
       const expected = r.call === "flyable" ? ["directionNotIdeal"] : [];
       expect(cautions.map((x) => x.kind), formatHour(r.time)).toEqual(expected);

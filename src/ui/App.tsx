@@ -16,7 +16,9 @@ import { appSources, appTileCatalog } from "./siteCatalog";
 import { localStorageStore } from "./storage";
 import { useRecommendations } from "./useRecommendations";
 import { useTravel, useTravelView } from "./useTravel";
-import { useUsage } from "./usage";
+import { UNIT_SYSTEMS, isUnitSystem, loadUnits, saveUnits } from "./unitSettings";
+import type { UnitSystem } from "./unitSettings";
+import { trackEvent, useUsage } from "./usage";
 
 /**
  * The route for the current hash. A hash that isn't canonical (no model, say) is rewritten in
@@ -40,6 +42,44 @@ function SourceLinks({ sources }: { sources: SiteSource[] }) {
         </Fragment>
       ))}
     </>
+  );
+}
+
+const UNIT_LABEL: Readonly<Record<UnitSystem, string>> = { imperial: "mph, feet", metric: "km/h, meters" };
+
+/**
+ * The units the page shows and a setter that saves them. Until the units control is used they
+ * follow the device's language and region, or the debug `lang`.
+ */
+function useUnitSetting(debug: DebugParams): [UnitSystem, (units: UnitSystem) => void] {
+  const [units, setUnits] = useState(() => loadUnits(localStorageStore(), debug.lang ?? navigator.language));
+  const choose = (next: UnitSystem): void => {
+    saveUnits(localStorageStore(), next);
+    setUnits(next);
+  };
+  return [units, choose];
+}
+
+/** The units control, a select in the footer. */
+function UnitsSelect({ units, setUnits }: { units: UnitSystem; setUnits: (units: UnitSystem) => void }) {
+  return (
+    <label class="units">
+      Units{" "}
+      <select
+        value={units}
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          if (isUnitSystem(value)) {
+            trackEvent(`units/${value}`);
+            setUnits(value);
+          }
+        }}
+      >
+        {UNIT_SYSTEMS.map((u) => (
+          <option key={u} value={u}>{UNIT_LABEL[u]}</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -89,6 +129,7 @@ function useSiteLookup(routeId: string | undefined): { lookup: SiteLookup | unde
 export function App({ debug }: { debug: DebugParams }) {
   const route = useHashRoute();
   const { model } = route;
+  const [units, setUnits] = useUnitSetting(debug);
   useUsage(route);
   const { lookup, retry: retryLookup } = useSiteLookup(route.page === "site" ? route.id : undefined);
   const found = lookup?.status === "found";
@@ -128,12 +169,14 @@ export function App({ debug }: { debug: DebugParams }) {
             recs={view.recs}
             lookup={lookup ?? { status: "loading" }}
             retryLookup={retryLookup}
+            units={units}
           />
         ) : (
-          <SiteList travel={view} day={route.day} model={model} setModel={setModel} />
+          <SiteList travel={view} day={route.day} model={model} setModel={setModel} units={units} />
         )}
       </main>
       <footer>
+        <UnitsSelect units={units} setUnits={setUnits} />
         Weather data by{" "}
         <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0) ·{" "}
         {credited.length > 0 ? (

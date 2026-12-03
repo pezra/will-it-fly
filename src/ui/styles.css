@@ -60,6 +60,9 @@ footer {
   font-size: 13px;
 }
 
+footer .units { display: block; margin-bottom: 8px; }
+footer .units select { min-height: 44px; }
+
 a { color: var(--link); }
 h1 { font-size: 26px; margin: 4px 0 8px; }
 h3 { font-size: 18px; margin: 0 0 8px; }

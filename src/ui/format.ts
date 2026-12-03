@@ -1,18 +1,27 @@
-import { METERS_PER_FOOT, METERS_PER_MILE, MINUTES_PER_HOUR, SECONDS_PER_MINUTE, compass } from "../core/units";
+import {
+  METERS_PER_FOOT,
+  METERS_PER_KILOMETER,
+  METERS_PER_MILE,
+  MINUTES_PER_HOUR,
+  SECONDS_PER_MINUTE,
+  compass,
+} from "../core/units";
 import { fetchFailureKind, reasonScope } from "../core/forecast/fetchFailure";
 import type { FetchFailureKind } from "../core/forecast/fetchFailure";
 import { OpenMeteoError } from "../core/forecast/openMeteoClient";
 import type { DriveTime } from "../core/travel/driveTime";
 import type { TravelStage } from "../core/travel/inRange";
 import type { Confidence } from "../core/scoring/modelAgreement";
-import type { SiteRecommendation } from "../core/recommendation/types";
-import type { HourCall, HourCondition, ModelName, Reason } from "../core/scoring/hourEvaluator";
+import type { MainReason, SiteRecommendation } from "../core/recommendation/types";
+import type { HourCall, HourCondition, ModelName, NeighborReasonData, Reason } from "../core/scoring/hourEvaluator";
+import type { Wind } from "../core/scoring/derived";
 import { SCORING_DEFAULTS } from "../core/scoring/defaults";
 import { CHECK_MODEL, MODEL_LABEL, effectiveIdealArcs } from "../core/scoring/hourEvaluator";
 import type { Coordinate, DegreeArc, Launch, Site, SiteKind, SiteSource } from "../core/sites/site";
 import { effectiveLimits } from "../core/sites/site";
-import { formatDate, sameDay } from "../core/time";
+import { formatDate, formatHour, sameDay } from "../core/time";
 import type { SiteLookup } from "./siteLookup";
+import type { UnitSystem } from "./unitSettings";
 import { radiusLabel } from "./travelSettings";
 import type { TravelStart } from "./travelSettings";
 
@@ -105,23 +114,147 @@ export function fallbackBanner(kind: FetchFailureKind): string {
   }
 }
 
-/** Feet from meters, rounded to the nearest 100 ft, as "≈ 9,200 ft". "n/a" when missing. */
-export function approxFeet(meters: number | undefined): string {
+/** The unit a speed is shown in: "mph" or "km/h". */
+export function speedUnit(units: UnitSystem): string {
+  return units === "metric" ? "km/h" : "mph";
+}
+
+/** A speed in mph as a whole number in `units`, with no unit: 12 mph is 12, or 19 in km/h. */
+export function speedValue(speedMph: number, units: UnitSystem): number {
+  return Math.round(units === "metric" ? (speedMph * METERS_PER_MILE) / METERS_PER_KILOMETER : speedMph);
+}
+
+/** A speed in mph, in `units`: "12 mph" or "19 km/h". */
+export function speed(speedMph: number, units: UnitSystem): string {
+  return `${speedValue(speedMph, units)} ${speedUnit(units)}`;
+}
+
+/** "W 12 mph": a wind's compass direction and speed. */
+function windText(wind: Wind, units: UnitSystem): string {
+  return `${compass(wind.dirDeg)} ${speed(wind.speedMph, units)}`;
+}
+
+/**
+ * A height from meters, rounded to the nearest 100 ft or 50 m: "≈ 9,200 ft" or "≈ 2,800 m". "n/a"
+ * when missing.
+ */
+export function approxHeight(meters: number | undefined, units: UnitSystem): string {
   if (meters === undefined) return "n/a";
+  if (units === "metric") return `≈ ${(Math.round(meters / 50) * 50).toLocaleString("en-US")} m`;
   const ft = Math.round(meters / METERS_PER_FOOT / 100) * 100;
   return `≈ ${ft.toLocaleString("en-US")} ft`;
 }
 
-/** Whole feet with a thousands separator: "9,200 ft". */
-export function feet(ft: number): string {
+/** An elevation in feet, whole, with a thousands separator: "9,200 ft" or "2,804 m". */
+export function elevation(ft: number, units: UnitSystem): string {
+  if (units === "metric") return `${Math.round(ft * METERS_PER_FOOT).toLocaleString("en-US")} m`;
   return `${Math.round(ft).toLocaleString("en-US")} ft`;
 }
 
-/** Miles from meters: "12 mi" (one decimal under 10). */
-export function miles(meters: number | undefined): string | undefined {
+/** A distance from meters: "12 mi" or "19 km", with one decimal under 10. */
+export function distance(meters: number | undefined, units: UnitSystem): string | undefined {
   if (meters === undefined) return undefined;
-  const mi = meters / METERS_PER_MILE;
-  return mi < 10 ? `${mi.toFixed(1)} mi` : `${Math.round(mi)} mi`;
+  const value = meters / (units === "metric" ? METERS_PER_KILOMETER : METERS_PER_MILE);
+  const unit = units === "metric" ? "km" : "mi";
+  return value < 10 ? `${value.toFixed(1)} ${unit}` : `${Math.round(value)} ${unit}`;
+}
+
+/** A distance from meters in whole miles or kilometers: "5 mi" or "8 km". */
+function wholeDistance(meters: number, units: UnitSystem): string {
+  return units === "metric"
+    ? `${Math.round(meters / METERS_PER_KILOMETER)} km`
+    : `${Math.round(meters / METERS_PER_MILE)} mi`;
+}
+
+/** "5 mi S: N 12 mph": the neighbor point a nearby-wind reason names, and its wind. */
+function neighborText(n: NeighborReasonData, units: UnitSystem): string {
+  return `${wholeDistance(n.distanceM, units)} ${compass(n.bearingDeg)}: ${windText(n.wind, units)}`;
+}
+
+/** The low-cloud caution's parts: "base ≈1200 ft above launch", "70% low cloud". */
+function lowCloudText(cloudBaseM: number | undefined, lowCloudPct: number | undefined, units: UnitSystem): string {
+  const parts: string[] = [];
+  if (cloudBaseM !== undefined) {
+    const base = units === "metric" ? `${Math.round(cloudBaseM)} m` : `${Math.round(cloudBaseM / METERS_PER_FOOT)} ft`;
+    parts.push(`base ≈${base} above launch`);
+  }
+  if (lowCloudPct !== undefined) parts.push(`${Math.round(lowCloudPct)}% low cloud`);
+  return `low cloud: ${parts.join(", ")}`;
+}
+
+/**
+ * A reason as the pilot reads it, in `units`: "wind 22 mph over max 18 mph", "rain 1.2 mm".
+ * Rain, CAPE, thermal index and boundary layer height are shown in mm, J/kg, °C and m in either system.
+ */
+export function reasonText(r: MainReason, units: UnitSystem): string {
+  switch (r.kind) {
+    case "noFlyableHour":
+      return "no flyable hour";
+    case "noData":
+      return `no data: ${r.missing.join(", ")}`;
+    case "precipitation":
+      return `rain ${r.precipMm.toFixed(1)} mm`;
+    case "windTooStrong":
+      return `wind ${speed(r.windMph, units)} over max ${speed(r.maxMph, units)}`;
+    case "nearMaxWind":
+      return `wind ${speed(r.windMph, units)} near max ${speed(r.maxMph, units)}`;
+    case "windTooWeak":
+      return `wind ${speed(r.windMph, units)} under min ${speed(r.minMph, units)}`;
+    case "gustTooStrong":
+      return `gusts ${speed(r.gustMph, units)} over ${speed(r.maxGustMph, units)}`;
+    case "wrongDirection":
+      return `wind from ${compass(r.dirDeg)}, outside launch directions`;
+    case "overTheBack":
+      return `over the back aloft: ${windText(r.aloft, units)}`;
+    case "strongAloft":
+    case "aloftWind":
+      return `wind aloft ${windText(r.aloft, units)}`;
+    case "neighborWindStrong":
+    case "neighborWind":
+      return `inconsistent wind nearby: ${neighborText(r, units)} (${MODEL_LABEL[r.model]})`;
+    case "neighborOffDirectionStrong":
+    case "neighborOffDirection":
+      return `off-direction wind ${neighborText(r, units)}`;
+    case "stormsComing":
+      return `storms forecast by ${formatHour(r.by)}`;
+    case "rrfsSeesStorms":
+      return `${MODEL_LABEL.rrfs} sees storms`;
+    case "ecmwfSeesStorms":
+      return `${MODEL_LABEL.ecmwf} sees storms`;
+    case "overdevelopment":
+      return `overdevelopment risk (CAPE ${Math.round(r.capeJkg)} J/kg)`;
+    case "kitingGusts":
+    case "highGusts":
+      return `high gusts possible (gust factor ${speed(r.gustFactorMph, units)})`;
+    case "lowCloud":
+      return lowCloudText(r.cloudBaseM, r.lowCloudPct, units);
+    case "directionNotIdeal":
+      return "wind direction only OK";
+    case "notCurated":
+      return "launch direction not curated";
+    case "sledder":
+      return "sledder";
+    case "ridgeLift":
+      return `ridge lift: ${windText(r.wind, units)} on the ridge`;
+    case "xcPotential":
+      return `XC potential (thermal index ${r.thermalIndexC.toFixed(1)} °C, BLH ${Math.round(r.blhM)} m)`;
+    case "capeUnavailable":
+      return "CAPE: n/a";
+    case "gustUnavailable":
+      return "gusts: n/a";
+    case "aloftWindUnavailable":
+      return "wind aloft: n/a";
+    case "cloudBaseUnavailable":
+      return "cloud base: n/a";
+    case "lowCloudCoverUnavailable":
+      return "low cloud cover: n/a";
+    case "blhUnavailable":
+      return "BLH: n/a";
+    case "thermalIndexUnavailable":
+      return "thermal index: n/a";
+    case "neighborUnavailable":
+      return "wind nearby: n/a";
+  }
 }
 
 /** The link text for a site's source: its host without "www.", e.g. "rmhpa.org". */
@@ -151,18 +284,22 @@ export function arcsLabel(arcs: readonly DegreeArc[]): string {
 }
 
 /**
- * A launch's wind limits as the site page words them: "5–18 mph, ideal 10 mph, gust factor 6 mph".
- * An ideal range reads "ideal 8–12 mph". Kiting sites leave out the gust factor.
+ * A launch's wind limits as the site page words them: "5–18 mph, ideal 10 mph, gust factor 6 mph",
+ * or in km/h. An ideal range reads "ideal 8–12 mph". Kiting sites leave out the gust factor.
  */
-export function limitsLine(site: Site, launch: Launch): string {
+export function limitsLine(site: Site, launch: Launch, units: UnitSystem): string {
   const l = effectiveLimits(site, launch);
-  const parts = [`${l.minMph}–${l.maxMph} mph`];
+  const v = (mph: number): number => speedValue(mph, units);
+  const unit = speedUnit(units);
+  const parts = [`${v(l.minMph)}–${v(l.maxMph)} ${unit}`];
   if (l.idealMph !== undefined) {
     parts.push(
-      l.idealMaxMph === undefined ? `ideal ${l.idealMph} mph` : `ideal ${l.idealMph}–${l.idealMaxMph} mph`,
+      l.idealMaxMph === undefined
+        ? `ideal ${v(l.idealMph)} ${unit}`
+        : `ideal ${v(l.idealMph)}–${v(l.idealMaxMph)} ${unit}`,
     );
   }
-  if (site.kind !== "kiting") parts.push(`gust factor ${l.gustFactorMph} mph`);
+  if (site.kind !== "kiting") parts.push(`gust factor ${v(l.gustFactorMph)} ${unit}`);
   return parts.join(", ");
 }
 
@@ -230,9 +367,9 @@ export function callDisplay(
 }
 
 /** "⚠ wind 28 mph, low cloud +1 more": the first `max` cautions, then a count of the rest. */
-export function cautionLine(cautions: readonly Reason[], max = 2): string | undefined {
+export function cautionLine(cautions: readonly Reason[], units: UnitSystem, max = 2): string | undefined {
   if (cautions.length === 0) return undefined;
-  const shown = cautions.slice(0, max).map((c) => c.text).join(", ");
+  const shown = cautions.slice(0, max).map((c) => reasonText(c, units)).join(", ");
   const more = cautions.length - max;
   return more > 0 ? `⚠ ${shown} +${more} more` : `⚠ ${shown}`;
 }
@@ -318,17 +455,18 @@ export interface HourlyColumn {
 /**
  * The hourly table's columns, in order, for a launch whose primary model is `model`: the primary
  * model first, then the check model. CAPE, cloud base and TI come from the primary model. A kiting
- * site has no cloud base or TI column.
+ * site has no cloud base or TI column. The wind headers name the speed unit.
  */
-export function hourlyColumns(model: ModelName, kind: SiteKind): readonly HourlyColumn[] {
+export function hourlyColumns(model: ModelName, kind: SiteKind, units: UnitSystem): readonly HourlyColumn[] {
   const primary = MODEL_LABEL[model];
   const check = MODEL_LABEL[CHECK_MODEL[model]];
+  const unit = speedUnit(units);
   const columns: HourlyColumn[] = [
     { header: "Time", value: "time" },
     { header: primary, value: "call", side: "primary" },
-    { header: "Wind / gust / dir", value: "wind", side: "primary", withGust: true },
+    { header: `Wind / gust / dir (${unit})`, value: "wind", side: "primary", withGust: true },
     { header: check, value: "call", side: "check" },
-    { header: `${check} wind / dir`, value: "wind", side: "check" },
+    { header: `${check} wind / dir (${unit})`, value: "wind", side: "check" },
     { header: "CAPE J/kg", value: "cape", side: "primary" },
   ];
   if (kind === "flying") {

@@ -6,9 +6,10 @@ import type { TimeZone } from "../core/time";
 import type { SiteKind } from "../core/sites/site";
 import { compass } from "../core/units";
 import { ResultBadge } from "./CallBadge";
-import { approxFeet, hourlyColumns, oneDecimal, whole } from "./format";
+import { approxHeight, hourlyColumns, oneDecimal, reasonText, speed, speedValue, whole } from "./format";
 import type { HourlyColumn } from "./format";
 import { zoneSuffix } from "./timeZone";
+import type { UnitSystem } from "./unitSettings";
 
 /** Launch-height wind this far from the model's 10 m wind (mph) gets a marker. */
 const LAUNCH_WIND_MARK_MPH = 1;
@@ -31,24 +32,26 @@ function WindCell({
   result,
   hour,
   withGust,
+  units,
 }: {
   result: HourResult | undefined;
   hour: ModelHour | undefined;
   withGust: boolean;
+  units: UnitSystem;
 }) {
   const wind = result?.launchWind;
   if (wind === undefined) return <>n/a</>;
-  const gust = withGust && hour?.gustMph !== undefined ? ` g${Math.round(hour.gustMph)}` : "";
-  const text = `${Math.round(wind.speedMph)}${gust} ${compass(wind.dirDeg)} ${Math.round(wind.dirDeg)}°`;
+  const gust = withGust && hour?.gustMph !== undefined ? ` g${speedValue(hour.gustMph, units)}` : "";
+  const text = `${speedValue(wind.speedMph, units)}${gust} ${compass(wind.dirDeg)} ${Math.round(wind.dirDeg)}°`;
   if (!isMarked(result, hour) || hour?.windMph === undefined) return <>{text}</>;
   return (
-    <span title={`Launch-height wind; the model's 10 m wind is ${Math.round(hour.windMph)} mph`}>
+    <span title={`Launch-height wind; the model's 10 m wind is ${speed(hour.windMph, units)}`}>
       {text}†
     </span>
   );
 }
 
-function ReasonList({ result, label }: { result: HourResult; label: string }) {
+function ReasonList({ result, label, units }: { result: HourResult; label: string; units: UnitSystem }) {
   return (
     <li>
       <strong>{label}</strong> <ResultBadge call={result.call} conditions={result.conditions} />
@@ -56,7 +59,7 @@ function ReasonList({ result, label }: { result: HourResult; label: string }) {
         <ul>
           {result.reasons.map((r) => (
             <li key={r.kind} class={`reason reason-${r.severity}`}>
-              {r.text}
+              {reasonText(r, units)}
             </li>
           ))}
         </ul>
@@ -66,7 +69,7 @@ function ReasonList({ result, label }: { result: HourResult; label: string }) {
 }
 
 /** One body cell: the column's value from the primary or check side of the row. */
-function Cell({ column, row }: { column: HourlyColumn; row: DaylightRow }) {
+function Cell({ column, row, units }: { column: HourlyColumn; row: DaylightRow; units: UnitSystem }) {
   const side = column.side === "check" ? row.check : row.primary;
   switch (column.value) {
     case "time":
@@ -83,14 +86,14 @@ function Cell({ column, row }: { column: HourlyColumn; row: DaylightRow }) {
           {column.side === "primary" && side?.result.call === "noData" ? (
             "no data"
           ) : (
-            <WindCell result={side?.result} hour={side?.hour} withGust={column.withGust === true} />
+            <WindCell result={side?.result} hour={side?.hour} withGust={column.withGust === true} units={units} />
           )}
         </td>
       );
     case "cape":
       return <td>{whole(side?.hour.capeJkg)}</td>;
     case "cloudBase":
-      return <td>{approxFeet(side?.result.cloudBaseM)}</td>;
+      return <td>{approxHeight(side?.result.cloudBaseM, units)}</td>;
     case "thermalIndex":
       return <td>{oneDecimal(side?.result.thermalIndexC)}</td>;
   }
@@ -99,19 +102,21 @@ function Cell({ column, row }: { column: HourlyColumn; row: DaylightRow }) {
 /**
  * One launch's daylight hours, the primary model's columns first and the check model's after
  * them, both named from the launch's model. Scrolls sideways on a phone with the time column
- * pinned. Reasons for each hour follow the table.
+ * pinned. Reasons for each hour follow the table. Speeds, heights and reasons are in `units`.
  */
 export function HourlyTable({
   evaluation,
   kind,
   deviceZone,
+  units,
 }: {
   evaluation: LaunchEvaluation;
   kind: SiteKind;
   deviceZone: TimeZone;
+  units: UnitSystem;
 }) {
   const { launch, daylight, model } = evaluation;
-  const columns = hourlyColumns(model, kind);
+  const columns = hourlyColumns(model, kind, units);
   const first = daylight[0];
   if (first === undefined) return <p class="note">No daylight hours left in this forecast.</p>;
   const suffix = zoneSuffix(first.time, deviceZone);
@@ -131,7 +136,7 @@ export function HourlyTable({
             {daylight.map((row) => (
               <tr key={hourKey(row.time)} class={row.primary.result.call === "noData" ? "no-data" : undefined}>
                 {columns.map((column) => (
-                  <Cell key={column.header} column={column} row={row} />
+                  <Cell key={column.header} column={column} row={row} units={units} />
                 ))}
               </tr>
             ))}
@@ -149,7 +154,7 @@ export function HourlyTable({
       <h4>Why, hour by hour</h4>
       <ul class="reasons">
         {daylight.map(({ time, primary }) => (
-          <ReasonList key={hourKey(time)} result={primary.result} label={formatHour(time)} />
+          <ReasonList key={hourKey(time)} result={primary.result} label={formatHour(time)} units={units} />
         ))}
       </ul>
     </>

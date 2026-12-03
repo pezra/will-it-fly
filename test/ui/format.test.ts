@@ -8,7 +8,7 @@ import { OpenMeteoError } from "../../src/core/forecast/openMeteoClient";
 import type { SiteKind } from "../../src/core/sites/site";
 import {
   CONDITION_LABEL,
-  approxFeet,
+  approxHeight,
   arcLabel,
   callDisplay,
   callGlyph,
@@ -20,7 +20,8 @@ import {
   countdown,
   dayLabel,
   driveLabel,
-  feet,
+  distance,
+  elevation,
   forecastAge,
   fallbackBanner,
   fallbackLine,
@@ -36,16 +37,18 @@ import {
   limitsLine,
   loadFailureMessage,
   loadingMoreLine,
-  miles,
   oneDecimal,
   partialAreaLine,
   loadFailure,
   partialAreaNote,
   radiusOptionLabel,
+  reasonText,
   retryNotice,
   siteIdsOnScreen,
   siteModel,
   sourceLabel,
+  speed,
+  speedValue,
   stageMessage,
   startIdentity,
   unloadedLine,
@@ -63,16 +66,35 @@ describe("sourceLabel", () => {
 });
 
 describe("number formats", () => {
-  it("rounds cloud base to 100 ft with a leading ≈", () => {
-    expect(approxFeet(1000)).toBe("≈ 3,300 ft");
-    expect(approxFeet(0)).toBe("≈ 0 ft");
-    expect(approxFeet(undefined)).toBe("n/a");
+  it("rounds cloud base to 100 ft or 50 m with a leading ≈", () => {
+    expect(approxHeight(1000, "imperial")).toBe("≈ 3,300 ft");
+    expect(approxHeight(0, "imperial")).toBe("≈ 0 ft");
+    expect(approxHeight(undefined, "imperial")).toBe("n/a");
+    expect(approxHeight(1012, "metric")).toBe("≈ 1,000 m");
+    expect(approxHeight(1030, "metric")).toBe("≈ 1,050 m");
+    expect(approxHeight(undefined, "metric")).toBe("n/a");
   });
-  it("formats feet, miles, cape and TI", () => {
-    expect(feet(9200)).toBe("9,200 ft");
-    expect(miles(16093.44)).toBe("10 mi");
-    expect(miles(8046.72)).toBe("5.0 mi");
-    expect(miles(undefined)).toBeUndefined();
+  it("gives speeds in mph or km/h, whole", () => {
+    expect(speed(12.4, "imperial")).toBe("12 mph");
+    expect(speed(12.5, "imperial")).toBe("13 mph");
+    expect(speed(12, "metric")).toBe("19 km/h");
+    expect(speed(18, "metric")).toBe("29 km/h");
+    expect(speedValue(10, "metric")).toBe(16);
+    expect(speedValue(10, "imperial")).toBe(10);
+  });
+  it("gives elevations in feet or meters", () => {
+    expect(elevation(9200, "imperial")).toBe("9,200 ft");
+    expect(elevation(9200, "metric")).toBe("2,804 m");
+  });
+  it("gives distances in miles or kilometers, one decimal under 10", () => {
+    expect(distance(16093.44, "imperial")).toBe("10 mi");
+    expect(distance(8046.72, "imperial")).toBe("5.0 mi");
+    expect(distance(undefined, "imperial")).toBeUndefined();
+    expect(distance(16093.44, "metric")).toBe("16 km");
+    expect(distance(8046.72, "metric")).toBe("8.0 km");
+    expect(distance(undefined, "metric")).toBeUndefined();
+  });
+  it("formats cape and TI", () => {
     expect(whole(1400.4)).toBe("1,400");
     expect(whole(undefined)).toBe("n/a");
     expect(oneDecimal(-2.14)).toBe("−2.1");
@@ -158,16 +180,19 @@ describe("idealLabel", () => {
 
 describe("limitsLine", () => {
   it("gives a flying site's limits with the gust factor", () => {
-    expect(limitsLine(testSite(), testLaunch())).toBe("5–18 mph, ideal 10 mph, gust factor 6 mph");
+    expect(limitsLine(testSite(), testLaunch(), "imperial")).toBe("5–18 mph, ideal 10 mph, gust factor 6 mph");
   });
   it("gives a flying site's ideal range when it has a top", () => {
     const site = testSite({ limits: { minMph: 5, idealMph: 8, idealMaxMph: 12, maxMph: 18, gustFactorMph: 6 } });
-    expect(limitsLine(site, testLaunch())).toBe("5–18 mph, ideal 8–12 mph, gust factor 6 mph");
+    expect(limitsLine(site, testLaunch(), "imperial")).toBe("5–18 mph, ideal 8–12 mph, gust factor 6 mph");
   });
   it("leaves the gust factor out of a kiting site", () => {
     const launch = testLaunch({ kind: "kite" });
     const site = testSite({ kind: "kiting", launches: [launch], limits: { minMph: 5, idealMph: 8, idealMaxMph: 12, maxMph: 18 } });
-    expect(limitsLine(site, launch)).toBe("5–18 mph, ideal 8–12 mph");
+    expect(limitsLine(site, launch, "imperial")).toBe("5–18 mph, ideal 8–12 mph");
+  });
+  it("gives the limits in km/h", () => {
+    expect(limitsLine(testSite(), testLaunch(), "metric")).toBe("8–29 km/h, ideal 16 km/h, gust factor 10 km/h");
   });
 });
 
@@ -297,17 +322,17 @@ describe("launchFallbackNote", () => {
 
 describe("hourlyColumns", () => {
   const headers = (model: ModelName, kind: SiteKind): string[] =>
-    hourlyColumns(model, kind).map((c) => c.header);
+    hourlyColumns(model, kind, "imperial").map((c) => c.header);
   const reads = (model: ModelName, kind: SiteKind): string[] =>
-    hourlyColumns(model, kind).map((c) => `${c.side ?? "-"}:${c.value}`);
+    hourlyColumns(model, kind, "imperial").map((c) => `${c.side ?? "-"}:${c.value}`);
 
   it("puts the primary model first when it is ECMWF", () => {
     expect(headers("ecmwf", "flying")).toEqual([
       "Time",
       "ECMWF",
-      "Wind / gust / dir",
+      "Wind / gust / dir (mph)",
       "RRFS",
-      "RRFS wind / dir",
+      "RRFS wind / dir (mph)",
       "CAPE J/kg",
       "Cloud base",
       "TI °C",
@@ -317,9 +342,9 @@ describe("hourlyColumns", () => {
     expect(headers("rrfs", "flying")).toEqual([
       "Time",
       "RRFS",
-      "Wind / gust / dir",
+      "Wind / gust / dir (mph)",
       "ECMWF",
-      "ECMWF wind / dir",
+      "ECMWF wind / dir (mph)",
       "CAPE J/kg",
       "Cloud base",
       "TI °C",
@@ -329,9 +354,9 @@ describe("hourlyColumns", () => {
     expect(headers("rrfs", "kiting")).toEqual([
       "Time",
       "RRFS",
-      "Wind / gust / dir",
+      "Wind / gust / dir (mph)",
       "ECMWF",
-      "ECMWF wind / dir",
+      "ECMWF wind / dir (mph)",
       "CAPE J/kg",
     ]);
     expect(reads("rrfs", "kiting")).toEqual([
@@ -358,8 +383,12 @@ describe("hourlyColumns", () => {
     expect(reads("rrfs", "flying")).toEqual(expected);
   });
   it("shows the gust only on the primary wind column", () => {
-    const withGust = hourlyColumns("rrfs", "flying").filter((c) => c.value === "wind" && c.withGust);
+    const withGust = hourlyColumns("rrfs", "flying", "imperial").filter((c) => c.value === "wind" && c.withGust);
     expect(withGust.map((c) => c.side)).toEqual(["primary"]);
+  });
+  it("names km/h in the wind headers", () => {
+    const winds = hourlyColumns("rrfs", "flying", "metric").filter((c) => c.value === "wind");
+    expect(winds.map((c) => c.header)).toEqual(["Wind / gust / dir (km/h)", "ECMWF wind / dir (km/h)"]);
   });
 });
 
@@ -449,32 +478,82 @@ describe("callDisplay", () => {
 });
 
 describe("cautionLine", () => {
-  const caution = (text: string): Reason => ({ kind: "lowCloud", severity: "caution", text });
+  const low = (lowCloudPct: number): Reason => ({ kind: "lowCloud", severity: "caution", lowCloudPct });
+  const aloft: Reason = { kind: "aloftWind", severity: "caution", aloft: { speedMph: 28, dirDeg: 270 } };
 
   it("has no line without cautions", () => {
-    expect(cautionLine([])).toBeUndefined();
+    expect(cautionLine([], "imperial")).toBeUndefined();
   });
   it("lists one or two cautions without a count", () => {
-    expect(cautionLine([caution("low cloud")])).toBe("⚠ low cloud");
-    expect(cautionLine([caution("low cloud"), caution("wind aloft 28 mph")])).toBe(
-      "⚠ low cloud, wind aloft 28 mph",
-    );
+    expect(cautionLine([low(70)], "imperial")).toBe("⚠ low cloud: 70% low cloud");
+    expect(cautionLine([low(70), aloft], "imperial")).toBe("⚠ low cloud: 70% low cloud, wind aloft W 28 mph");
+  });
+  it("words the cautions in the units given", () => {
+    expect(cautionLine([aloft], "metric")).toBe("⚠ wind aloft W 45 km/h");
   });
   it("shows at most two and counts the rest", () => {
-    expect(
-      cautionLine([caution("a"), caution("b"), caution("c")]),
-    ).toBe("⚠ a, b +1 more");
-    expect(
-      cautionLine([caution("a"), caution("b"), caution("c"), caution("d"), caution("e")]),
-    ).toBe("⚠ a, b +3 more");
+    expect(cautionLine([low(61), low(62), low(63)], "imperial")).toBe(
+      "⚠ low cloud: 61% low cloud, low cloud: 62% low cloud +1 more",
+    );
+    expect(cautionLine([low(61), low(62), low(63), low(64), low(65)], "imperial")).toMatch(/ \+3 more$/);
   });
   it("honours a custom cap", () => {
-    expect(cautionLine([caution("a"), caution("b"), caution("c")], 1)).toBe("⚠ a +2 more");
+    expect(cautionLine([low(61), low(62), low(63)], "imperial", 1)).toBe("⚠ low cloud: 61% low cloud +2 more");
   });
   it("keeps commas inside a caution's text", () => {
-    expect(cautionLine([caution("wind 28 mph, gusty"), caution("low cloud")])).toBe(
-      "⚠ wind 28 mph, gusty, low cloud",
+    const both: Reason = { kind: "lowCloud", severity: "caution", cloudBaseM: 300, lowCloudPct: 70 };
+    expect(cautionLine([both, aloft], "imperial")).toBe(
+      "⚠ low cloud: base ≈984 ft above launch, 70% low cloud, wind aloft W 28 mph",
     );
+  });
+});
+
+describe("reasonText", () => {
+  const sev = { severity: "caution" } as const;
+  const wind = (speedMph: number, dirDeg: number) => ({ speedMph, dirDeg });
+  const neighbor = { distanceM: 8047, bearingDeg: 180, wind: wind(12, 0) };
+  const cases: [Reason | { kind: "noFlyableHour"; severity: "info" }, string, string][] = [
+    [{ kind: "noFlyableHour", severity: "info" }, "no flyable hour", "no flyable hour"],
+    [{ kind: "noData", ...sev, missing: ["wind", "precipitation"] }, "no data: wind, precipitation", "no data: wind, precipitation"],
+    [{ kind: "precipitation", ...sev, precipMm: 1.23 }, "rain 1.2 mm", "rain 1.2 mm"],
+    [{ kind: "windTooStrong", ...sev, windMph: 22.4, maxMph: 18 }, "wind 22 mph over max 18 mph", "wind 36 km/h over max 29 km/h"],
+    [{ kind: "nearMaxWind", ...sev, windMph: 17, maxMph: 18 }, "wind 17 mph near max 18 mph", "wind 27 km/h near max 29 km/h"],
+    [{ kind: "windTooWeak", ...sev, windMph: 3, minMph: 5 }, "wind 3 mph under min 5 mph", "wind 5 km/h under min 8 km/h"],
+    [{ kind: "gustTooStrong", ...sev, gustMph: 23, maxGustMph: 20 }, "gusts 23 mph over 20 mph", "gusts 37 km/h over 32 km/h"],
+    [{ kind: "wrongDirection", ...sev, dirDeg: 0 }, "wind from N, outside launch directions", "wind from N, outside launch directions"],
+    [{ kind: "overTheBack", ...sev, aloft: wind(22, 90) }, "over the back aloft: E 22 mph", "over the back aloft: E 35 km/h"],
+    [{ kind: "strongAloft", ...sev, aloft: wind(36, 270) }, "wind aloft W 36 mph", "wind aloft W 58 km/h"],
+    [{ kind: "aloftWind", ...sev, aloft: wind(26, 270) }, "wind aloft W 26 mph", "wind aloft W 42 km/h"],
+    [{ kind: "neighborWindStrong", ...sev, ...neighbor, model: "rrfs" }, "inconsistent wind nearby: 5 mi S: N 12 mph (RRFS)", "inconsistent wind nearby: 8 km S: N 19 km/h (RRFS)"],
+    [{ kind: "neighborWind", ...sev, ...neighbor, model: "ecmwf" }, "inconsistent wind nearby: 5 mi S: N 12 mph (ECMWF)", "inconsistent wind nearby: 8 km S: N 19 km/h (ECMWF)"],
+    [{ kind: "neighborOffDirectionStrong", ...sev, ...neighbor }, "off-direction wind 5 mi S: N 12 mph", "off-direction wind 8 km S: N 19 km/h"],
+    [{ kind: "neighborOffDirection", ...sev, ...neighbor }, "off-direction wind 5 mi S: N 12 mph", "off-direction wind 8 km S: N 19 km/h"],
+    [{ kind: "stormsComing", ...sev, by: zdt("2026-11-10T15:00-07:00", "America/Denver") }, "storms forecast by 15:00", "storms forecast by 15:00"],
+    [{ kind: "rrfsSeesStorms", ...sev }, "RRFS sees storms", "RRFS sees storms"],
+    [{ kind: "ecmwfSeesStorms", ...sev }, "ECMWF sees storms", "ECMWF sees storms"],
+    [{ kind: "overdevelopment", ...sev, capeJkg: 612.4 }, "overdevelopment risk (CAPE 612 J/kg)", "overdevelopment risk (CAPE 612 J/kg)"],
+    [{ kind: "kitingGusts", ...sev, gustFactorMph: 9 }, "high gusts possible (gust factor 9 mph)", "high gusts possible (gust factor 14 km/h)"],
+    [{ kind: "highGusts", ...sev, gustFactorMph: 12 }, "high gusts possible (gust factor 12 mph)", "high gusts possible (gust factor 19 km/h)"],
+    [{ kind: "lowCloud", ...sev, cloudBaseM: 300 }, "low cloud: base ≈984 ft above launch", "low cloud: base ≈300 m above launch"],
+    [{ kind: "lowCloud", ...sev, cloudBaseM: 300, lowCloudPct: 70 }, "low cloud: base ≈984 ft above launch, 70% low cloud", "low cloud: base ≈300 m above launch, 70% low cloud"],
+    [{ kind: "directionNotIdeal", ...sev }, "wind direction only OK", "wind direction only OK"],
+    [{ kind: "notCurated", ...sev }, "launch direction not curated", "launch direction not curated"],
+    [{ kind: "sledder", ...sev }, "sledder", "sledder"],
+    [{ kind: "ridgeLift", ...sev, wind: wind(14, 270) }, "ridge lift: W 14 mph on the ridge", "ridge lift: W 23 km/h on the ridge"],
+    [{ kind: "xcPotential", ...sev, thermalIndexC: -3.14, blhM: 2100.4 }, "XC potential (thermal index -3.1 °C, BLH 2100 m)", "XC potential (thermal index -3.1 °C, BLH 2100 m)"],
+    [{ kind: "capeUnavailable", ...sev }, "CAPE: n/a", "CAPE: n/a"],
+    [{ kind: "gustUnavailable", ...sev }, "gusts: n/a", "gusts: n/a"],
+    [{ kind: "aloftWindUnavailable", ...sev }, "wind aloft: n/a", "wind aloft: n/a"],
+    [{ kind: "cloudBaseUnavailable", ...sev }, "cloud base: n/a", "cloud base: n/a"],
+    [{ kind: "lowCloudCoverUnavailable", ...sev }, "low cloud cover: n/a", "low cloud cover: n/a"],
+    [{ kind: "blhUnavailable", ...sev }, "BLH: n/a", "BLH: n/a"],
+    [{ kind: "thermalIndexUnavailable", ...sev }, "thermal index: n/a", "thermal index: n/a"],
+    [{ kind: "neighborUnavailable", ...sev }, "wind nearby: n/a", "wind nearby: n/a"],
+  ];
+
+  it.each(cases)("words $kind", (reason, imperial, metric) => {
+    expect(reasonText(reason, "imperial")).toBe(imperial);
+    expect(reasonText(reason, "metric")).toBe(metric);
   });
 });
 

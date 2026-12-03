@@ -10,6 +10,7 @@ import {
 } from "../../../src/core/scoring/windowFinder";
 import type { Confidence } from "../../../src/core/scoring/windowFinder";
 import { DENVER, byTime, formatHour } from "../../../src/core/time";
+import { testReason } from "../../support/builders";
 import { date, instant, zdt } from "../../support/time";
 
 // 2026-06-15, MDT (UTC-6). Denver hour h is (h + 6):00Z.
@@ -355,8 +356,8 @@ describe("findBestWindow", () => {
   });
 
   describe("warnings", () => {
-    const gusts = (text: string): Reason => ({ kind: "highGusts", severity: "warning", text });
-    const caution: Reason = { kind: "nearMaxWind", severity: "caution", text: "near max" };
+    const gusts = (gustFactorMph: number): Reason => ({ kind: "highGusts", severity: "warning", gustFactorMph });
+    const caution: Reason = { kind: "nearMaxWind", severity: "caution", windMph: 17, maxMph: 18 };
     const withReasons = (h: number, call: HourCall, reasons: Reason[]): HourResult => ({
       ...hr(h, call),
       reasons,
@@ -364,16 +365,16 @@ describe("findBestWindow", () => {
 
     it("are the run's warning reasons, one per kind, first occurrence kept", () => {
       const w = find([
-        withReasons(10, "good", [gusts("first")]),
-        withReasons(11, "flyable", [caution, gusts("second")]),
+        withReasons(10, "good", [gusts(14)]),
+        withReasons(11, "flyable", [caution, gusts(15)]),
         hr(12, "good"),
       ]);
-      expect(w?.warnings).toEqual([gusts("first")]);
+      expect(w?.warnings).toEqual([gusts(14)]);
     });
 
     it("are empty without warning reasons, and ignore hours outside the run", () => {
       const w = find([
-        withReasons(8, "good", [gusts("outside")]),
+        withReasons(8, "good", [gusts(16)]),
         hr(9, "noGo"),
         hr(10, "good", 90),
         withReasons(11, "flyable", [caution]),
@@ -414,35 +415,30 @@ describe("findBestWindow", () => {
   });
 
   describe("cautions", () => {
-    const reason = (kind: Reason["kind"], severity: Reason["severity"], text: string): Reason => ({
-      kind,
-      severity,
-      text,
-    });
     const withReasons = (h: number, reasons: Reason[]): HourResult => ({ ...hr(h, "flyable"), reasons });
 
-    it("are one per caution kind, first occurrence's text kept", () => {
+    it("are one per caution kind, first occurrence's values kept", () => {
       const w = find([
-        withReasons(10, [reason("nearMaxWind", "caution", "first")]),
-        withReasons(11, [reason("nearMaxWind", "caution", "second")]),
+        withReasons(10, [{ ...testReason("nearMaxWind"), windMph: 16 }]),
+        withReasons(11, [{ ...testReason("nearMaxWind"), windMph: 17 }]),
       ]);
-      expect(w?.cautions).toEqual([reason("nearMaxWind", "caution", "first")]);
+      expect(w?.cautions).toEqual([{ ...testReason("nearMaxWind"), windMph: 16 }]);
     });
 
     it("are ordered by kind, not by when they first occur", () => {
-      const low = reason("lowCloud", "caution", "low cloud");
-      const aloft = reason("aloftWind", "caution", "aloft");
+      const low = testReason("lowCloud");
+      const aloft = testReason("aloftWind");
       const w = find([withReasons(10, [low]), withReasons(11, [aloft])]);
       expect(w?.cautions).toEqual([aloft, low]);
     });
 
     it("exclude warning and other severities, and are empty without cautions", () => {
       const w = find([
-        withReasons(10, [reason("highGusts", "warning", "gusts"), reason("sledder", "penalty", "sled")]),
+        withReasons(10, [testReason("highGusts"), testReason("sledder")]),
         hr(11, "good"),
       ]);
       expect(w?.cautions).toEqual([]);
-      expect(w?.warnings).toEqual([reason("highGusts", "warning", "gusts")]);
+      expect(w?.warnings).toEqual([testReason("highGusts")]);
     });
   });
 

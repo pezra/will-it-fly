@@ -84,9 +84,7 @@ describe("evaluateForecast", () => {
     const { rrfs } = evaluateForecast(site, launch, f, "ecmwf");
     expect(iso(rrfs.map((r) => r.time))).toEqual(iso([t(0), t(2), t(3)]));
     expect(rrfs.map((r) => r.call)).toEqual(["flyable", "noGo", "good"]);
-    expect(rrfs[0]?.reasons.find((x) => x.kind === "stormsComing")?.text).toBe(
-      "storms forecast by 14:00",
-    );
+    expect(rrfs[0]?.reasons.find((x) => x.kind === "stormsComing")?.by).toEqual(t(2));
   });
 
   it("aGapDoesNotMakeADistantStormLookAdjacent", () => {
@@ -188,8 +186,8 @@ describe("evaluateLaunch", () => {
       const { ecmwf } = evaluateForecast(site, launch, f, "ecmwf");
       // The precipitation at 11:00Z also makes 10:00Z convective. That's 02:00 in Los Angeles and
       // 03:00 in Denver. Hour 1 (09:00Z) looks ahead to it.
-      const text = ecmwf[1]?.reasons.find((r) => r.kind === "stormsComing")?.text;
-      expect(text).toBe("storms forecast by 02:00");
+      const by = ecmwf[1]?.reasons.find((r) => r.kind === "stormsComing")?.by;
+      expect(by === undefined ? undefined : formatHour(by)).toBe("02:00");
     });
   });
 });

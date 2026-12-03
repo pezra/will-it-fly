@@ -30,7 +30,7 @@ const site: Site = testSite({
   soaring: { notes: "Ridge works in west wind." },
   xc: { notes: "Fly north along the range." },
 });
-const prompt = briefingPrompt(site, date("2026-11-16"));
+const prompt = briefingPrompt(site, date("2026-11-16"), "imperial");
 
 describe("briefingPrompt", () => {
   it("names the day and the site", () => {
@@ -42,6 +42,15 @@ describe("briefingPrompt", () => {
   it("words a launch line from the site page's labels", () => {
     expect(prompt).toContain(
       "- Lookout: 39.12345, -105.67890, 7,500 ft. Works best 270–290° (W–WNW). OK 250–310° (WSW–NW). Wind limits 5–18 mph, ideal 10 mph, gust factor 6 mph.",
+    );
+  });
+
+  it("asks for and gives numbers in the pilot's units", () => {
+    expect(prompt).toContain("Give times in the site's local time, wind in mph and heights in feet.");
+    const metric = briefingPrompt(site, date("2026-11-16"), "metric");
+    expect(metric).toContain("Give times in the site's local time, wind in km/h and heights in meters.");
+    expect(metric).toContain(
+      "- Lookout: 39.12345, -105.67890, 2,286 m. Works best 270–290° (W–WNW). OK 250–310° (WSW–NW). Wind limits 8–29 km/h, ideal 16 km/h, gust factor 10 km/h.",
     );
   });
 
@@ -57,19 +66,19 @@ describe("briefingPrompt", () => {
     const one = testSite({
       launches: [testLaunch({ name: "Spike", directions: { ok: [{ from: 250, to: 310 }], ideal: [{ from: 270, to: 270 }] } })],
     });
-    expect(briefingPrompt(one, date("2026-11-16"))).toContain("Works best 270° (W). OK 250–310° (WSW–NW).");
+    expect(briefingPrompt(one, date("2026-11-16"), "imperial")).toContain("Works best 270° (W). OK 250–310° (WSW–NW).");
   });
 
   it("says anywhere in the OK range for an empty ideal", () => {
     const any = testSite({
       launches: [testLaunch({ name: "Wide", directions: { ok: [{ from: 250, to: 310 }], ideal: [] } })],
     });
-    expect(briefingPrompt(any, date("2026-11-16"))).toContain("Works best anywhere in the OK range. OK 250–310°");
+    expect(briefingPrompt(any, date("2026-11-16"), "imperial")).toContain("Works best anywhere in the OK range. OK 250–310°");
   });
 
   it("notes placeholder limits on a launch that uses defaulted site limits", () => {
     const d = testSite({ limitsDefaulted: true, launches: [testLaunch({ name: "Plain" }), meadow] });
-    const lines = briefingPrompt(d, date("2026-11-16")).split("\n");
+    const lines = briefingPrompt(d, date("2026-11-16"), "imperial").split("\n");
     const plain = lines.find((l) => l.startsWith("- Plain:"));
     expect(plain).toMatch(/Wind limits .+ mph \(the site guide publishes no limits; these are this app's placeholder defaults\)\.$/);
     const own = lines.find((l) => l.startsWith("- Meadow:"));
@@ -101,12 +110,12 @@ describe("briefingPrompt", () => {
     expect(prompt).toContain("Site notes: Park at the lower lot.");
     expect(prompt).toContain("Soaring: Ridge works in west wind.");
     expect(prompt).toContain("XC: Fly north along the range.");
-    const bare = briefingPrompt(testSite(), date("2026-11-16"));
+    const bare = briefingPrompt(testSite(), date("2026-11-16"), "imperial");
     for (const label of ["Site notes:", "Soaring:", "XC:"]) expect(bare).not.toContain(label);
   });
 
   it("leaves out curation notes", () => {
-    const p = briefingPrompt(testSite({ curationNotes: "elevation from Open-Meteo" }), date("2026-11-16"));
+    const p = briefingPrompt(testSite({ curationNotes: "elevation from Open-Meteo" }), date("2026-11-16"), "imperial");
     expect(p).not.toContain("elevation from Open-Meteo");
   });
 
@@ -118,7 +127,7 @@ describe("briefingPrompt", () => {
 describe("briefingPrompt tow launches", () => {
   it("marks a tow launch's line and not a foot launch's", () => {
     const site = testSite({ launches: [testLaunch({ name: "Ridge", kind: "foot" }), testLaunch({ name: "Field", kind: "tow" })] });
-    const lines = briefingPrompt(site, date("2026-06-01")).split("\n");
+    const lines = briefingPrompt(site, date("2026-06-01"), "imperial").split("\n");
     expect(lines.find((l) => l.startsWith("- Field"))).toMatch(/^- Field \(tow launch\): /);
     expect(lines.find((l) => l.startsWith("- Ridge"))).toMatch(/^- Ridge: /);
   });

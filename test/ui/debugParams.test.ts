@@ -46,6 +46,11 @@ describe("parseDebugParams", () => {
     expect(parseDebugParams("?tz=Mars/Base")).toEqual({});
     expect(parseDebugParams("?tz=")).toEqual({});
   });
+  it("reads lang as a language tag and ignores an invalid one", () => {
+    expect(parseDebugParams("?lang=de-CH")).toEqual({ lang: "de-CH" });
+    expect(parseDebugParams("?lang=not a tag")).toEqual({});
+    expect(parseDebugParams("?lang=")).toEqual({});
+  });
   it("reads nolocation", () => {
     expect(parseDebugParams("?nolocation")).toEqual({ noLocation: true });
   });

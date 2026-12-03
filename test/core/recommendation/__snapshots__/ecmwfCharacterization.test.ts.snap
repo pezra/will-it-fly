@@ -425,8 +425,9 @@ exports[`ECMWF-primary characterization > pins the recorded forecast for 2026-11
       },
     ],
     "mainReason": {
+      "dirDeg": 5.509077404601648,
       "kind": "wrongDirection",
-      "text": "wind from N, outside launch directions",
+      "severity": "noGo",
     },
   },
   {
@@ -1527,8 +1528,9 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
       },
     ],
     "mainReason": {
+      "dirDeg": 5.509077404601648,
       "kind": "wrongDirection",
-      "text": "wind from N, outside launch directions",
+      "severity": "noGo",
     },
   },
   {
@@ -2199,7 +2201,8 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
     ],
     "mainReason": {
       "kind": "precipitation",
-      "text": "rain 2.0 mm",
+      "precipMm": 2,
+      "severity": "noGo",
     },
   },
   {
