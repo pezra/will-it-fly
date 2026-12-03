@@ -10,6 +10,7 @@ import {
   estimateDriveSeconds,
   fetchDriveTimes,
   MAX_ROAD_MPH,
+  reachMiles,
   roundStart,
   startKey,
   withinReach,
@@ -90,6 +91,14 @@ describe("estimateDriveSeconds", () => {
 
   it("isZeroForTheSamePoint", () => {
     expect(estimateDriveSeconds(BOULDER, BOULDER)).toBe(0);
+  });
+});
+
+describe("reachMiles", () => {
+  it("is 80 mph for the drive's hours", () => {
+    expect(reachMiles(0.25)).toBe(20);
+    expect(reachMiles(1)).toBe(80);
+    expect(reachMiles(4)).toBe(320);
   });
 });
 

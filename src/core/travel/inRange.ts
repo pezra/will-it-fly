@@ -8,9 +8,10 @@ import type { Destination, DriveTime } from "./driveTime";
 
 /**
  * Where the list is before weather can load: no start yet (`needsStart`), waiting for the location
- * (`locating`), waiting for drive times (`routing`), or every candidate has one (`ready`).
+ * (`locating`), waiting for the sites near the start (`loadingSites`), waiting for drive times
+ * (`routing`), or every candidate has one (`ready`).
  */
-export type TravelStage = "needsStart" | "locating" | "routing" | "ready";
+export type TravelStage = "needsStart" | "locating" | "loadingSites" | "routing" | "ready";
 
 /** Each site's first launch, the point its drive is timed to. A site with no launch has none. */
 export function routeDestinations(sites: readonly Site[]): Destination[] {
@@ -72,21 +73,25 @@ export function inRangeIds(
 }
 
 /**
- * The stage for a start. `candidates` is undefined until the catalog is loaded. Ready means `times`
- * was fetched for this start and has a time for every candidate with a launch.
+ * The stage for a start. `sitesSettled` is whether the sites near the start have all loaded or
+ * failed. `candidates` is undefined until they are known. Ready means `times` was fetched for this
+ * start and has a time for every candidate with a launch.
  */
 export function travelStage({
   start,
   locationPending,
+  sitesSettled,
   candidates,
   times,
 }: {
   start: Coordinate | undefined;
   locationPending: boolean;
+  sitesSettled: boolean;
   candidates: readonly Site[] | undefined;
   times: TravelTimes | undefined;
 }): TravelStage {
   if (start === undefined) return locationPending ? "locating" : "needsStart";
+  if (!sitesSettled) return "loadingSites";
   if (candidates === undefined) return "routing";
   const known = timesFor(times, startKey(start));
   if (known === undefined) return "routing";

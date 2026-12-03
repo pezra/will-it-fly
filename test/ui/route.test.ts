@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { MODEL_NAMES } from "../../src/core/scoring/hourEvaluator";
 import type { ModelName } from "../../src/core/scoring/hourEvaluator";
 import { activeMode, listHref, parseRoute, resolveRoute, routeHref, siteHref } from "../../src/ui/route";
+import type { Site } from "../../src/core/sites/site";
+import type { SiteLookup } from "../../src/ui/siteLookup";
 import { testLaunch, testSite } from "../support/builders";
 import { date } from "../support/time";
 
@@ -117,22 +119,25 @@ describe("kite routes", () => {
 });
 
 describe("activeMode", () => {
-  const catalog = [testSite({ id: "fly" }), testSite({ id: "kite", kind: "kiting", launches: [testLaunch({ kind: "kite" })] })];
+  const fly = testSite({ id: "fly" });
+  const kite = testSite({ id: "kite", kind: "kiting", launches: [testLaunch({ kind: "kite" })] });
+  const found = (site: Site): SiteLookup => ({ status: "found", site });
 
-  it("is the list's own mode, with or without the catalog", () => {
-    expect(activeMode({ page: "list", mode: "flying" }, catalog)).toBe("flying");
-    expect(activeMode({ page: "list", mode: "kiting" }, catalog)).toBe("kiting");
-    expect(activeMode({ page: "list", mode: "kiting", day: date("2026-11-12") }, undefined)).toBe("kiting");
+  it("is the list's own mode, with or without a lookup", () => {
+    expect(activeMode({ page: "list", mode: "flying" }, found(kite))).toBe("flying");
+    expect(activeMode({ page: "list", mode: "kiting" }, undefined)).toBe("kiting");
+    expect(activeMode({ page: "list", mode: "kiting", day: date("2026-11-12") }, { status: "loading" })).toBe("kiting");
   });
-  it("is the site's kind on a site's page", () => {
-    expect(activeMode({ page: "site", id: "kite" }, catalog)).toBe("kiting");
-    expect(activeMode({ page: "site", id: "kite", day: date("2026-11-12"), model: "rrfs" }, catalog)).toBe("kiting");
-    expect(activeMode({ page: "site", id: "fly" }, catalog)).toBe("flying");
+  it("is the found site's kind on a site's page", () => {
+    expect(activeMode({ page: "site", id: "kite" }, found(kite))).toBe("kiting");
+    expect(activeMode({ page: "site", id: "kite", day: date("2026-11-12"), model: "rrfs" }, found(kite))).toBe("kiting");
+    expect(activeMode({ page: "site", id: "fly" }, found(fly))).toBe("flying");
   });
-  it("is Fly for an unknown site and until the catalog is read", () => {
-    expect(activeMode({ page: "site", id: "nope" }, catalog)).toBe("flying");
+  it("is Fly until the site is found, and for an unknown or failed lookup", () => {
+    expect(activeMode({ page: "site", id: "kite" }, { status: "loading" })).toBe("flying");
+    expect(activeMode({ page: "site", id: "nope" }, { status: "unknown" })).toBe("flying");
+    expect(activeMode({ page: "site", id: "kite" }, { status: "failed", notFound: false })).toBe("flying");
     expect(activeMode({ page: "site", id: "kite" }, undefined)).toBe("flying");
-    expect(activeMode({ page: "site", id: "kite" }, [])).toBe("flying");
   });
 });
 

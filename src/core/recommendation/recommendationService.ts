@@ -365,10 +365,9 @@ export async function getRecommendations(
   const defaults = deps.defaults ?? SCORING_DEFAULTS;
   const { model } = request;
   const source = sourceFor(request, now, today);
-  const wanted = new Set(request.siteIds);
-  // Catalog order, so the ranking doesn't depend on how ids were listed. The request order decides
-  // which sites are fetched first and which forecast decides the day.
-  const sites = (await deps.siteProvider.sites()).filter((s) => wanted.has(s.id));
+  // Sites arrive sorted by id, so the ranking doesn't depend on how ids were listed. The request
+  // order decides which sites are fetched first and which forecast decides the day.
+  const sites = await deps.siteProvider.sites(request.siteIds);
   // Only open sites are fetched. `recommendSite` drops any evaluations of a closed one.
   const open = sites.filter((s) => s.status.state === "open" && s.launches.length > 0);
 

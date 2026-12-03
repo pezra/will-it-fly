@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { SiteRecommendation } from "../core/recommendation/types";
 import type { Coordinate, Site, SiteKind } from "../core/sites/site";
+import type { CellKey } from "../core/sites/tiles";
 import { MINUTES_PER_HOUR } from "../core/units";
 import { applyTravel } from "../core/travel/applyTravel";
 import type { TravelTimes } from "../core/travel/applyTravel";
-import { driveTimesFor, startKey, withinReach } from "../core/travel/driveTime";
+import { driveTimesFor, reachMiles, startKey, withinReach } from "../core/travel/driveTime";
 import type { DriveTime } from "../core/travel/driveTime";
 import { inRangeIds, mergeTimes, missingDestinations, travelStage } from "../core/travel/inRange";
 import type { TravelStage } from "../core/travel/inRange";
@@ -14,6 +15,9 @@ import type { DebugParams } from "./debugParams";
 import { describeError } from "./format";
 import { locate } from "./location";
 import type { LocationResult, LocationStatus } from "./location";
+import { EMPTY_NEARBY, cellsKey, mergeNearby, nearbyView, retryNearby, unloadedCells } from "./nearbySites";
+import type { NearbyState } from "./nearbySites";
+import { appTileCatalog } from "./siteCatalog";
 import { localStorageStore } from "./storage";
 import { fetchTransport } from "./transport";
 import {
@@ -45,8 +49,16 @@ export interface TravelPipeline {
   effectiveStart: Coordinate | undefined;
   /** The drive times fetched so far for the current start (routed or estimated). */
   times: TravelTimes | undefined;
-  /** The catalog `useTravel` was given, undefined until it is read. */
-  catalog: readonly Site[] | undefined;
+  /** The loaded sites of the cells around the start, sorted by id. */
+  sites: readonly Site[];
+  /** Whether every cell around the start has loaded or failed. */
+  sitesSettled: boolean;
+  /** The cells around the start whose sites couldn't load. */
+  failedCells: readonly CellKey[];
+  /** True if a failed cell was a 404: the app was updated, so a retry can't help. */
+  notFound: boolean;
+  /** Loads the failed cells again. */
+  retrySites: () => void;
   stage: TravelStage;
   /**
    * The sites within the drive limit, nearest first (`inRangeIds`), the order their forecasts are
@@ -84,10 +96,6 @@ export interface Travel extends TravelPipeline {
   recs: Recommendations;
   /** The sites within the drive limit, in rank order. Empty until the forecast loads. */
   shown: SiteRecommendation[];
-  /** The mode's catalog sites not shown, 0 without a start or a loaded forecast. */
-  hiddenCount: number;
-  /** How many catalog sites are of the mode's kind, 0 until the catalog is read. */
-  total: number;
 }
 
 /** The chosen place wins; else the location if it was found; else there is no start. */
@@ -108,8 +116,8 @@ export function placeStart(place: Place): TravelStart {
 }
 
 /**
- * The sites to route for the `mode` list: the catalog's sites of that kind `withinReach` of `start`
- * at the mode's radius, in catalog order.
+ * The sites to route for the `mode` list: the given sites of that kind `withinReach` of `start`
+ * at the mode's radius, in the order given.
  */
 export function travelCandidates(
   sites: readonly Site[],
@@ -133,62 +141,49 @@ export const EXAMPLE_PLACE: Place = {
 /**
  * Whether the list offers `EXAMPLE_PLACE`: with no start, or once the forecast has loaded with no
  * site in range. `missing` is the in-range sites whose weather hasn't arrived; `shownCount` the
- * sites listed.
+ * sites listed; `failedCells` the nearby cells whose sites didn't load, which make "no site in
+ * range" unknown, so the example waits.
  */
 export function offersExample({
   stage,
   loaded,
   missing,
   shownCount,
+  failedCells,
 }: {
   stage: TravelStage;
   loaded: boolean;
   missing: number;
   shownCount: number;
+  failedCells: number;
 }): boolean {
   if (stage === "needsStart") return true;
+  if (failedCells > 0) return false;
   return loaded && stage === "ready" && missing === 0 && shownCount === 0;
 }
 
-/** What the `mode` list shows of the in-range sites, and what its hidden line counts. */
-export interface ListView {
-  /** The in-range sites of the mode's kind, in the order given (rank order). */
-  shown: SiteRecommendation[];
-  /** The mode's sites not shown, 0 without a start. */
-  hiddenCount: number;
-  /** How many sites of the mode's kind the catalog has. */
-  total: number;
-}
-
 /**
- * The `mode` list's view of `shown`, the sites `applyTravel` kept: only the mode's kind, counted
- * against the catalog `sites` of that kind. Without a start nothing is hidden.
+ * The `mode` list's view of `shown`, the sites `applyTravel` kept: only the mode's kind, in the
+ * order given.
  */
-export function listView(
-  shown: readonly SiteRecommendation[],
-  mode: SiteKind,
-  sites: readonly Site[],
-  hasStart: boolean,
-): ListView {
-  const ofKind = shown.filter((rec) => rec.site.kind === mode);
-  const total = sites.filter((site) => site.kind === mode).length;
-  return { shown: ofKind, hiddenCount: hasStart ? total - ofKind.length : 0, total };
+export function listView(shown: readonly SiteRecommendation[], mode: SiteKind): SiteRecommendation[] {
+  return shown.filter((rec) => rec.site.kind === mode);
 }
 
 const NO_TIMES: ReadonlyMap<string, DriveTime> = new Map();
 
 /**
  * Owns everything before the weather: the location, the start point, the drive limit, the place
- * search and the drive times. The candidates are the `catalog` sites of the `mode`'s kind
- * `withinReach` of the start at the mode's radius; OSRM is asked only for candidates the current
- * start has no time for yet, so narrowing the limit or switching back asks nothing and widening
- * or switching to a new mode asks only for the new sites. The settings are stored between visits.
+ * search, the sites near the start and the drive times. The sites come from the tiles of the cells
+ * within the mode's reach of the start; only cells not loaded yet are fetched, so narrowing the
+ * limit or coming back to a start loads nothing (`nearbySites.ts`). The candidates are those sites
+ * of the `mode`'s kind `withinReach` of the start, once every cell has loaded or failed. OSRM is
+ * asked only for candidates the current start has no time for yet, so narrowing the limit or
+ * switching back asks nothing and widening or switching to a new mode asks only for the new sites.
+ * While `enabled` is false (a site page whose site isn't found yet) no sites load and there are no
+ * candidates. The settings are stored between visits.
  */
-export function useTravel(
-  debug: DebugParams,
-  catalog: readonly Site[] | undefined,
-  mode: SiteKind,
-): TravelPipeline {
+export function useTravel(debug: DebugParams, mode: SiteKind, enabled: boolean): TravelPipeline {
   const store = useMemo(() => localStorageStore(), []);
   const [settings, setSettings] = useState<TravelSettings>(() => loadTravelSettings(store));
   const saved = useRef(settings);
@@ -221,15 +216,53 @@ export function useTravel(
   const key = effectiveStart === undefined ? undefined : startKey(effectiveStart);
   // Keyed on the mode's own radius, so the other mode's radius changing recomputes nothing.
   const modeMinutes = radiusMinutes(settings, mode);
+
+  // The cells within reach of the start that have sites, none while disabled or with no start.
+  const cells = useMemo(
+    () =>
+      !enabled || effectiveStart === undefined
+        ? []
+        : appTileCatalog().cellsFor(effectiveStart, reachMiles(modeMinutes / MINUTES_PER_HOUR)),
+    [enabled, effectiveStart, modeMinutes],
+  );
+  // A string, so a new array of the same cells (a new start in the same area, say) changes nothing.
+  const cellKey = cellsKey(cells);
+  const [nearby, setNearby] = useState<NearbyState>(EMPTY_NEARBY);
+  // Memoized on the state and the cells, so `view.sites` is a new array only when a load lands or
+  // the cells change, and the candidates below recompute only then.
+  const view = useMemo(() => nearbyView(nearby, cells), [nearby, cellKey]);
+  const sitesSettled = enabled && view.settled;
+  const [siteRetries, setSiteRetries] = useState(0);
+  const retrySites = useCallback(() => setSiteRetries((n) => n + 1), []);
+  // Read by the load effect, which runs only when the cells, a retry or `enabled` change.
+  const cellsRef = useRef(cells);
+  cellsRef.current = cells;
+  const nearbyRef = useRef(nearby);
+  nearbyRef.current = nearby;
+  useEffect(() => {
+    if (!enabled) return;
+    const toLoad = unloadedCells(nearbyRef.current, cellsRef.current);
+    if (toLoad.length === 0) return;
+    // An earlier failure of these cells mustn't count as settled while they are fetched again.
+    setNearby((state) => retryNearby(state, toLoad));
+    // Never rejects. A result for an earlier start is merged too: tiles don't change, so it's never stale.
+    void appTileCatalog()
+      .load(toLoad)
+      .then((result) => setNearby((state) => mergeNearby(state, result)));
+  }, [cellKey, siteRetries, enabled]);
+
   const candidates = useMemo(
     () =>
-      catalog === undefined || effectiveStart === undefined
+      !sitesSettled || effectiveStart === undefined
         ? undefined
-        : travelCandidates(catalog, mode, effectiveStart, settings),
-    [catalog, effectiveStart, mode, modeMinutes],
+        : travelCandidates(view.sites, mode, effectiveStart, settings),
+    [sitesSettled, view.sites, effectiveStart, mode, modeMinutes],
   );
-  // Ids in catalog order, so the same candidates always give the same string.
-  const candidateKey = candidates?.map((s) => s.id).join("\n");
+  // Ids sorted, so the same candidates always give the same string.
+  const candidateKey = candidates
+    ?.map((s) => s.id)
+    .sort()
+    .join("\n");
 
   const [times, setTimes] = useState<TravelTimes | undefined>(undefined);
   // Read by the drive-time effect, which runs only when the start or the candidates change.
@@ -267,6 +300,7 @@ export function useTravel(
   const stage = travelStage({
     start: effectiveStart,
     locationPending: locationResult === undefined,
+    sitesSettled,
     candidates,
     times,
   });
@@ -342,7 +376,11 @@ export function useTravel(
     mode,
     effectiveStart,
     times,
-    catalog,
+    sites: view.sites,
+    sitesSettled,
+    failedCells: view.failedCells,
+    notFound: view.notFound,
+    retrySites,
     stage,
     inRangeIds: inRange,
     location: locationResult?.status ?? "pending",
@@ -364,7 +402,7 @@ export function useTravel(
  * candidate gets the straight-line estimate, which is always over the limit, so it stays hidden.
  */
 export function useTravelView(travel: TravelPipeline, recs: ForecastLoad): Travel {
-  const { effectiveStart, times, settings, mode, catalog, location, locationResult, relocate } = travel;
+  const { effectiveStart, times, settings, mode, location, locationResult, relocate } = travel;
   const limit = maxSeconds(settings, mode);
   const applied = useMemo(
     () =>
@@ -378,21 +416,10 @@ export function useTravelView(travel: TravelPipeline, recs: ForecastLoad): Trave
     applied !== undefined && recs.state.status === "loaded"
       ? { ...recs.state, result: applied.result }
       : recs.state;
-  const { shown, hiddenCount, total } = useMemo(
-    () =>
-      listView(
-        applied?.shown ?? [],
-        mode,
-        catalog ?? [],
-        applied !== undefined && effectiveStart !== undefined && catalog !== undefined,
-      ),
-    [applied, mode, catalog, effectiveStart],
-  );
+  const shown = useMemo(() => listView(applied?.shown ?? [], mode), [applied, mode]);
   return {
     ...travel,
     recs: { ...recs, state, location, locationResult, relocate },
     shown,
-    hiddenCount,
-    total,
   };
 }

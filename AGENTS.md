@@ -21,5 +21,5 @@ npm run check
 - A change to `SCORING_DEFAULTS` or to a scoring rule updates the "How sites are scored" section of `README.md` in the same commit.
 - Tests read fixtures with Vite's `?raw` import, not `node:fs`. Open-Meteo fixtures are re-recorded with the commands in `CONTRIBUTING.md`, never edited by hand.
 - `README.md` describes the app as it is now: usage, and how it decides which sites are flyable. No history or plans, except safety caveats.
-- Training hills go in `sites.json` with `"trainingHill": true` (the app hides them), tow launches with `"kind": "tow"`, and parks for ground handling as sites whose launch is `"kind": "kite"`. Adding sites follows the `add-sites` skill, `.agents/skills/add-sites/SKILL.md`.
+- Training hills go in the region files under `sites/` with `"trainingHill": true` (the app hides them), tow launches with `"kind": "tow"`, and parks for ground handling as sites whose launch is `"kind": "kite"`. Adding sites follows the `add-sites` skill, `.agents/skills/add-sites/SKILL.md`.
 - A decision that would be costly to reverse gets an entry in `decisions.md`, as described in `CONTRIBUTING.md`.

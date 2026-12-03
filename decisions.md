@@ -2,6 +2,18 @@
 
 Architectural decisions that would be costly to reverse. Newest first.
 
+## Sites load by area from tiles built at deploy time (2026-12-03, `34-worldwide-sites`)
+
+Curated sites live in one file per ISO 3166-2 region under `sites/`. The build validates them, failing on any bad record, and writes a content-hashed JSON tile for each non-empty cell of a fixed 2° grid, placing each site by its first launch, plus an id → cell index. A list fetches the cells within the drive time's straight-line reach of the start, and a site page reads the index, so the bundle holds no site records. The catalog is meant to grow to thousands of sites across the Americas, which bundled would add about 700 KB gzipped to every load, nearly all of it for places the pilot never drives to. Placing a site by its first launch, the point the prefilter measures, means every site the prefilter keeps is in a fetched cell. Tiles are hashed assets left out of the precache, so the service worker caches each on first use and a deploy renames only the tiles that changed. A tab older than the deploy gets 404s, which aren't errors, and is told to reload. Tiles don't change within a version, so results loaded for any start are merged, and whether a list is ready is derived from the cells its start needs.
+
+### Rejected
+- GeoParquet or FlatGeobuf with range requests. The Cache API can't store a 206, so offline would need custom caching, and for tens of thousands of nested records read whole a columnar file gains nothing over gzipped JSON.
+- A file per source. Some guides list over 10,000 sites.
+- Curated files that are the grid cells. The names mean nothing to a curator, and a coordinate fix would move a site between files.
+- Committing the tiles, or precaching them. Every data change would show twice in diffs, and a first install would download every tile.
+- Adaptive tiles, such as a quadtree. More moving parts, and the grid size is one constant whose output lives only in a deploy, so it can change later.
+- The cell in site ids. Ids are in URLs, cache keys and usage paths, and a coordinate fix would break them.
+
 ## A bad site record is dropped and reported, not fatal (2026-12-02, `36-site-flags`)
 
 `parseSites` parses each launch and site on its own. A malformed launch is dropped from its site, a malformed site (or one left with no launches) from the catalog, and each is returned as a rejection naming the record and field. Only a file with no site list fails. The app parses the catalog once per page load and sends the rejections to the console and to Sentry as one warning, with the count and the first 20. The data test fails on any rejection, so the bundled file stays clean. Harvested sites (#34) will have bad records, and one bad field used to cost a pilot every site.
@@ -12,6 +24,8 @@ Architectural decisions that would be costly to reverse. Newest first.
 - Showing rejections in the app. A pilot can't act on them.
 
 ## How a launch is flown is on the launch, and a site's kind follows from it (2026-12-02, `36-site-flags`)
+
+(Updated 2026-12-03, `34-worldwide-sites`: training hills are in the region files under `sites/`, and the tile build leaves them out.)
 
 Every launch has a required `kind`, `foot`, `tow` or `kite`. A site's kind is no longer in `sites.json`: it is kiting when all its launches are kite launches and flying otherwise, and a site mixing the two is rejected, so scoring, the modes and the site page stay per site. Training hills go in `sites.json` with `"trainingHill": true` and `bundledSiteProvider` leaves them out, so they're kept for later without being shown. Tow launches are labeled and scored like foot launches. A site needing checking is still one with an empty `ok`; there is no separate provisional flag, so a fully populated harvested site gets the same calls as a curated one.
 

@@ -9,11 +9,15 @@ nvm use
 npm ci
 ```
 
+Run vite and vitest through the npm scripts, which pass `--configLoader runner` (the config imports TypeScript from `src/core`). If you start vite yourself, pass the same flag.
+
 ## Layout
 
 ```
 src/core/            all logic, with no DOM or browser globals
-  sites/             site types, arcs, coordinates
+  sites/             site types, arcs, coordinates, and the tiles the catalog is loaded from:
+                     tiles.ts (the 2° grid), buildSiteTiles.ts (region files to tiles and index),
+                     tileCatalog.ts (fetches tiles on demand)
   forecast/          Open-Meteo client and parser, per-site forecast cache
   scoring/           SCORING_DEFAULTS, derived values, hour evaluator,
                      model agreement, window finder
@@ -22,11 +26,14 @@ src/core/            all logic, with no DOM or browser globals
                      which sites are in range
   time.ts            date parsing and labels, hour labels, zone names and `hourKey`
   usage.ts           GoatCounter URLs, first-open-of-day/week/month markers
-src/ui/              Preact components, location, storage, debug params
-sites.json           the curated site catalog
+src/ui/              Preact components, location, storage, debug params; siteCatalog.ts holds the
+                     app's tile catalog, nearbySites.ts what the list has loaded from the tiles,
+                     siteLookup.ts what a site page found for its id
+sites/               the curated site catalog: sources.json and one region file per subdivision
+siteTilesPlugin.ts   the Vite plugin that builds the tiles from sites/ and serves them in dev
 public/              manifest, icons, service worker template
 test/                Vitest tests, mirroring src/core
-scripts/             make-icons.mjs
+scripts/             make-icons.mjs, check-build.mjs, and the end-to-end checks (e2e-*)
 ```
 
 `src/core` talks to the outside world only through what it's given: a `Transport` for HTTP, a `KeyValueStore` for the cache, a `now` function and the device's time zone. It's type-checked with `tsconfig.core.json`, which has no DOM types, and `test/coreBoundary.test.ts` fails if it imports `preact` or anything from `src/ui`. Keep it that way, so the logic stays testable in Node.
@@ -43,11 +50,23 @@ TZ=UTC npm test              # catches code that leans on the machine's time zon
 TZ=Asia/Kolkata npm test     # and +5:30 catches what UTC hides
 npm run check                # tsc for the app, the DOM-free core and vite.config.ts
 npm run build                # production build into dist/
+node scripts/check-build.mjs # after the build: checks dist/ for the site tiles
 ```
 
 Tests read fixture files with Vite's `?raw` import rather than `node:fs`.
 
 Tests build times with `instant(iso)` and `zdt(iso, zone)`, and dates with `date(iso)`, from `test/support/time.ts`. A Temporal value has no enumerable fields, so the setup file adds an equality tester: `toEqual` and `toMatchObject` compare two values of the same kind with `equals` (a `ZonedDateTime` needs the same zone too), even nested, and a Temporal value never equals anything else. Snapshots don't use the tester, so a snapshot holds plain data, with times as epoch milliseconds.
+
+`node scripts/check-build.mjs` checks `dist/` after `npm run build`, and the deploy workflow runs it: no site record or site id is in the JS, the tiles (`sites-*.json`) and exactly one index (`site-index-*.json`) are in `dist/assets`, `sw.js` doesn't precache them, and every tile file the JS names exists.
+
+`node scripts/e2e-tiles/drive.mjs` checks the tiles in a production build. It builds into a temp dir, serves it with `vite preview` and drives headless Chrome (`CHROME=/path/to/chrome` overrides the macOS default), and takes about a minute. A production build ignores `?lat`, `?now` and `?base`, so the start comes from the stored travel settings, and Open-Meteo and OSRM requests are answered by the load-recovery stub through CDP request interception. It checks:
+
+- `nearby`: a Denver list requests only the tiles of the cells around the start that exist, each once, and never the index; widening the radius fetches only the new cells, and narrowing fetches nothing;
+- `tile-blocked`: with every tile answering 503, the list says "Couldn't load sites for part of this area." with Retry, lists no site and offers no example start; unblocked, Retry brings the sites;
+- `index-blocked`: a cold site link with the index answering 503 says "Couldn't load this site." with Retry, and after unblocking, Retry shows the site (an id the index lacks says "No site with that id.");
+- `offline`: after the service worker has cached the tiles, the preview server stops, and a reload lists the same sites.
+
+Pass scenario names to run only some. It stops only the processes it started.
 
 `bash scripts/e2e-error-reporting/run.sh` checks what a production build actually sends to Sentry. It builds the app with a fake DSN, opens it in headless Chrome with the weather and routing APIs unreachable, and asserts on the events a fake Sentry server receives: the API-failure fields, the per-load limits, and that nothing personal (coordinates, the page's query string, cookies, a user) is in them. It needs Chrome (`CHROME=/path/to/chrome` overrides the macOS default), takes about 20 seconds, and uses ports 4173, 9333 and 9999. It isn't part of `npm test`, and `npm run check` doesn't type-check `.mjs` scripts.
 
@@ -73,18 +92,21 @@ Tests build times with `instant(iso)` and `zdt(iso, zone)`, and dates with `date
 | `?nolocation` | behaves as if location were denied |
 | `?base=https://invalid.example` | points at a dead Open-Meteo host. Combined with a `now` more than an hour after the last fetch, it shows the offline fallback |
 
-The service worker only registers in production builds. To try it, run `npm run build && npm run preview`, load the page twice, stop the server and reload.
+In dev the site tiles come from memory under `/@site-tiles/` (`/@site-tiles/index.json` and `/@site-tiles/<cell>.json`), rebuilt when a file under `sites/` changes. A bad record answers 500 there with the file's name.
+
+The service worker only registers in production builds. It precaches the app shell and every hashed asset except the site tiles and the index. It caches each of those the first time the page asks for it, and serves it from the cache after that, offline included. To try it, run `npm run build && npm run preview`, load the page twice, stop the server and reload; the list shows the area you opened. A deploy gives a changed tile a new name, and each new version's cache starts empty, so after an update an area opened only under the old version has no tiles offline until it's opened online once.
 
 ## Order of work
 
 The UI loads things in this order, and each step narrows what the next one asks for:
 
 1. The location (or the place the user chose). With no start point nothing else loads.
-2. `withinReach`: sites of the other kind, and sites farther than 80 mph times the chosen drive time in a straight line, are dropped.
-3. OSRM drive times for the sites left. Only the sites with no time for this start are asked for, so narrowing the radius asks for nothing and widening asks for the new sites only.
-4. Weather, only for the sites within the drive time. A site's detail page loads just its own site at once, without waiting for 1 to 3.
+2. The site tiles for the cells around the start, within 80 mph times the chosen drive time. Only cells that have a tile are fetched, and only those not already loaded, so narrowing the radius fetches nothing and widening fetches the new cells only. A tile that fails to load leaves the rest of the list as it is, with a note and Retry.
+3. `withinReach`: sites of the other kind, and sites farther than 80 mph times the chosen drive time in a straight line, are dropped.
+4. OSRM drive times for the sites left. Only the sites with no time for this start are asked for, so narrowing the radius asks for nothing and widening asks for the new sites only.
+5. Weather, only for the sites within the drive time. A site's detail page loads just its own site at once, without waiting for 1 to 4: it looks the id up in the site index, then loads the site's tile, then asks for its weather.
 
-Only the in-range sites' launch coordinates go to Open-Meteo, and the rounded start point goes only to OSRM. Forecasts are cached per site in `will-it-fly/forecast-v4` in localStorage, keeping the 30 most recently used sites (about 0.8 MB). Each entry has its own fetch time, so a changed radius fetches only the sites with no fresh entry. The old `forecast-v1`, `forecast-v2` and `forecast-v3` entries are deleted when the cache is created. The radius choices are 1 to 4 h in Fly mode and 15 min, 30 min or 1 h in Kite mode, each remembered apart from the other; there is no unlimited option.
+Only the in-range sites' launch coordinates go to Open-Meteo, and the rounded start point goes only to OSRM. The tile requests go to the server that hosts the app, which sees the 2° cells near the start. Forecasts are cached per site in `will-it-fly/forecast-v4` in localStorage, keeping the 30 most recently used sites (about 0.8 MB). Each entry has its own fetch time, so a changed radius fetches only the sites with no fresh entry. The old `forecast-v1`, `forecast-v2` and `forecast-v3` entries are deleted when the cache is created. The radius choices are 1 to 4 h in Fly mode and 15 min, 30 min or 1 h in Kite mode, each remembered apart from the other; there is no unlimited option.
 
 ## Scoring
 
@@ -99,11 +121,15 @@ The rules are in `src/core/scoring/hourEvaluator.ts`, and every threshold and we
 
 ## Site data
 
-Sites live in `sites.json`, curated by hand from the guides in its `sources` list. Each source has an `id`, a `name` the footer credits it by, and a `url` whose host matches its sites' `sourceURL`s. The `manual` source is for sites a person adds directly, without a guide. `parseSites` validates the file when it loads. It drops a malformed launch or site and reports it, so one bad record doesn't break the app. `test/core/sites/sitesData.test.ts` fails on any rejection, and checks the file for plausible values.
+Sites live in the region files under `sites/`, curated by hand from the guides in the `sources` list of `sites/sources.json`. Each source has an `id`, a `name` the footer credits it by, and a `url` whose host matches its sites' `sourceURL`s. The `manual` source is for sites a person adds directly, without a guide.
+
+A region file is named for the ISO 3166-2 subdivision (lowercased) that holds its sites' first launches, such as `us-co.json` or `co-vac.json`, and holds `{ "sites": [...] }`. A site goes in the file of the place its first launch is in. Which file that is is a curation fact, since the build doesn't check boundaries. The file only has to be named like a subdivision, and its sites have to be well formed. A site has at least one launch, because its first launch is where it is. Site ids are unique across all the files.
+
+`parseSites` validates the records when a tile loads. It drops a malformed launch or site and reports it, so one bad record doesn't break the app. `test/core/sites/sitesData.test.ts` fails on any rejection in any region file, on an id in two files, on an id prefix or `sourceURL` that matches no source, and checks the files for plausible values. `npm run build` fails on the same data errors, so a bad file can't be deployed.
 
 Each site has an `id` (`<source>/<slug>`, where the source is a `sources` id), `name`, `sourceURL`, optional `rating`, `status` (`{"state": "open"}` or `{"state": "closed", "reason": "..."}`), site-level PG `limits` in mph (`minMph`, `idealMph`, `idealMaxMph`, `maxMph`, `gustFactorMph`), optional `notes` (pilot information: hazards, access, advice), optional `curationNotes` (provenance and judgment calls: how the data was taken from the source; the site page shows it and the briefing never includes it), and `launches`. Each launch has an `id` (`<site id>/<slug>`), `name`, `kind`, `coordinate`, `elevationFt`, `directions` and optional `limits` that replace the site's.
 
-A launch's `kind` is required and is `"foot"`, `"tow"` or `"kite"`. A site has no `kind` in the JSON: the app derives it from the launches, so a site is kiting when every launch is `"kite"` and flying otherwise (also with no launches). `parseSites` rejects a launch with no kind or an unknown one, a site that sets `kind`, and a site that mixes `"kite"` launches with `"foot"` or `"tow"` ones. A site can also set `"trainingHill": true` (a boolean; `false` is the same as absent). `parseSites` still reads and checks it, but `bundledSiteProvider` leaves it out, so the app never lists it. A kiting site can't be a training hill. A kiting site is a park for ground handling. It is scored on surface wind and gusts only, listed only in Kite mode, and has no `soaring` or `xc`. It has no `rating`, which is optional, and the app shows none. `idealMaxMph`, which needs `idealMph` and can't be below it, makes the ideal speed a range, `idealMph` to `idealMaxMph`. Kiting sites use `{ "minMph": 5, "idealMph": 8, "idealMaxMph": 12, "maxMph": 18 }`.
+A launch's `kind` is required and is `"foot"`, `"tow"` or `"kite"`. A site has no `kind` in the JSON: the app derives it from the launches, so a site is kiting when every launch is `"kite"` and flying otherwise (also with no launches). `parseSites` rejects a launch with no kind or an unknown one, a site that sets `kind`, and a site that mixes `"kite"` launches with `"foot"` or `"tow"` ones. A site can also set `"trainingHill": true` (a boolean; `false` is the same as absent). `parseSites` still reads and checks it, but the build leaves a training hill out of the tiles and the index, so the app never loads or lists it, and a link to one says "No site with that id.". A kiting site can't be a training hill. A kiting site is a park for ground handling. It is scored on surface wind and gusts only, listed only in Kite mode, and has no `soaring` or `xc`. It has no `rating`, which is optional, and the app shows none. `idealMaxMph`, which needs `idealMph` and can't be below it, makes the ideal speed a range, `idealMph` to `idealMaxMph`. Kiting sites use `{ "minMph": 5, "idealMph": 8, "idealMaxMph": 12, "maxMph": 18 }`.
 
 `directions` holds `ok` and `ideal` lists of arcs, `{"from": 250, "to": 310}` in degrees clockwise. An arc can wrap through north (`{"from": 337.5, "to": 135}`). An empty `ok` means the direction isn't curated, and the launch is then always flyable at best. An empty `ideal` means anywhere in `ok` counts as ideal.
 
@@ -127,9 +153,16 @@ curl -s "$(cat test/fixtures/openmeteo-neighbors.url.txt)" > test/fixtures/openm
 
 The URLs ask for explicit dates (`start_date` and `end_date`), so a re-record keeps the recorded days. Open-Meteo serves past dates for only a few months, so once the recorded days age out, re-record for new days and update the tests that assert the dates.
 
-## Adding a site provider
+## How sites are tiled
 
-Sites come through the `SiteProvider` interface in `src/core/sites/siteProvider.ts`, which is a single `sites(): Promise<Site[]>`. A new source, e.g. ParaglidingEarth, maps its data into the same `Site` type, and scoring and the UI need no changes. Merging two providers (and deduplicating sites that appear in both) would take a small composite provider that doesn't exist yet.
+The app never bundles site records. The build turns the region files into tiles, and the app fetches the tiles near the start, or the one tile holding a linked site.
+
+- **The grid.** `src/core/sites/tiles.ts` cuts the world into square cells, `CELL_DEG` (2°) on a side, each named by its south-west corner: `n38w106` is latitude 38 to 40 north, longitude 106 to 104 west. `cellOf(coordinate)` is a point's cell and `cellsNear(start, radiusMiles)` the cells touching the bounding box of a circle, wrapping across the antimeridian. A site is in the cell of its first launch, the point `withinReach` measures, so a site the prefilter keeps is always in a cell `cellsNear` returns for the same radius. The cell size is one constant, and changing it changes only generated files.
+- **The build.** `siteTilesPlugin.ts` reads `sites/*.json`, and `buildSiteTiles` (pure, in `src/core/sites/buildSiteTiles.ts`) groups the sites by cell. `vite build` emits a tile per non-empty cell (`assets/sites-<cell>-<hash>.json`, `{ "sites": [...] }`) and an index (`assets/site-index-<hash>.json`, `{ "<site id>": "<cell>" }`), and bundles the manifest of their URLs as `virtual:site-tiles`. Nothing generated is committed. A deploy that doesn't change a tile keeps its name, so browsers and the service worker keep their copy. Training hills are left out of both.
+- **The index.** A site page knows only an id, not where the site is, so it reads the index (loaded once, kept for the page's life), then the site's tile. A list never reads the index. An id the index lacks is "No site with that id.".
+- **At runtime.** `tileCatalog` (`src/core/sites/tileCatalog.ts`) loads cells through the app's `Transport`, shares one in-flight fetch per file and keeps what loaded. A file that fails isn't kept, so Retry, or a new start, fetches it again. A 404 means the tab is from an older deploy, and says so instead of offering Retry. `nearbySites.ts` holds what the list has loaded, per cell, and `siteLookup.ts` the result of a site page's lookup.
+- **Bad data fails the build.** `buildSiteTiles` throws one error listing every problem: a record `parseSites` rejects, a site with no launches, an id in two files, an id prefix that is no source id, a `sourceURL` off its source's host, or a malformed `sources.json`. `npm run build` stops there, and the deploy runs the tests first as well.
+- **Adding another source of sites** (ParaglidingEarth, say) means curating or converting its sites into region files. The tiles, the index and the app need no change.
 
 ## Analytics and error tracking
 

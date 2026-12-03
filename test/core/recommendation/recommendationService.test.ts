@@ -53,6 +53,7 @@ import {
   fixtureSlice,
   withoutDates,
 } from "../../support/fixtureWeather";
+import { catalogProvider } from "../../support/catalog";
 import { date } from "../../support/time";
 
 const MIN_MS = 60_000;
@@ -184,7 +185,7 @@ function newCache(): SiteForecastCache {
 
 function deps(stub: Stub, cache: SiteForecastCache, now = NOW, timeZone = TEST_ZONE): RecommendationDeps {
   return {
-    siteProvider: { sites: async () => sites },
+    siteProvider: catalogProvider(sites),
     transport: stub.transport,
     cache,
     now: () => ms(now),
@@ -262,7 +263,7 @@ describe("getRecommendations", () => {
     const cache = newCache();
     const result = await getRecommendations(
       request(),
-      { ...deps(fixtureTransport(), cache), siteProvider: { sites: async () => loose } },
+      { ...deps(fixtureTransport(), cache), siteProvider: catalogProvider(loose) },
     );
     expect(result.sites.map((r) => r.site.id)).toEqual([
       "rmhpa/boulder-wonderland",
@@ -306,7 +307,7 @@ describe("getRecommendations", () => {
       );
       const result = await getRecommendations(
         request(),
-        { ...deps(fixtureTransport(), newCache()), siteProvider: { sites: async () => catalog } },
+        { ...deps(fixtureTransport(), newCache()), siteProvider: catalogProvider(catalog) },
       );
       return result.sites.find((r) => r.site.id === BOULDER) ?? never();
     };
@@ -622,10 +623,24 @@ describe("getRecommendations", () => {
     const onlyClosed = sites.filter((s) => s.status.state === "closed");
     const result = await getRecommendations(
       request(),
-      { ...deps(stub, cache), siteProvider: { sites: async () => onlyClosed } },
+      { ...deps(stub, cache), siteProvider: catalogProvider(onlyClosed) },
     );
     expect(stub.urls).toEqual([]);
     expect(result.sites.map((r) => r.site.id)).toEqual(["rmhpa/copper-mountain"]);
+  });
+
+  it("gives equal results for the same ids in any order", async () => {
+    const ids = allIds();
+    const either: Transport = async (url) => {
+      const body = [[GLENWOOD, BUTTE, BOULDER], [BOULDER, BUTTE, GLENWOOD]].map((order) => fixtureResponse(sites, order, url)).find((x) => x !== undefined);
+      if (body === undefined) throw new Error(`unexpected request: ${url}`);
+      return { status: 200, body };
+    };
+    const run = (siteIds: string[]) =>
+      getRecommendations(request({ siteIds }), { ...deps(subsetTransport(ids), newCache()), transport: either });
+    const forward = await run(ids);
+    const backward = await run([...ids].reverse());
+    expect(backward).toEqual(forward);
   });
 
   it("aSiteProviderFailurePropagates", async () => {
@@ -633,7 +648,7 @@ describe("getRecommendations", () => {
     await expect(
       getRecommendations(
         request(),
-        { ...deps(fixtureTransport(), cache), siteProvider: { sites: async () => Promise.reject(new Error("bad catalog")) } },
+        { ...deps(fixtureTransport(), cache), siteProvider: { sites: () => Promise.reject(new Error("bad catalog")) } },
       ),
     ).rejects.toThrow("bad catalog");
   });
@@ -957,7 +972,7 @@ describe("getRecommendations in batches", () => {
     const onProgress = vi.fn();
     const result = await getRecommendations(
       request({ siteIds: [...nearestFirst, COPPER, launchless.id] }),
-      { ...deps(stub, newCache()), siteProvider: { sites: async () => [...sites, launchless] }, batchSize: 1 },
+      { ...deps(stub, newCache()), siteProvider: catalogProvider([...sites, launchless]), batchSize: 1 },
       onProgress,
     );
     // Batch 3 is never sent.
@@ -1192,7 +1207,7 @@ describe("getRecommendations for a site with several launches", () => {
     };
     const cache = newCache();
     const result = await getRecommendations(request({ siteIds: [BOULDER] }), {
-      siteProvider: { sites: async () => [twoLaunch] },
+      siteProvider: catalogProvider([twoLaunch]),
       transport,
       cache,
       now: () => ms(NOW),

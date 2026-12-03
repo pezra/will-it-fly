@@ -15,6 +15,8 @@ import {
   callLabel,
   cautionLine,
   confidenceLabel,
+  appUpdatedLine,
+  couldNotLoadSite,
   countdown,
   dayLabel,
   driveLabel,
@@ -22,8 +24,8 @@ import {
   forecastAge,
   fallbackBanner,
   fallbackLine,
+  footerSources,
   heldLabel,
-  hiddenLine,
   hourlyColumns,
   idealLabel,
   isHeld,
@@ -36,8 +38,12 @@ import {
   loadingMoreLine,
   miles,
   oneDecimal,
+  partialAreaLine,
+  loadFailure,
+  partialAreaNote,
   radiusOptionLabel,
   retryNotice,
+  siteIdsOnScreen,
   siteModel,
   sourceLabel,
   stageMessage,
@@ -357,37 +363,50 @@ describe("hourlyColumns", () => {
   });
 });
 
-describe("hiddenLine", () => {
-  it("counts the hidden sites and follows the limit", () => {
-    expect(hiddenLine(3, "2 h")).toBe("3 sites hidden (over 2 h away)");
-    expect(hiddenLine(5, "4 h")).toBe("5 sites hidden (over 4 h away)");
-  });
-  it("uses the singular for one", () => {
-    expect(hiddenLine(1, "4 h")).toBe("1 site hidden (over 4 h away)");
-  });
-  it("says all are over the limit when nothing is left to show", () => {
-    expect(hiddenLine(21, "2 h", 21)).toBe("All 21 sites are over 2 h away");
-    expect(hiddenLine(1, "1 h", 1)).toBe("The only site is over 1 h away");
-  });
-  it("keeps the count form when some are shown", () => {
-    expect(hiddenLine(3, "2 h", 21)).toBe("3 sites hidden (over 2 h away)");
-  });
-  it("names minutes for a Kite radius", () => {
-    expect(hiddenLine(2, "30 min")).toBe("2 sites hidden (over 30 min away)");
-    expect(hiddenLine(1, "15 min", 3)).toBe("1 site hidden (over 15 min away)");
-    expect(hiddenLine(3, "30 min", 3)).toBe("All 3 sites are over 30 min away");
-    expect(hiddenLine(1, "30 min", 1)).toBe("The only site is over 30 min away");
-  });
-});
-
 describe("stageMessage", () => {
   it("names what the list is waiting for", () => {
     expect(stageMessage("locating")).toBe("Finding your location…");
+    expect(stageMessage("loadingSites")).toBe("Loading sites…");
     expect(stageMessage("routing")).toBe("Finding sites in range…");
     expect(stageMessage("needsStart")).toBe("Set a starting point");
   });
   it("has nothing to say once ready", () => {
     expect(stageMessage("ready")).toBeUndefined();
+  });
+});
+
+describe("site load lines", () => {
+  it("says what a partly failed area, an out-of-date app and a failed site lookup mean", () => {
+    expect(partialAreaLine).toBe("Couldn't load sites for part of this area.");
+    expect(appUpdatedLine).toBe("The app has been updated. Reload to load sites.");
+    expect(couldNotLoadSite).toBe("Couldn't load this site.");
+  });
+});
+
+describe("footerSources", () => {
+  const sources = [
+    { id: "rmhpa", name: "RMHPA", url: "https://example.com/rmhpa" },
+    { id: "bhpa", name: "BHPA", url: "https://example.com/bhpa" },
+    { id: "ushpa", name: "USHPA", url: "https://example.com/ushpa" },
+  ];
+  const names = (siteIds: string[]): string[] => footerSources(sources, siteIds).map((s) => s.name);
+
+  it("credits nobody for no sites", () => {
+    expect(names([])).toEqual([]);
+  });
+  it("credits the source of one site, by the id prefix before the first slash", () => {
+    expect(names(["bhpa/some-hill"])).toEqual(["BHPA"]);
+    expect(names(["bhpa/region/some-hill"])).toEqual(["BHPA"]);
+  });
+  it("credits a source once however many of its sites there are", () => {
+    expect(names(["rmhpa/a", "rmhpa/b", "rmhpa/c"])).toEqual(["RMHPA"]);
+  });
+  it("ignores a prefix no source has, and an id with no slash", () => {
+    expect(names(["nobody/a", "bhpa"])).toEqual([]);
+    expect(names(["nobody/a", "ushpa/b"])).toEqual(["USHPA"]);
+  });
+  it("keeps the order of the sources, not of the sites", () => {
+    expect(names(["ushpa/z", "bhpa/y", "rmhpa/x"])).toEqual(["RMHPA", "BHPA", "USHPA"]);
   });
 });
 
@@ -714,5 +733,44 @@ describe("launch kind labels", () => {
     expect(launchKindLabel(flying(foot, tow), tow)).toBe("Tow");
     const kite = testLaunch({ kind: "kite" });
     expect(launchKindLabel(testSite({ kind: "kiting", launches: [kite] }), kite)).toBeUndefined();
+  });
+});
+
+describe("partialAreaNote", () => {
+  it("says nothing when no cell failed", () => {
+    expect(partialAreaNote(0, false)).toBeUndefined();
+  });
+  it("says part of the area couldn't load, with a Retry", () => {
+    expect(partialAreaNote(2, false)).toEqual({ message: partialAreaLine, retry: true });
+  });
+  it("asks for a reload, with no Retry, after a 404", () => {
+    expect(partialAreaNote(1, true)).toEqual({ message: appUpdatedLine, retry: false });
+  });
+});
+
+describe("loadFailure", () => {
+  it("gives the message with a Retry", () => {
+    expect(loadFailure(false, "Oops.")).toEqual({ message: "Oops.", retry: true });
+  });
+  it("asks for a reload, with no Retry, after a 404", () => {
+    expect(loadFailure(true, "Oops.")).toEqual({ message: appUpdatedLine, retry: false });
+  });
+});
+
+describe("siteIdsOnScreen", () => {
+  const rec = (id: string): SiteRecommendation => ({ site: testSite({ id }), call: "noGo", launches: [] });
+  const listed = [rec("rmhpa/a"), rec("bhgc/b")];
+
+  it("is the listed sites on a list", () => {
+    expect(siteIdsOnScreen(undefined, listed)).toEqual(["rmhpa/a", "bhgc/b"]);
+    expect(siteIdsOnScreen(undefined, [])).toEqual([]);
+  });
+  it("is the page's site once found, whatever is listed", () => {
+    expect(siteIdsOnScreen({ status: "found", site: testSite({ id: "pawnee/c" }) }, listed)).toEqual(["pawnee/c"]);
+  });
+  it("is none on a site page whose site isn't found", () => {
+    expect(siteIdsOnScreen({ status: "loading" }, listed)).toEqual([]);
+    expect(siteIdsOnScreen({ status: "unknown" }, listed)).toEqual([]);
+    expect(siteIdsOnScreen({ status: "failed", notFound: false }, listed)).toEqual([]);
   });
 });

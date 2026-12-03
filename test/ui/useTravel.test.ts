@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { SiteRecommendation } from "../../src/core/recommendation/types";
 import type { Site, SiteKind } from "../../src/core/sites/site";
-import { bundledSiteProvider } from "../../src/core/sites/siteProvider";
+import { appSites } from "../support/catalog";
 import { startKey, withinReach } from "../../src/core/travel/driveTime";
 import type { KiteMinutes, MaxHours, TravelSettings } from "../../src/ui/travelSettings";
 import { EXAMPLE_PLACE, listView, offersExample, placeStart, resolveStart, travelCandidates } from "../../src/ui/useTravel";
+import { reachMiles } from "../../src/core/travel/driveTime";
+import { firstLaunchCoordinate } from "../../src/core/recommendation/ranker";
+import { cellOf, cellsNear } from "../../src/core/sites/tiles";
 import { testLaunch, testSite } from "../support/builders";
 
 const boulder = { latitude: 40.015, longitude: -105.27 };
@@ -66,30 +69,40 @@ describe("EXAMPLE_PLACE", () => {
     });
   });
   it("has a catalog site with a launch within an hour's straight-line reach", async () => {
-    const sites = (await bundledSiteProvider().sites()).filter((s) => s.launches.length > 0);
+    const sites = appSites().filter((s) => s.launches.length > 0);
     expect(withinReach(sites, EXAMPLE_PLACE.coordinate, 1).length).toBeGreaterThan(0);
   });
 });
 
 describe("offersExample", () => {
   it("offers the example with no start", () => {
-    expect(offersExample({ stage: "needsStart", loaded: false, missing: 0, shownCount: 0 })).toBe(true);
+    expect(offersExample({ stage: "needsStart", loaded: false, missing: 0, shownCount: 0, failedCells: 0 })).toBe(true);
   });
   it("offers the example when routing is done and nothing is in range", () => {
-    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 0 })).toBe(true);
+    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 0, failedCells: 0 })).toBe(true);
   });
   it("waits while the forecast loads", () => {
-    expect(offersExample({ stage: "ready", loaded: false, missing: 0, shownCount: 0 })).toBe(false);
+    expect(offersExample({ stage: "ready", loaded: false, missing: 0, shownCount: 0, failedCells: 0 })).toBe(false);
   });
   it("waits while locating or routing", () => {
-    expect(offersExample({ stage: "locating", loaded: true, missing: 0, shownCount: 0 })).toBe(false);
-    expect(offersExample({ stage: "routing", loaded: true, missing: 0, shownCount: 0 })).toBe(false);
+    expect(offersExample({ stage: "locating", loaded: true, missing: 0, shownCount: 0, failedCells: 0 })).toBe(false);
+    expect(offersExample({ stage: "routing", loaded: true, missing: 0, shownCount: 0, failedCells: 0 })).toBe(false);
   });
   it("doesn't offer it while in-range sites are still loading", () => {
-    expect(offersExample({ stage: "ready", loaded: true, missing: 2, shownCount: 0 })).toBe(false);
+    expect(offersExample({ stage: "ready", loaded: true, missing: 2, shownCount: 0, failedCells: 0 })).toBe(false);
+  });
+  it("waits while sites load", () => {
+    expect(offersExample({ stage: "loadingSites", loaded: true, missing: 0, shownCount: 0, failedCells: 0 })).toBe(false);
+  });
+  it("doesn't offer it when some cells failed, since no site in range isn't known", () => {
+    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 0, failedCells: 1 })).toBe(false);
+    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 0, failedCells: 3 })).toBe(false);
+  });
+  it("still offers it with no start when cells failed", () => {
+    expect(offersExample({ stage: "needsStart", loaded: false, missing: 0, shownCount: 0, failedCells: 2 })).toBe(true);
   });
   it("doesn't offer it when sites are shown", () => {
-    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 3 })).toBe(false);
+    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 3, failedCells: 0 })).toBe(false);
   });
 });
 
@@ -160,19 +173,29 @@ describe("listView", () => {
   const shown = [rec("kite-mid"), rec("fly-far"), rec("kite-near")];
 
   it("shows only the mode's kind, in rank order", () => {
-    expect(ids(listView(shown, "kiting", CATALOG, true).shown.map((r) => r.site))).toEqual([
-      "kite-mid",
-      "kite-near",
-    ]);
-    expect(ids(listView(shown, "flying", CATALOG, true).shown.map((r) => r.site))).toEqual(["fly-far"]);
+    expect(ids(listView(shown, "kiting").map((r) => r.site))).toEqual(["kite-mid", "kite-near"]);
+    expect(ids(listView(shown, "flying").map((r) => r.site))).toEqual(["fly-far"]);
   });
-  it("counts the total and the hidden sites of the mode's kind only", () => {
-    expect(listView(shown, "kiting", CATALOG, true)).toMatchObject({ total: 3, hiddenCount: 1 });
-    expect(listView(shown, "flying", CATALOG, true)).toMatchObject({ total: 2, hiddenCount: 1 });
-    expect(listView([], "kiting", CATALOG, true)).toEqual({ shown: [], total: 3, hiddenCount: 3 });
+  it("is empty when nothing is shown", () => {
+    expect(listView([], "kiting")).toEqual([]);
   });
-  it("hides nothing without a start", () => {
-    expect(listView(shown, "kiting", CATALOG, false)).toMatchObject({ total: 3, hiddenCount: 0 });
-    expect(listView([], "flying", CATALOG, false)).toEqual({ shown: [], total: 2, hiddenCount: 0 });
+});
+
+describe("reachMiles", () => {
+  it("gives cells that hold every candidate at every radius, from Denver and Reno", () => {
+    const starts = [
+      { latitude: 39.74, longitude: -104.99 },
+      { latitude: 39.53, longitude: -119.81 },
+    ];
+    for (const start of starts) {
+      for (const [mode, minutes] of [["flying", 60], ["flying", 240], ["kiting", 15], ["kiting", 60]] as const) {
+        const settings = mode === "flying" ? radii((minutes / 60) as MaxHours, 30) : radii(2, minutes as KiteMinutes);
+        const cells = new Set(cellsNear(start, reachMiles(minutes / 60)));
+        for (const site of travelCandidates(appSites(), mode, start, settings)) {
+          const first = firstLaunchCoordinate(site);
+          if (first !== undefined) expect(cells.has(cellOf(first)), site.id).toBe(true);
+        }
+      }
+    }
   });
 });

@@ -7,7 +7,7 @@
 // stub with ?base= and ?routeBase=. Starts only: the stub (in-process), vite dev, and one headless
 // Chrome per scenario, each in its own process group, and stops exactly those on exit.
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,7 +24,11 @@ const KINDS = 3;
 const HOLD_MS = 70_000;
 const AUTO_RETRIES = 3;
 // Names and ids of the catalog's sites, to map the names a page shows back to ids.
-const catalog = JSON.parse(readFileSync(join(root, "sites.json"), "utf8")).sites.map((s) => ({ id: s.id, name: s.name }));
+const catalog = readdirSync(join(root, "sites"))
+  .filter((f) => f.endsWith(".json") && f !== "sources.json")
+  .sort()
+  .flatMap((f) => JSON.parse(readFileSync(join(root, "sites", f), "utf8")).sites)
+  .map((s) => ({ id: s.id, name: s.name }));
 
 const TEXT = {
   rate: "Open-Meteo, the weather service, is limiting how often the app can ask for forecasts. Try again in about a minute.",
@@ -514,7 +518,7 @@ const names = wanted.length ? wanted : Object.keys(scenarios).filter((n) => !opt
 for (const n of names) if (!scenarios[n]) { console.error(`unknown scenario ${n}`); process.exit(2); }
 
 const appPort = await freePort();
-start(process.execPath, [join(root, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", String(appPort), "--strictPort"], { cwd: root });
+start(process.execPath, [join(root, "node_modules/vite/bin/vite.js"), "--configLoader", "runner", "--host", "127.0.0.1", "--port", String(appPort), "--strictPort"], { cwd: root });
 for (let i = 0; i < 100; i++) {
   try { if ((await fetch(`http://127.0.0.1:${appPort}/`)).ok) break; } catch {}
   await sleep(200);

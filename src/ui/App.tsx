@@ -1,17 +1,19 @@
 import { Fragment } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import type { SiteSource } from "../core/sites/site";
-import { bundledSources } from "../core/sites/siteProvider";
 import { wantedSiteIds } from "../core/travel/inRange";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { DebugParams } from "./debugParams";
+import { footerSources, siteIdsOnScreen } from "./format";
 import { loadDefaultModel, switchModel } from "./modelSettings";
 import { activeMode, resolveRoute } from "./route";
 import type { CanonicalRoute } from "./route";
 import { SiteDetail } from "./SiteDetail";
 import { SiteList } from "./SiteList";
+import { lookupFor } from "./siteLookup";
+import type { LookupState, SiteLookup } from "./siteLookup";
+import { appSources, appTileCatalog } from "./siteCatalog";
 import { localStorageStore } from "./storage";
-import { useCatalog } from "./useCatalog";
 import { useRecommendations } from "./useRecommendations";
 import { useTravel, useTravelView } from "./useTravel";
 import { useUsage } from "./usage";
@@ -26,17 +28,6 @@ function currentRoute(): CanonicalRoute {
   if (rewrite !== undefined) window.history.replaceState(null, "", rewrite);
   return route;
 }
-
-/** The sources to credit in the footer. A malformed list credits none rather than breaking the page. */
-function footerSources(): SiteSource[] {
-  try {
-    return bundledSources();
-  } catch {
-    return [];
-  }
-}
-
-const SOURCES = footerSources();
 
 /** "A, B and C", each linked to its source. */
 function SourceLinks({ sources }: { sources: SiteSource[] }) {
@@ -67,26 +58,59 @@ function useHashRoute(): CanonicalRoute {
   return route;
 }
 
+/**
+ * The lookup of the site page `routeId` (undefined on a list, which has none), and a retry that
+ * looks it up again. Each answer is kept with its id and attempt, so it never shows for another
+ * page (`lookupFor`), and the kept answer is cleared whenever a lookup starts or the page leaves a
+ * site, so coming back to a page whose lookup failed shows loading, not the old failure.
+ */
+function useSiteLookup(routeId: string | undefined): { lookup: SiteLookup | undefined; retry: () => void } {
+  const [state, setState] = useState<LookupState | undefined>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setState(undefined);
+    if (routeId === undefined) return;
+    // An answer that lands after the page moved on is dropped, so it can't come back later.
+    let current = true;
+    // Never rejects.
+    void appTileCatalog()
+      .site(routeId)
+      .then((result) => {
+        if (current) setState({ id: routeId, attempt, result });
+      });
+    return () => {
+      current = false;
+    };
+  }, [routeId, attempt]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { lookup: routeId === undefined ? undefined : lookupFor(state, routeId, attempt), retry };
+}
+
 export function App({ debug }: { debug: DebugParams }) {
   const route = useHashRoute();
   const { model } = route;
   useUsage(route);
-  const catalog = useCatalog();
-  const catalogIds = useMemo(() => catalog && new Set(catalog.map((s) => s.id)), [catalog]);
-  // A list's own mode, else the site's kind on its page (Fly until the catalog is read).
-  const mode = activeMode(route, catalog);
-  // Location, prefilter and drive times first; weather only for the sites they leave (or the
-  // site page's own site, at once).
-  const travel = useTravel(debug, catalog, mode);
+  const { lookup, retry: retryLookup } = useSiteLookup(route.page === "site" ? route.id : undefined);
+  const found = lookup?.status === "found";
+  // A list's own mode, else the site's kind on its page (Fly until the site is found).
+  const mode = activeMode(route, lookup);
+  // Location, nearby sites, prefilter and drive times first; weather only for the sites they leave
+  // (or the site page's own site, once it is found). A site page loads nothing nearby until its
+  // site is found, so a kiting park's page never loads the Fly radius's sites.
+  const travel = useTravel(debug, mode, route.page === "list" || found);
   const wanted = wantedSiteIds({
     page: route.page,
-    routeSiteId: route.page === "site" ? route.id : undefined,
+    routeSiteId: route.page === "site" && found ? route.id : undefined,
     stage: travel.stage,
     inRangeIds: travel.inRangeIds,
   });
   // The route's mode, not the site's kind on its page: see `useRecommendations`.
   const recs = useRecommendations(debug, route.day, model, route.page === "list" ? route.mode : undefined, wanted);
   const view = useTravelView(travel, recs);
+  const credited = useMemo(
+    () => footerSources(appSources, siteIdsOnScreen(lookup, view.shown)),
+    [lookup, view.shown],
+  );
   // Sets the hash, which pushes a history entry and fires `hashchange`, so Back undoes a switch.
   const setModel = (next: ModelName): void => {
     window.location.hash = switchModel(localStorageStore(), route, next);
@@ -96,15 +120,30 @@ export function App({ debug }: { debug: DebugParams }) {
     <>
       <main>
         {route.page === "site" ? (
-          <SiteDetail siteId={route.id} day={route.day} model={model} mode={mode} recs={view.recs} catalogIds={catalogIds} />
+          <SiteDetail
+            siteId={route.id}
+            day={route.day}
+            model={model}
+            mode={mode}
+            recs={view.recs}
+            lookup={lookup ?? { status: "loading" }}
+            retryLookup={retryLookup}
+          />
         ) : (
           <SiteList travel={view} day={route.day} model={model} setModel={setModel} />
         )}
       </main>
       <footer>
         Weather data by{" "}
-        <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0) · Site info from{" "}
-        <SourceLinks sources={SOURCES} />, verify before flying · Routing by{" "}
+        <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0) ·{" "}
+        {credited.length > 0 ? (
+          <>
+            Site info from <SourceLinks sources={credited} />, verify before flying
+          </>
+        ) : (
+          "Verify site info before flying"
+        )}{" "}
+        · Routing by{" "}
         <a href="https://project-osrm.org/">OSRM</a> and place search by{" "}
         <a href="https://nominatim.org/">Nominatim</a>, ©{" "}
         <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Drive times send your start point, rounded to about 1 km,

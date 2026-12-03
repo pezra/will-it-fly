@@ -30,6 +30,7 @@ jobs:
       - run: npm run build
         env:
           VITE_RELEASE: ${{ github.sha }}
+      - run: node scripts/check-build.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

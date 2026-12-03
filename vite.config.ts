@@ -3,6 +3,8 @@ import { join, relative, resolve, sep } from "node:path";
 import { defineConfig } from "vitest/config";
 import type { Plugin } from "vite";
 import preact from "@preact/preset-vite";
+import { isTileAsset } from "./src/core/sites/buildSiteTiles";
+import { siteTiles } from "./siteTilesPlugin";
 
 /** Every file under `dir`, as paths relative to `root` with forward slashes. */
 function listFiles(root: string, dir: string = root): string[] {
@@ -16,7 +18,8 @@ function listFiles(root: string, dir: string = root): string[] {
 
 /**
  * After the build, fills `dist/sw.js` (copied from `public/sw.js`, the template) with a build id
- * and the list of files to precache: the shell, the manifest, the icons and every hashed asset.
+ * and the list of files to precache: the shell, the manifest, the icons and every hashed asset but
+ * the site tiles, which the service worker caches as they're used.
  */
 function serviceWorkerManifest(): Plugin {
   let outDir = "dist";
@@ -27,7 +30,7 @@ function serviceWorkerManifest(): Plugin {
       outDir = resolve(config.root, config.build.outDir);
     },
     closeBundle() {
-      const files = listFiles(outDir).filter((f) => f !== "sw.js" && !f.endsWith(".map"));
+      const files = listFiles(outDir).filter((f) => f !== "sw.js" && !f.endsWith(".map") && !isTileAsset(f));
       const precache = ["./", ...files.map((f) => f)];
       const buildId = Date.now().toString(36);
       const swPath = join(outDir, "sw.js");
@@ -47,7 +50,7 @@ function serviceWorkerManifest(): Plugin {
 export default defineConfig({
   base: "./",
   build: { sourcemap: true },
-  plugins: [preact(), serviceWorkerManifest()],
+  plugins: [preact(), siteTiles(), serviceWorkerManifest()],
   test: {
     environment: "node",
     include: ["test/**/*.test.ts"],

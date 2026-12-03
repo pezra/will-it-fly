@@ -32,7 +32,7 @@ trap cleanup EXIT
 
 cd "$root"
 # Built into the temp dir, so the repo's dist/ never holds a build with the fake DSN.
-VITE_RELEASE=e2e VITE_SENTRY_DSN=http://public@sentry.test:9999/1 npx vite build --outDir "$tmp/dist" --emptyOutDir
+VITE_RELEASE=e2e VITE_SENTRY_DSN=http://public@sentry.test:9999/1 npx vite build --configLoader runner --outDir "$tmp/dist" --emptyOutDir
 
 node "$here/fake-sentry.mjs" "$tmp/events.jsonl" "$tmp/raw.log" & pids+=($!)
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort --outDir "$tmp/dist" --config "$here/vite.preview.config.mjs" >"$tmp/preview.log" 2>&1 & pids+=($!)

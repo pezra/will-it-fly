@@ -1,20 +1,20 @@
-"""Append sites to sites.json in its hand formatting, so the rest of the file doesn't churn.
+"""Append sites to a region file (sites/<iso-3166-2>.json) in its hand formatting, so the rest of the file doesn't churn.
 
-Usage: python3 -I append_sites.py <sites.json> <new_sites.json>
+Usage: python3 -I append_sites.py <sites/xx-yy.json> <new_sites.json>
 
 new_sites.json is a JSON list of site objects, with keys in the order they should appear. It
-refuses a site or launch id that's already in the file, and sets curatedOn to today. Whole
-numbers written as floats (45.0) come out as integers.
+refuses a site or launch id that's already in the file. A region file that doesn't exist yet, or
+is `{ "sites": [] }`, is written fresh. Whole numbers written as floats (45.0) come out as integers.
 """
 
 from __future__ import annotations
 
-import datetime
 import json
-import re
+import os
 import sys
 
 TAIL = "\n  ]\n}\n"
+EMPTY = '{\n  "sites": [\n  ]\n}\n'
 # Other objects are written on one line as { "a": 1 }. soaring and xc keep their existing
 # {"notes": ...} spelling.
 UNPADDED = {"soaring", "xc"}
@@ -67,10 +67,12 @@ def site(s: dict) -> str:
 
 def main() -> None:
     path, new_path = sys.argv[1], sys.argv[2]
-    text = open(path).read()
-    if not text.endswith(TAIL):
-        sys.exit(f"{path} doesn't end with the sites list's closing brackets")
+    text = open(path).read() if os.path.exists(path) else EMPTY
     existing = json.loads(text)["sites"]
+    if not existing:
+        text = EMPTY
+    elif not text.endswith(TAIL):
+        sys.exit(f"{path} doesn't end with the sites list's closing brackets")
     ids = {s["id"] for s in existing} | {l["id"] for s in existing for l in s["launches"]}
     new = json.load(open(new_path))
     for s in new:
@@ -78,8 +80,11 @@ def main() -> None:
             if i in ids:
                 sys.exit(f"{i} is already in {path}")
             ids.add(i)
-    text = re.sub(r'"curatedOn": "[^"]*"', f'"curatedOn": "{datetime.date.today()}"', text, count=1)
-    text = text[: -len(TAIL)] + ",\n" + ",\n".join(site(s) for s in new) + TAIL
+    body = ",\n".join(site(s) for s in new)
+    if existing:
+        text = text[: -len(TAIL)] + ",\n" + body + TAIL
+    else:
+        text = '{\n  "sites": [\n' + body + TAIL
     json.loads(text)
     open(path, "w").write(text)
     print(f"appended {len(new)} sites")

@@ -57,6 +57,25 @@ describe("apiFailure", () => {
       expect(apiFailure(url, { status })?.kind).toBe(`http ${status}`);
     }
   });
+  it("ignoresA404OnSiteData", () => {
+    const base = "https://example.github.io/will-it-fly";
+    for (const u of [
+      `${base}/assets/sites-n38w106-AbC123.json`,
+      `${base}/assets/site-index-AbC123.json`,
+      "https://example.com/assets/sites-s34e150-x.json",
+      "http://localhost:5173/@site-tiles/n38w106.json",
+      "http://localhost:5173/@site-tiles/index.json",
+    ]) {
+      expect(apiFailure(u, { status: 404 })).toBeUndefined();
+    }
+  });
+  it("stillReportsOtherFailuresOnSiteData", () => {
+    const tile = "https://example.com/assets/sites-n38w106-AbC123.json";
+    expect(apiFailure(tile, { status: 503 })?.kind).toBe("http 503");
+    expect(apiFailure(tile, { error: new TypeError("x"), stage: "request" })?.kind).toBe("TypeError");
+    expect(apiFailure(url, { status: 404 })?.kind).toBe("http 404");
+    expect(apiFailure("https://example.com/assets/app-AbC.js", { status: 404 })?.kind).toBe("http 404");
+  });
   it("namesARejectionAfterItsError", () => {
     const rejected = (error: unknown): ApiOutcome => ({ error, stage: "request" });
     expect(apiFailure(url, rejected(new TypeError("Failed to fetch")))?.kind).toBe("TypeError");
@@ -82,6 +101,12 @@ describe("apiFailure", () => {
     );
     expect(failure?.path).toBe("/table/v1/driving");
     expect(JSON.stringify(failure)).not.toMatch(/\d+\.\d+/);
+  });
+  it("dropsTheCellFromASiteTilePath", () => {
+    const failure = apiFailure("https://pezra.github.io/will-it-fly/assets/sites-n38w106-abc123.json", {
+      status: 503,
+    });
+    expect(failure).toEqual({ host: "pezra.github.io", path: "/will-it-fly/assets", kind: "http 503" });
   });
   it("dropsTheSearchText", () => {
     const failure = apiFailure("https://nominatim.openstreetmap.org/search?q=Boulder", {

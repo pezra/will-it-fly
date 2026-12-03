@@ -6,9 +6,12 @@ import { BriefingSection } from "./BriefingSection";
 import { showsBriefing } from "./briefing";
 import { ResultBadge } from "./CallBadge";
 import { ForecastStatus } from "./ForecastStatus";
+import { HeldButton } from "./HeldButton";
 import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, launchKindLabel, launchKindsLabel, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
+import { siteLookupNote } from "./siteLookup";
+import type { SiteLookup } from "./siteLookup";
 import type { TimeZone } from "../core/time";
 import { windowText } from "./timeZone";
 import type { Recommendations, RecommendationsState } from "./useRecommendations";
@@ -79,9 +82,10 @@ function pageStatus(
 
 /**
  * `day` is the route's day, undefined for the default day, and `model` its model; the back link
- * keeps both. `mode` is the site's kind (Fly until the catalog is read), and the back link goes
- * to that mode's list. `catalogIds` is undefined until the catalog is read; only an id outside it is
- * "not found".
+ * keeps both. `mode` is the site's kind (Fly until it is found), and the back link goes to that
+ * mode's list. `lookup` is the site's: while it loads the page shows the forecast's loading status
+ * (its forecast isn't asked for until the site is found), and when it fails or the id is unknown,
+ * why, with `retryLookup` when looking again could help.
  */
 export function SiteDetail({
   siteId,
@@ -89,23 +93,33 @@ export function SiteDetail({
   model,
   mode,
   recs,
-  catalogIds,
+  lookup,
+  retryLookup,
 }: {
   siteId: string;
   day: Temporal.PlainDate | undefined;
   model: ModelName;
   mode: SiteKind;
   recs: Recommendations;
-  catalogIds: ReadonlySet<string> | undefined;
+  lookup: SiteLookup;
+  retryLookup: () => void;
 }) {
   const { state } = recs;
   const back = <a class="back" href={listHref(model, mode, day)}>← All sites</a>;
 
-  if (catalogIds?.has(siteId) === false) {
+  const lookupNote = siteLookupNote(lookup);
+  if (lookupNote !== undefined) {
     return (
       <>
         {back}
-        <p class="status">No site with that id.</p>
+        {lookup.status === "failed" ? (
+          <div class="error" role="alert">
+            <p><strong>{lookupNote.message}</strong></p>
+            {lookupNote.retry && <HeldButton label="Retry" retryAt={undefined} onClick={retryLookup} />}
+          </div>
+        ) : (
+          <p class="status">{lookupNote.message}</p>
+        )}
       </>
     );
   }

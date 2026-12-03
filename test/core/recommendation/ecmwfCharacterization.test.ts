@@ -13,6 +13,7 @@ import neighborsURL from "../../fixtures/openmeteo-neighbors.url.txt?raw";
 import surfaceURL from "../../fixtures/openmeteo-surface.url.txt?raw";
 import { TEST_ZONE, mapStore } from "../../support/builders";
 import { BOULDER, BUTTE, GLENWOOD, fixtureSites } from "../../support/fixtureWeather";
+import { catalogProvider } from "../../support/catalog";
 import { date, instant } from "../../support/time";
 
 // Pins the ECMWF-primary output (calls, scores, reasons, windows, ranking) of the recorded forecast
@@ -97,7 +98,7 @@ async function recommend(
   return getRecommendations(
     { forceRefresh: false, siteIds: sites.map((s) => s.id), day: date(day), model: "ecmwf" },
     {
-      siteProvider: { sites: async () => sites },
+      siteProvider: catalogProvider(sites),
       transport,
       cache: createSiteForecastCache(mapStore()),
       now: () => NOW,

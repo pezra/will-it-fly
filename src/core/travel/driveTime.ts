@@ -11,6 +11,11 @@ import { METERS_PER_MILE, SECONDS_PER_HOUR } from "../units";
 const ESTIMATED_DRIVE_MPH = 40;
 /** The fastest a road trip is assumed to go. `withinReach` uses it as a bound, not an estimate. */
 export const MAX_ROAD_MPH = 80;
+
+/** The straight-line miles a drive of `hours` can reach at most: what `withinReach` keeps. */
+export function reachMiles(hours: number): number {
+  return MAX_ROAD_MPH * hours;
+}
 const OSRM_BASE_URL = "https://router.project-osrm.org";
 /** The most coordinates OSRM accepts in one table request, the start included. */
 const OSRM_MAX_COORDS = 100;
@@ -93,7 +98,7 @@ function straightLineMiles(from: Coordinate, to: Coordinate): number {
 export function withinReach(sites: readonly Site[], start: Coordinate, hours: number): Site[] {
   return sites.filter((site) => {
     const first = firstLaunchCoordinate(site);
-    return first === undefined || straightLineMiles(start, first) <= MAX_ROAD_MPH * hours;
+    return first === undefined || straightLineMiles(start, first) <= reachMiles(hours);
   });
 }
 

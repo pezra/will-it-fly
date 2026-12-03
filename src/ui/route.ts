@@ -1,7 +1,9 @@
 import { isModelName } from "../core/scoring/hourEvaluator";
 import type { ModelName } from "../core/scoring/hourEvaluator";
-import type { Site, SiteKind } from "../core/sites/site";
+import type { SiteKind } from "../core/sites/site";
 import { parseDate } from "../core/time";
+import { sitePageMode } from "./siteLookup";
+import type { SiteLookup } from "./siteLookup";
 
 /**
  * `day` is undefined for the default day (today, or tomorrow after sunset). `model` is undefined
@@ -82,12 +84,12 @@ export function routeHref(route: Route, model: ModelName): string {
 }
 
 /**
- * The kind of site the page is about: a list's own mode, or on a site's page that site's kind from
- * `catalog`. Fly for an id the catalog doesn't have, and until the catalog is read (undefined).
+ * The kind of site the page is about: a list's own mode, or on a site's page the kind of the site
+ * `lookup` found. Fly until it is found (loading, unknown, failed), and when there is no lookup.
  */
-export function activeMode(route: Route, catalog: readonly Site[] | undefined): SiteKind {
+export function activeMode(route: Route, lookup: SiteLookup | undefined): SiteKind {
   if (route.page === "list") return route.mode;
-  return catalog?.find((site) => site.id === route.id)?.kind ?? "flying";
+  return lookup === undefined ? "flying" : sitePageMode(lookup);
 }
 
 /** A route that names its model, as the app uses it once the hash is canonical. */

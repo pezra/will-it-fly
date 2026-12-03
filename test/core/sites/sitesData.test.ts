@@ -1,20 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { arcsContain, normalizedDegrees } from "../../../src/core/sites/degreeArc";
 import type { DegreeArc, Launch, Site, WindLimits } from "../../../src/core/sites/site";
-import { parseSites } from "../../../src/core/sites/parseSites";
-import { bundledSources } from "../../../src/core/sites/siteProvider";
-import rawSites from "../../../sites.json";
+import { sourceProblem } from "../../../src/core/sites/buildSiteTiles";
+import { parseSites, parseSources } from "../../../src/core/sites/parseSites";
+import { catalogJson, regionFiles, sourcesFile } from "../../support/catalog";
 
-/** Sanity checks on the real curated sites.json. */
-const catalog = parseSites(rawSites);
+/** Sanity checks on the real curated region files under sites/. */
+interface RawSite {
+  id: string;
+  limits: { idealMph?: number };
+  limitsSource?: string;
+}
+const rawSites = catalogJson().sites as RawSite[];
+const catalog = parseSites(catalogJson());
 const sites: Site[] = catalog.sites;
 
 function allLimits(site: Site): WindLimits[] {
   return [site.limits, ...site.launches.flatMap((l) => (l.limits === undefined ? [] : [l.limits]))];
 }
 
-const sources = bundledSources();
-const sourceHosts = new Map(sources.map((s) => [s.id, new URL(s.url).host]));
+const sources = parseSources(sourcesFile());
 
 function inRange(x: number, lo: number, hi: number): boolean {
   return x >= lo && x <= hi;
@@ -33,7 +38,7 @@ function arcMidpoint(arc: DegreeArc): number {
 
 const KITING_IDS = ["manual/circle-park", "manual/foothills-community-park", "manual/carstens-park"];
 
-describe("sites.json", () => {
+describe("site data", () => {
   it("has no rejected records", () => {
     const lines = catalog.rejected.map((r) => `${r.dropped}: ${r.where}: ${r.problem}`);
     expect(lines).toEqual([]);
@@ -45,9 +50,7 @@ describe("sites.json", () => {
     const launchIds = sites.flatMap((s) => s.launches.map((l) => l.id));
     expect(new Set(launchIds).size).toBe(launchIds.length);
     for (const site of sites) {
-      const prefix = site.id.split("/")[0] ?? "";
-      expect([...sourceHosts.keys()], site.id).toContain(prefix);
-      expect(new URL(site.sourceURL).host, site.id).toBe(sourceHosts.get(prefix));
+      expect(sourceProblem(site.id, site.sourceURL, sources), site.id).toBeUndefined();
       for (const launch of site.launches) {
         expect(launch.id.startsWith(`${site.id}/`), launch.id).toBe(true);
       }
@@ -62,6 +65,24 @@ describe("sites.json", () => {
     }
   });
 
+  it("has no site id in two region files", () => {
+    const ids = Object.values(regionFiles()).flatMap((json) => (json as { sites: RawSite[] }).sites.map((s) => s.id));
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+
+  it("gives every site an id prefix that is a source id", () => {
+    const sourceIds = sources.map((s) => s.id);
+    for (const site of sites) expect(sourceIds, site.id).toContain(site.id.split("/")[0]);
+  });
+
+  it("gives every site at least one launch", () => {
+    for (const site of sites) expect(site.launches.length, site.id).toBeGreaterThan(0);
+  });
+
+  it("names region files by ISO 3166-2 subdivision", () => {
+    for (const name of Object.keys(regionFiles())) expect(name).toMatch(/^[a-z]{2}-[a-z0-9]{1,3}\.json$/);
+  });
+
   it("everySourceHasSites", () => {
     for (const source of sources) {
       expect(sites.some((s) => s.id.startsWith(`${source.id}/`)), source.id).toBe(true);
@@ -70,7 +91,7 @@ describe("sites.json", () => {
 
   it("everySiteHasALaunchWithPlausibleLocation", () => {
     // A site's kind comes from its launches, so the JSON carries none.
-    for (const raw of rawSites.sites) expect("kind" in raw, raw.id).toBe(false);
+    for (const raw of rawSites) expect("kind" in raw, raw.id).toBe(false);
     for (const site of sites) {
       expect(site.launches.length, site.id).toBeGreaterThan(0);
       for (const l of site.launches) {
@@ -102,7 +123,7 @@ describe("sites.json", () => {
 
   // Curator-only fields (limitsSource) aren't parsed, so this reads the raw JSON.
   it("idealSpeedMissingOnlyWherePageGivesNone", () => {
-    for (const site of rawSites.sites) {
+    for (const site of rawSites) {
       if (site.limits.idealMph === undefined) {
         expect(["default", "page-prose"], site.id).toContain(site.limitsSource);
       }
@@ -260,7 +281,7 @@ describe("sites.json", () => {
       }
     }
     // Curator-only fields aren't parsed, so this reads the raw JSON.
-    for (const site of rawSites.sites.filter((s) => KITING_IDS.includes(s.id))) {
+    for (const site of rawSites.filter((s) => KITING_IDS.includes(s.id))) {
       expect(site.limitsSource, site.id).toBe("author");
     }
   });
