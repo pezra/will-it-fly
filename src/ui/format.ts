@@ -9,7 +9,7 @@ import type { SiteRecommendation } from "../core/recommendation/types";
 import type { HourCall, HourCondition, ModelName, Reason } from "../core/scoring/hourEvaluator";
 import { SCORING_DEFAULTS } from "../core/scoring/defaults";
 import { CHECK_MODEL, MODEL_LABEL, effectiveIdealArcs } from "../core/scoring/hourEvaluator";
-import type { Coordinate, DegreeArc, Launch, Site, SiteKind } from "../core/sites/site";
+import type { Coordinate, DegreeArc, Launch, Site, SiteKind, SiteSource } from "../core/sites/site";
 import { effectiveLimits } from "../core/sites/site";
 import { formatDate, sameDay } from "../core/time";
 import { radiusLabel } from "./travelSettings";
@@ -339,19 +339,22 @@ export function hourlyColumns(model: ModelName, kind: SiteKind): readonly Hourly
   return columns;
 }
 
+/** The note under a list when some of the area's site data couldn't be loaded. */
+export const partialAreaLine = "Couldn't load sites for part of this area.";
+
+/** What a failed load says when the server no longer has the file: this tab is from an older version. */
+export const appUpdatedLine = "The app has been updated. Reload to load sites.";
+
+/** What a site page says when its site couldn't be looked up. */
+export const couldNotLoadSite = "Couldn't load this site.";
+
 /**
- * "3 sites hidden (over 2 h away)". `radius` is the limit as `radiusLabel` says it ("2 h",
- * "30 min"). Only shown when a limit hides something. With the number of sites of the listed kind,
- * hiding every site reads "All 21 sites are over 2 h away".
+ * The `sources` that some site in `siteIds` came from, in `sources` order. A site's source is the
+ * id prefix before its first `/`; an id with no `/`, or a prefix no source has, credits nobody.
  */
-export function hiddenLine(hiddenCount: number, radius: string, total?: number): string {
-  if (total !== undefined && total > 0 && hiddenCount >= total) {
-    return total === 1
-      ? `The only site is over ${radius} away`
-      : `All ${total} sites are over ${radius} away`;
-  }
-  const noun = hiddenCount === 1 ? "site" : "sites";
-  return `${hiddenCount} ${noun} hidden (over ${radius} away)`;
+export function footerSources(sources: readonly SiteSource[], siteIds: readonly string[]): SiteSource[] {
+  const prefixes = new Set(siteIds.flatMap((id) => (id.includes("/") ? [id.slice(0, id.indexOf("/"))] : [])));
+  return sources.filter((source) => prefixes.has(source.id));
 }
 
 /** What the list says while it waits on the start or the drive times. Nothing once ready. */
@@ -359,6 +362,8 @@ export function stageMessage(stage: TravelStage): string | undefined {
   switch (stage) {
     case "locating":
       return "Finding your location…";
+    case "loadingSites":
+      return "Loading sites…";
     case "routing":
       return "Finding sites in range…";
     case "needsStart":

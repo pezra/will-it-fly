@@ -22,6 +22,7 @@ import {
 import type { TravelStage } from "../../src/core/travel/inRange";
 import { SECONDS_PER_HOUR } from "../../src/core/units";
 import { activeMode } from "../../src/ui/route";
+import type { SiteLookup } from "../../src/ui/siteLookup";
 import { maxSeconds } from "../../src/ui/travelSettings";
 import type { KiteMinutes, MaxHours, TravelSettings } from "../../src/ui/travelSettings";
 import { loadDecision, visibleState } from "../../src/ui/useRecommendations";
@@ -167,6 +168,12 @@ function latitudes(url: string): number[] {
   return (new URL(url).searchParams.get("latitude") ?? "").split(",").map(Number);
 }
 
+/** The site page's lookup, as `App` derives it from a catalog that has the site or not. */
+function bundledLookup(catalog: readonly Site[], id: string): SiteLookup {
+  const site = catalog.find((s) => s.id === id);
+  return site === undefined ? { status: "unknown" } : { status: "found", site };
+}
+
 interface Routed {
   stage: TravelStage;
   inRange: string[];
@@ -229,7 +236,7 @@ class Pipeline {
           : await driveTimesFor(start, missing, { transport: this.osrm.transport, cache: this.driveCache });
       this.times = mergeTimes(this.times, key, fetched);
     }
-    const stage = travelStage({ start, locationPending, candidates, times: this.times });
+    const stage = travelStage({ start, locationPending, sitesSettled: true, candidates, times: this.times });
     const inRange =
       stage === "ready" && candidates !== undefined && this.times !== undefined
         ? inRangeIds(candidates, this.times.times, maxSeconds(settings, mode))
@@ -291,7 +298,7 @@ class Pipeline {
    * mode, wants the site's own id at once, whatever the travel stage.
    */
   async site(id: string, start: Coordinate | undefined, settings: TravelSettings): Promise<void> {
-    const routed = await this.route(start, settings, activeMode({ page: "site", id }, this.catalog));
+    const routed = await this.route(start, settings, activeMode({ page: "site", id }, bundledLookup(this.catalog, id)));
     await this.load(
       wantedSiteIds({ page: "site", routeSiteId: id, stage: routed.stage, inRangeIds: routed.inRange }),
       undefined,
@@ -303,12 +310,11 @@ class Pipeline {
     return this.load(this.wanted, this.wantedMode, this.day, true);
   }
 
-  /** `useTravelView` on the list: what it shows, how many of the mode's sites it hides, and of how many. */
-  view(start: Coordinate, settings: TravelSettings): { shown: string[]; hiddenCount: number; total: number } {
+  /** `useTravelView` on the list: the ids it shows, sorted. */
+  view(start: Coordinate, settings: TravelSettings): string[] {
     if (this.loaded === undefined) throw new Error("nothing loaded");
     const { shown } = applyTravel(this.loaded.result, start, this.times, maxSeconds(settings, this.mode));
-    const view = listView(shown, this.mode, this.catalog, true);
-    return { shown: view.shown.map((r) => r.site.id).sort(), hiddenCount: view.hiddenCount, total: view.total };
+    return listView(shown, this.mode).map((r) => r.site.id).sort();
   }
 }
 
@@ -332,7 +338,7 @@ describe("filter before fetch", () => {
     expect(p.weather.urls).toHaveLength(3);
     const asked = latitudes(p.weather.urls[0] ?? "");
     for (const id of [GLENWOOD, COPPER, FAR]) expect(asked).not.toContain(first(id).latitude);
-    expect(p.view(START, radii(2))).toEqual({ shown: [BOULDER, BUTTE, COPPER].sort(), hiddenCount: 2, total: 5 });
+    expect(p.view(START, radii(2))).toEqual([BOULDER, BUTTE, COPPER].sort());
   });
 
   it("wideningRequestsOnlyTheNewSitesAndNarrowingRequestsNothing", async () => {
@@ -347,11 +353,7 @@ describe("filter before fetch", () => {
     expect(p.osrm.asked).toEqual([[FAR]]);
     expect(p.weather.fetched).toEqual([[GLENWOOD]]);
     expect(p.weather.urls).toHaveLength(3);
-    expect(p.view(START, radii(3))).toEqual({
-      shown: [BOULDER, BUTTE, COPPER, GLENWOOD].sort(),
-      hiddenCount: 1,
-      total: 5,
-    });
+    expect(p.view(START, radii(3))).toEqual([BOULDER, BUTTE, COPPER, GLENWOOD].sort());
 
     const loads = p.loads;
     const narrow = await p.list(START, radii(2));
@@ -360,7 +362,7 @@ describe("filter before fetch", () => {
     expect(p.loads).toBe(loads);
     expect(p.osrm.asked).toHaveLength(1);
     expect(p.weather.urls).toHaveLength(3);
-    expect(p.view(START, radii(2))).toEqual({ shown: [BOULDER, BUTTE, COPPER].sort(), hiddenCount: 2, total: 5 });
+    expect(p.view(START, radii(2))).toEqual([BOULDER, BUTTE, COPPER].sort());
   });
 
   it("wideningRoutesOnlyTheNewSitesEvenWhenTheDriveTimeCacheKeepsNothing", async () => {
@@ -452,7 +454,7 @@ describe("filter before fetch", () => {
     expect(p.osrm.asked.flat()).not.toContain(GLENWOOD);
     expect(p.loaded?.result.sites.map((r) => r.site.id)).toEqual([GLENWOOD]);
     // Its estimate is past the prefilter's bound, so the list would hide it.
-    expect(p.view(START, radii(1)).shown).toEqual([]);
+    expect(p.view(START, radii(1))).toEqual([]);
   });
 
   it("aSitePageWithNoStartLoadsItsSiteWithoutWaitingForLocation", async () => {
@@ -483,15 +485,14 @@ describe("filter before fetch", () => {
     expect(p.osrm.asked).toEqual([]);
   });
 
-  it("nothingInRangeMakesNoRequestAndHidesEverySite", async () => {
+  it("nothingInRangeMakesNoRequestAndShowsNothing", async () => {
     const p = new Pipeline();
     const nowhere: Coordinate = { latitude: 45, longitude: -95 };
     const routed = await p.list(nowhere, radii(1));
     expect(routed).toEqual({ stage: "ready", inRange: [] });
     expect(p.osrm.asked).toEqual([]);
     expect(p.weather.urls).toEqual([]);
-    const all = flyingCatalog.length;
-    expect(p.view(nowhere, radii(1))).toEqual({ shown: [], hiddenCount: all, total: all });
+    expect(p.view(nowhere, radii(1))).toEqual([]);
   });
 });
 
@@ -505,8 +506,8 @@ describe("Fly and Kite modes", () => {
     expect(p.osrm.asked).toEqual([[GLENWOOD, BUTTE, COPPER]]);
     expect(p.weather.fetched).toEqual([[BUTTE]]);
     expect(p.weather.urls.flatMap(latitudes)).not.toContain(first(BOULDER).latitude);
-    // Four flying sites: Glenwood (2.5 h) and FAR are hidden, Boulder isn't counted.
-    expect(p.view(START, radii(2))).toEqual({ shown: [BUTTE, COPPER].sort(), hiddenCount: 2, total: 4 });
+    // Four flying sites: Glenwood (2.5 h) and FAR are over the limit, and Boulder is a kiting site.
+    expect(p.view(START, radii(2))).toEqual([BUTTE, COPPER].sort());
   });
 
   it("switchingToKiteRoutesAndLoadsOnlyTheKitingSitesNotYetTimed", async () => {
@@ -527,9 +528,9 @@ describe("Fly and Kite modes", () => {
     expect(p.loads).toBe(loads + 1);
     expect(p.weather.fetched).toEqual([[BUTTE], [BOULDER]]);
     expect(p.loaded?.result.sites.map((r) => r.site.id)).toEqual([BOULDER]);
-    expect(p.view(START, radii(2))).toEqual({ shown: [BOULDER], hiddenCount: 0, total: 1 });
-    // Boulder is routed at 24 min, so the 15 min radius hides it.
-    expect(p.view(START, radii(2, 15))).toEqual({ shown: [], hiddenCount: 1, total: 1 });
+    expect(p.view(START, radii(2))).toEqual([BOULDER]);
+    // Boulder is routed at 24 min, so the 15 min radius leaves it out.
+    expect(p.view(START, radii(2, 15))).toEqual([]);
   });
 
   it("switchingBackToFlyAsksOSRMNothingAndReevaluatesFromTheCache", async () => {
@@ -550,7 +551,7 @@ describe("Fly and Kite modes", () => {
     expect(p.osrm.asked).toHaveLength(osrmCalls);
     expect(p.loads).toBe(loads + 1);
     expect(p.weather.urls).toHaveLength(weatherCalls);
-    expect(p.view(START, radii(2))).toEqual({ shown: [BUTTE, COPPER].sort(), hiddenCount: 2, total: 4 });
+    expect(p.view(START, radii(2))).toEqual([BUTTE, COPPER].sort());
   });
 
   it("aKitingSitesPageFromTheKiteListRoutesAndLoadsNothingNorDoesGoingBack", async () => {

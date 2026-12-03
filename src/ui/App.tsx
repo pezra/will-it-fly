@@ -1,6 +1,6 @@
 import { Fragment } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import type { SiteSource } from "../core/sites/site";
+import type { Site, SiteSource } from "../core/sites/site";
 import { wantedSiteIds } from "../core/travel/inRange";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { DebugParams } from "./debugParams";
@@ -9,6 +9,7 @@ import { activeMode, resolveRoute } from "./route";
 import type { CanonicalRoute } from "./route";
 import { SiteDetail } from "./SiteDetail";
 import { SiteList } from "./SiteList";
+import type { SiteLookup } from "./siteLookup";
 import { appSources } from "./siteCatalog";
 import { localStorageStore } from "./storage";
 import { useCatalog } from "./useCatalog";
@@ -56,14 +57,23 @@ function useHashRoute(): CanonicalRoute {
   return route;
 }
 
+/** The site page's lookup against the bundled catalog, until the app loads sites by tile. */
+function bundledLookup(route: CanonicalRoute, catalog: readonly Site[] | undefined): SiteLookup | undefined {
+  if (route.page !== "site") return undefined;
+  if (catalog === undefined) return { status: "loading" };
+  const site = catalog.find((s) => s.id === route.id);
+  return site === undefined ? { status: "unknown" } : { status: "found", site };
+}
+
 export function App({ debug }: { debug: DebugParams }) {
   const route = useHashRoute();
   const { model } = route;
   useUsage(route);
   const catalog = useCatalog();
   const catalogIds = useMemo(() => catalog && new Set(catalog.map((s) => s.id)), [catalog]);
-  // A list's own mode, else the site's kind on its page (Fly until the catalog is read).
-  const mode = activeMode(route, catalog);
+  // A list's own mode, else the site's kind on its page (Fly until the site is found).
+  const lookup = useMemo(() => bundledLookup(route, catalog), [route, catalog]);
+  const mode = activeMode(route, lookup);
   // Location, prefilter and drive times first; weather only for the sites they leave (or the
   // site page's own site, at once).
   const travel = useTravel(debug, catalog, mode);

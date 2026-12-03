@@ -84,10 +84,6 @@ export interface Travel extends TravelPipeline {
   recs: Recommendations;
   /** The sites within the drive limit, in rank order. Empty until the forecast loads. */
   shown: SiteRecommendation[];
-  /** The mode's catalog sites not shown, 0 without a start or a loaded forecast. */
-  hiddenCount: number;
-  /** How many catalog sites are of the mode's kind, 0 until the catalog is read. */
-  total: number;
 }
 
 /** The chosen place wins; else the location if it was found; else there is no start. */
@@ -133,46 +129,33 @@ export const EXAMPLE_PLACE: Place = {
 /**
  * Whether the list offers `EXAMPLE_PLACE`: with no start, or once the forecast has loaded with no
  * site in range. `missing` is the in-range sites whose weather hasn't arrived; `shownCount` the
- * sites listed.
+ * sites listed; `failedCells` the nearby cells whose sites didn't load, which make "no site in
+ * range" unknown, so the example waits.
  */
 export function offersExample({
   stage,
   loaded,
   missing,
   shownCount,
+  failedCells,
 }: {
   stage: TravelStage;
   loaded: boolean;
   missing: number;
   shownCount: number;
+  failedCells: number;
 }): boolean {
   if (stage === "needsStart") return true;
+  if (failedCells > 0) return false;
   return loaded && stage === "ready" && missing === 0 && shownCount === 0;
 }
 
-/** What the `mode` list shows of the in-range sites, and what its hidden line counts. */
-export interface ListView {
-  /** The in-range sites of the mode's kind, in the order given (rank order). */
-  shown: SiteRecommendation[];
-  /** The mode's sites not shown, 0 without a start. */
-  hiddenCount: number;
-  /** How many sites of the mode's kind the catalog has. */
-  total: number;
-}
-
 /**
- * The `mode` list's view of `shown`, the sites `applyTravel` kept: only the mode's kind, counted
- * against the catalog `sites` of that kind. Without a start nothing is hidden.
+ * The `mode` list's view of `shown`, the sites `applyTravel` kept: only the mode's kind, in the
+ * order given.
  */
-export function listView(
-  shown: readonly SiteRecommendation[],
-  mode: SiteKind,
-  sites: readonly Site[],
-  hasStart: boolean,
-): ListView {
-  const ofKind = shown.filter((rec) => rec.site.kind === mode);
-  const total = sites.filter((site) => site.kind === mode).length;
-  return { shown: ofKind, hiddenCount: hasStart ? total - ofKind.length : 0, total };
+export function listView(shown: readonly SiteRecommendation[], mode: SiteKind): SiteRecommendation[] {
+  return shown.filter((rec) => rec.site.kind === mode);
 }
 
 const NO_TIMES: ReadonlyMap<string, DriveTime> = new Map();
@@ -267,6 +250,7 @@ export function useTravel(
   const stage = travelStage({
     start: effectiveStart,
     locationPending: locationResult === undefined,
+    sitesSettled: catalog !== undefined,
     candidates,
     times,
   });
@@ -364,7 +348,7 @@ export function useTravel(
  * candidate gets the straight-line estimate, which is always over the limit, so it stays hidden.
  */
 export function useTravelView(travel: TravelPipeline, recs: ForecastLoad): Travel {
-  const { effectiveStart, times, settings, mode, catalog, location, locationResult, relocate } = travel;
+  const { effectiveStart, times, settings, mode, location, locationResult, relocate } = travel;
   const limit = maxSeconds(settings, mode);
   const applied = useMemo(
     () =>
@@ -378,21 +362,10 @@ export function useTravelView(travel: TravelPipeline, recs: ForecastLoad): Trave
     applied !== undefined && recs.state.status === "loaded"
       ? { ...recs.state, result: applied.result }
       : recs.state;
-  const { shown, hiddenCount, total } = useMemo(
-    () =>
-      listView(
-        applied?.shown ?? [],
-        mode,
-        catalog ?? [],
-        applied !== undefined && effectiveStart !== undefined && catalog !== undefined,
-      ),
-    [applied, mode, catalog, effectiveStart],
-  );
+  const shown = useMemo(() => listView(applied?.shown ?? [], mode), [applied, mode]);
   return {
     ...travel,
     recs: { ...recs, state, location, locationResult, relocate },
     shown,
-    hiddenCount,
-    total,
   };
 }

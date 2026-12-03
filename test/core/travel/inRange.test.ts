@@ -99,7 +99,14 @@ describe("inRangeIds", () => {
 
 describe("travelStage", () => {
   const stage = (o: Partial<Parameters<typeof travelStage>[0]>): TravelStage =>
-    travelStage({ start: START, locationPending: false, candidates: [near], times: undefined, ...o });
+    travelStage({
+      start: START,
+      locationPending: false,
+      sitesSettled: true,
+      candidates: [near],
+      times: undefined,
+      ...o,
+    });
 
   it("needsAStartWhenThereIsNoneAndNoLocationIsComing", () => {
     expect(stage({ start: undefined })).toBe("needsStart");
@@ -113,7 +120,21 @@ describe("travelStage", () => {
     expect(stage({ locationPending: true, times: timesAt(START, { near: 1 }) })).toBe("ready");
   });
 
-  it("isRoutingUntilTheCatalogIsRead", () => {
+  it("isLoadingSitesWhileTheSitesNearTheStartAreOnTheirWay", () => {
+    expect(stage({ sitesSettled: false, candidates: undefined })).toBe("loadingSites");
+    expect(stage({ sitesSettled: false, locationPending: true })).toBe("loadingSites");
+  });
+
+  it("isLoadingSitesEvenWithTimesForTheStart", () => {
+    expect(stage({ sitesSettled: false, times: timesAt(START, { near: 1 }) })).toBe("loadingSites");
+  });
+
+  it("aMissingStartComesBeforeLoadingSites", () => {
+    expect(stage({ start: undefined, sitesSettled: false })).toBe("needsStart");
+    expect(stage({ start: undefined, sitesSettled: false, locationPending: true })).toBe("locating");
+  });
+
+  it("isRoutingWithSettledSitesButNoCandidatesYet", () => {
     expect(stage({ candidates: undefined, times: timesAt(START, { near: 1 }) })).toBe("routing");
   });
 
@@ -165,7 +186,7 @@ describe("travelStage", () => {
 });
 
 describe("wantedSiteIds", () => {
-  const stages: TravelStage[] = ["needsStart", "locating", "routing", "ready"];
+  const stages: TravelStage[] = ["needsStart", "locating", "loadingSites", "routing", "ready"];
 
   it("aSitePageWantsItsOwnSiteAtEveryStage", () => {
     for (const stage of stages) {

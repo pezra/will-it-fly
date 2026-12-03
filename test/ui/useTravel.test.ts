@@ -73,23 +73,33 @@ describe("EXAMPLE_PLACE", () => {
 
 describe("offersExample", () => {
   it("offers the example with no start", () => {
-    expect(offersExample({ stage: "needsStart", loaded: false, missing: 0, shownCount: 0 })).toBe(true);
+    expect(offersExample({ stage: "needsStart", loaded: false, missing: 0, shownCount: 0, failedCells: 0 })).toBe(true);
   });
   it("offers the example when routing is done and nothing is in range", () => {
-    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 0 })).toBe(true);
+    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 0, failedCells: 0 })).toBe(true);
   });
   it("waits while the forecast loads", () => {
-    expect(offersExample({ stage: "ready", loaded: false, missing: 0, shownCount: 0 })).toBe(false);
+    expect(offersExample({ stage: "ready", loaded: false, missing: 0, shownCount: 0, failedCells: 0 })).toBe(false);
   });
   it("waits while locating or routing", () => {
-    expect(offersExample({ stage: "locating", loaded: true, missing: 0, shownCount: 0 })).toBe(false);
-    expect(offersExample({ stage: "routing", loaded: true, missing: 0, shownCount: 0 })).toBe(false);
+    expect(offersExample({ stage: "locating", loaded: true, missing: 0, shownCount: 0, failedCells: 0 })).toBe(false);
+    expect(offersExample({ stage: "routing", loaded: true, missing: 0, shownCount: 0, failedCells: 0 })).toBe(false);
   });
   it("doesn't offer it while in-range sites are still loading", () => {
-    expect(offersExample({ stage: "ready", loaded: true, missing: 2, shownCount: 0 })).toBe(false);
+    expect(offersExample({ stage: "ready", loaded: true, missing: 2, shownCount: 0, failedCells: 0 })).toBe(false);
+  });
+  it("waits while sites load", () => {
+    expect(offersExample({ stage: "loadingSites", loaded: true, missing: 0, shownCount: 0, failedCells: 0 })).toBe(false);
+  });
+  it("doesn't offer it when some cells failed, since no site in range isn't known", () => {
+    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 0, failedCells: 1 })).toBe(false);
+    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 0, failedCells: 3 })).toBe(false);
+  });
+  it("still offers it with no start when cells failed", () => {
+    expect(offersExample({ stage: "needsStart", loaded: false, missing: 0, shownCount: 0, failedCells: 2 })).toBe(true);
   });
   it("doesn't offer it when sites are shown", () => {
-    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 3 })).toBe(false);
+    expect(offersExample({ stage: "ready", loaded: true, missing: 0, shownCount: 3, failedCells: 0 })).toBe(false);
   });
 });
 
@@ -160,19 +170,10 @@ describe("listView", () => {
   const shown = [rec("kite-mid"), rec("fly-far"), rec("kite-near")];
 
   it("shows only the mode's kind, in rank order", () => {
-    expect(ids(listView(shown, "kiting", CATALOG, true).shown.map((r) => r.site))).toEqual([
-      "kite-mid",
-      "kite-near",
-    ]);
-    expect(ids(listView(shown, "flying", CATALOG, true).shown.map((r) => r.site))).toEqual(["fly-far"]);
+    expect(ids(listView(shown, "kiting").map((r) => r.site))).toEqual(["kite-mid", "kite-near"]);
+    expect(ids(listView(shown, "flying").map((r) => r.site))).toEqual(["fly-far"]);
   });
-  it("counts the total and the hidden sites of the mode's kind only", () => {
-    expect(listView(shown, "kiting", CATALOG, true)).toMatchObject({ total: 3, hiddenCount: 1 });
-    expect(listView(shown, "flying", CATALOG, true)).toMatchObject({ total: 2, hiddenCount: 1 });
-    expect(listView([], "kiting", CATALOG, true)).toEqual({ shown: [], total: 3, hiddenCount: 3 });
-  });
-  it("hides nothing without a start", () => {
-    expect(listView(shown, "kiting", CATALOG, false)).toMatchObject({ total: 3, hiddenCount: 0 });
-    expect(listView([], "flying", CATALOG, false)).toEqual({ shown: [], total: 2, hiddenCount: 0 });
+  it("is empty when nothing is shown", () => {
+    expect(listView([], "kiting")).toEqual([]);
   });
 });

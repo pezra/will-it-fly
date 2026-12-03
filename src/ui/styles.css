@@ -147,7 +147,6 @@ button:disabled { opacity: 0.6; }
 .travel-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .travel-results button { width: 100%; padding: 8px 14px; text-align: left; white-space: normal; }
 .travel .note { margin: 0; }
-.hidden-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0; color: var(--muted); font-size: 14px; }
 
 .banner, .note, .error {
   margin: 8px 0;

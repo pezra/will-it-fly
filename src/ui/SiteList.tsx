@@ -8,9 +8,8 @@ import { missingSiteIds } from "../core/travel/inRange";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";
 import { HeldButton, useSecondTick } from "./HeldButton";
-import { fallbackBanner, fallbackLine, forecastAge, hiddenLine, loadingMoreLine, retryNotice, stageMessage, unloadedLine, waitingLine } from "./format";
+import { fallbackBanner, fallbackLine, forecastAge, loadingMoreLine, retryNotice, stageMessage, unloadedLine, waitingLine } from "./format";
 import { listHref } from "./route";
-import { radiusLabel, radiusMinutes } from "./travelSettings";
 import { SiteRow } from "./SiteRow";
 import { TravelBar } from "./TravelBar";
 import { trackEvent } from "./usage";
@@ -101,7 +100,7 @@ export function SiteList({
   );
   const missing = loaded ? missingSiteIds(state.result, travel.inRangeIds).length : 0;
   const example =
-    offersExample({ stage: travel.stage, loaded, missing, shownCount: travel.shown.length }) && (
+    offersExample({ stage: travel.stage, loaded, missing, shownCount: travel.shown.length, failedCells: 0 }) && (
       <ExampleButton travel={travel} />
     );
 
@@ -166,12 +165,6 @@ export function SiteList({
         routeDay={day}
       />
       {fallback !== undefined && !result.dayOver && <p class="note">{fallback}</p>}
-      {/* Until routing is done and the in-range sites arrive the hidden count is wrong, so it waits. */}
-      {travel.stage === "ready" && missing === 0 && travel.hiddenCount > 0 && !result.dayOver && (
-        <p class="hidden-line">
-          {hiddenLine(travel.hiddenCount, radiusLabel(radiusMinutes(travel.settings, travel.mode)), travel.total)}
-        </p>
-      )}
       {example}
       {result.fallback !== undefined && (
         <p class="banner" role="status">{fallbackBanner(result.fallback)}</p>
