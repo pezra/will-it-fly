@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSiteTiles, sourceProblem } from "../../../src/core/sites/buildSiteTiles";
+import { buildSiteTiles, isTileAsset, loadSiteTiles, sourceProblem } from "../../../src/core/sites/buildSiteTiles";
 import { SiteDataError } from "../../../src/core/sites/parseSites";
 import { cellOf } from "../../../src/core/sites/tiles";
 import { appSites, regionFiles, sourcesFile } from "../../support/catalog";
@@ -112,5 +112,49 @@ describe("sourceProblem", () => {
   it("rejects an unknown prefix and a different host", () => {
     expect(sourceProblem("b/x", "https://a.example/", sources)).toBeDefined();
     expect(sourceProblem("a/x", "https://b.example/", sources)).toBeDefined();
+  });
+});
+
+describe("loadSiteTiles", () => {
+  const file = (name: string, json: unknown) => ({ name, text: JSON.stringify(json) });
+
+  it("splits out sources.json and builds the region files", () => {
+    const a = site("a/one", 39.5, -105.5);
+    const { tiles, index } = loadSiteTiles([file("sources.json", SOURCES), file("us-co.json", { sites: [a] })]);
+    expect(tiles).toEqual({ n38w106: { sites: [a] } });
+    expect(index).toEqual({ "a/one": "n38w106" });
+  });
+
+  it("names the file of a rejected record", () => {
+    const bad = site("a/bad", 39.5, -105.5, { limits: "none" });
+    expect(() => loadSiteTiles([file("sources.json", SOURCES), file("us-co.json", { sites: [bad] })])).toThrow(
+      /us-co\.json/,
+    );
+  });
+
+  it("names a file that isn't JSON", () => {
+    const broken = { name: "us-nv.json", text: "{ nope" };
+    expect(() => loadSiteTiles([file("sources.json", SOURCES), broken])).toThrow(SiteDataError);
+    expect(() => loadSiteTiles([file("sources.json", SOURCES), broken])).toThrow(/us-nv\.json/);
+  });
+
+  it("fails without sources.json", () => {
+    expect(() => loadSiteTiles([file("us-co.json", { sites: [] })])).toThrow(/sources\.json/);
+  });
+});
+
+describe("isTileAsset", () => {
+  it("is true for built tiles and the index", () => {
+    expect(isTileAsset("assets/sites-n38w106-B1x_9a.json")).toBe(true);
+    expect(isTileAsset("assets/sites-s04w078-abc.json")).toBe(true);
+    expect(isTileAsset("assets/site-index-abc.json")).toBe(true);
+  });
+
+  it("is false for the shell and other assets", () => {
+    expect(isTileAsset("assets/index-abc.js")).toBe(false);
+    expect(isTileAsset("assets/index-abc.css")).toBe(false);
+    expect(isTileAsset("index.html")).toBe(false);
+    expect(isTileAsset("sites-n38w106-abc.json")).toBe(false);
+    expect(isTileAsset("assets/sites-n38w106-abc.js")).toBe(false);
   });
 });

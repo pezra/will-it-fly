@@ -92,3 +92,41 @@ export function buildSiteTiles(regions: Record<string, unknown>, sources: unknow
   }
   return { tiles, index };
 }
+
+/** The name of the sources file among the files under `sites/`. */
+export const SOURCES_FILE = "sources.json";
+
+/**
+ * Builds the tiles from the text of every file under `sites/`: `sources.json` and the region
+ * files. Throws a SiteDataError naming each file that is missing or isn't JSON, and otherwise
+ * whatever `buildSiteTiles` throws.
+ */
+export function loadSiteTiles(files: { name: string; text: string }[]): SiteTiles {
+  const problems: string[] = [];
+  const regions: Record<string, unknown> = {};
+  let sources: unknown;
+  let haveSources = false;
+  for (const { name, text } of files) {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch (e) {
+      problems.push(`${name}: not JSON (${e instanceof Error ? e.message : String(e)})`);
+      continue;
+    }
+    if (name === SOURCES_FILE) {
+      sources = json;
+      haveSources = true;
+    } else regions[name] = json;
+  }
+  if (!haveSources && !problems.some((p) => p.startsWith(`${SOURCES_FILE}:`))) {
+    problems.push(`${SOURCES_FILE}: missing`);
+  }
+  if (problems.length > 0) throw new SiteDataError("site files", problems.join("\n"));
+  return buildSiteTiles(regions, sources);
+}
+
+/** Whether a built file (a path under the output directory) is a site tile or the site index. */
+export function isTileAsset(path: string): boolean {
+  return /^assets\/(?:sites-[ns]\d{2}[ew]\d{3}|site-index)-[^/]*\.json$/.test(path);
+}
