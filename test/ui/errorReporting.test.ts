@@ -83,6 +83,12 @@ describe("apiFailure", () => {
     expect(failure?.path).toBe("/table/v1/driving");
     expect(JSON.stringify(failure)).not.toMatch(/\d+\.\d+/);
   });
+  it("dropsTheCellFromASiteTilePath", () => {
+    const failure = apiFailure("https://pezra.github.io/will-it-fly/assets/sites-n38w106-abc123.json", {
+      status: 404,
+    });
+    expect(failure).toEqual({ host: "pezra.github.io", path: "/will-it-fly/assets", kind: "http 404" });
+  });
   it("dropsTheSearchText", () => {
     const failure = apiFailure("https://nominatim.openstreetmap.org/search?q=Boulder", {
       status: 500,

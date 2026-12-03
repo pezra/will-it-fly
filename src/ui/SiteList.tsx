@@ -8,7 +8,7 @@ import { missingSiteIds } from "../core/travel/inRange";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";
 import { HeldButton, useSecondTick } from "./HeldButton";
-import { fallbackBanner, fallbackLine, forecastAge, loadingMoreLine, retryNotice, stageMessage, unloadedLine, waitingLine } from "./format";
+import { fallbackBanner, fallbackLine, forecastAge, loadingMoreLine, partialAreaNote, retryNotice, stageMessage, unloadedLine, waitingLine } from "./format";
 import { listHref } from "./route";
 import { SiteRow } from "./SiteRow";
 import { TravelBar } from "./TravelBar";
@@ -58,6 +58,23 @@ function UnloadedNote({ names, kind, reason, refreshing, autoRetry, retry, retry
   );
 }
 
+/** Says that some cells around the start couldn't load, with a Retry when that could help. */
+function PartialAreaNote({ travel }: { travel: Travel }) {
+  const note = partialAreaNote(travel.failedCells.length, travel.notFound);
+  if (note === undefined) return null;
+  return (
+    <p class="note" role="alert">
+      {note.message}
+      {note.retry && (
+        <>
+          {" "}
+          <button type="button" onClick={travel.retrySites}>Retry</button>
+        </>
+      )}
+    </p>
+  );
+}
+
 /** A one-tap start from `EXAMPLE_PLACE`, for an empty list. */
 function ExampleButton({ travel }: { travel: Travel }) {
   return (
@@ -93,14 +110,14 @@ export function SiteList({
   const { state, location, now, timeZone, refresh, retry, retryAt, autoRetry, rateLimitReason } = travel.recs;
   const loaded = state.status === "loaded";
   const unloadedIds = state.status === "loaded" ? state.result.unloaded?.siteIds : undefined;
-  // Memoized per result and catalog, so other re-renders (the age's tick, travel updates) don't rescan the catalog.
+  // Memoized per result and loaded sites, so other re-renders (the age's tick, travel updates) don't rescan them.
   const unloadedNames = useMemo(
-    () => unloadedIds?.map((id) => travel.catalog?.find((s) => s.id === id)?.name ?? id),
-    [travel.catalog, unloadedIds],
+    () => unloadedIds?.map((id) => travel.sites.find((s) => s.id === id)?.name ?? id),
+    [travel.sites, unloadedIds],
   );
   const missing = loaded ? missingSiteIds(state.result, travel.inRangeIds).length : 0;
   const example =
-    offersExample({ stage: travel.stage, loaded, missing, shownCount: travel.shown.length, failedCells: 0 }) && (
+    offersExample({ stage: travel.stage, loaded, missing, shownCount: travel.shown.length, failedCells: travel.failedCells.length }) && (
       <ExampleButton travel={travel} />
     );
 
@@ -132,6 +149,7 @@ export function SiteList({
         ) : (
           <p class={noStart ? "status prompt" : "status"} role="status">{message}</p>
         )}
+        <PartialAreaNote travel={travel} />
         {example}
         {travel.effectiveStart === undefined && <LocationNote location={location} />}
       </>
@@ -165,6 +183,7 @@ export function SiteList({
         routeDay={day}
       />
       {fallback !== undefined && !result.dayOver && <p class="note">{fallback}</p>}
+      <PartialAreaNote travel={travel} />
       {example}
       {result.fallback !== undefined && (
         <p class="banner" role="status">{fallbackBanner(result.fallback)}</p>

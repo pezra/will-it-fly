@@ -40,3 +40,8 @@ export function siteLookupMessage(lookup: SiteLookup): string | undefined {
       return undefined;
   }
 }
+
+/** Whether looking the site up again could help: a failure that wasn't a 404 (a 404 means the app was updated). */
+export function lookupRetries(lookup: SiteLookup): boolean {
+  return lookup.status === "failed" && !lookup.notFound;
+}

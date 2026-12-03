@@ -48,6 +48,11 @@ export function retryNearby(state: NearbyState, cells: readonly CellKey[]): Near
   return { loaded: state.loaded, failed };
 }
 
+/** The `cells` that `state` hasn't loaded, in the order given: the ones a load must fetch. */
+export function unloadedCells(state: NearbyState, cells: readonly CellKey[]): CellKey[] {
+  return cells.filter((cell) => !(cell in state.loaded));
+}
+
 /** What `nearbyView` says about the current cells. */
 export interface NearbyView {
   /** Every cell is loaded or failed, so nothing is still on its way. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appUpdatedLine, couldNotLoadSite } from "../../src/ui/format";
-import { lookupFor, siteLookupMessage, sitePageMode } from "../../src/ui/siteLookup";
+import { lookupFor, lookupRetries, siteLookupMessage, sitePageMode } from "../../src/ui/siteLookup";
 import type { LookupState, SiteLookup } from "../../src/ui/siteLookup";
 import { testLaunch, testSite } from "../support/builders";
 
@@ -65,5 +65,17 @@ describe("siteLookupMessage", () => {
   });
   it("says the app has been updated when the file was gone", () => {
     expect(message({ status: "failed", notFound: true })).toBe(appUpdatedLine);
+  });
+});
+
+describe("lookupRetries", () => {
+  it("offers a retry for a failure that wasn't a 404", () => {
+    expect(lookupRetries({ status: "failed", notFound: false })).toBe(true);
+  });
+  it("offers none after a 404, or for any other status", () => {
+    expect(lookupRetries({ status: "failed", notFound: true })).toBe(false);
+    expect(lookupRetries({ status: "loading" })).toBe(false);
+    expect(lookupRetries({ status: "unknown" })).toBe(false);
+    expect(lookupRetries({ status: "found", site: fly })).toBe(false);
   });
 });

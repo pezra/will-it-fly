@@ -13,7 +13,7 @@ import { DayOutOfRangeError, getRecommendations } from "../core/recommendation/r
 import type { RecommendationResult } from "../core/recommendation/types";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { SiteKind } from "../core/sites/site";
-import { appSiteProvider } from "./siteCatalog";
+import { appTileCatalog } from "./siteCatalog";
 import { containsSites, weatherLoadKey } from "../core/travel/inRange";
 import { sameDay } from "../core/time";
 import type { TimeZone } from "../core/time";
@@ -407,7 +407,7 @@ export function resumeAction(
  * cache, for a model switch: both models are in every cached response).
  *
  * `mode` is the route's, never the one a site page gets from the site's kind: that one changes
- * when the catalog arrives, which would restart the page's load.
+ * when the site's lookup finds it, which would restart the page's load.
  *
  * A load fetches in batches, and each batch's sites show as it lands (`loading` lists the rest),
  * unless that would shrink the list on screen. A rate limit starts a hold (`Hold`, `nextHold`):
@@ -468,7 +468,7 @@ export function useRecommendations(
   }, []);
   const deps = useMemo(
     () => ({
-      siteProvider: appSiteProvider,
+      siteProvider: appTileCatalog(),
       transport: fetchTransport,
       baseURL: debug.baseURL,
       // Built once here: creating it also removes the old one-blob cache.

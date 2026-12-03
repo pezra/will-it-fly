@@ -39,8 +39,10 @@ import {
   miles,
   oneDecimal,
   partialAreaLine,
+  partialAreaNote,
   radiusOptionLabel,
   retryNotice,
+  siteIdsOnScreen,
   siteModel,
   sourceLabel,
   stageMessage,
@@ -730,5 +732,35 @@ describe("launch kind labels", () => {
     expect(launchKindLabel(flying(foot, tow), tow)).toBe("Tow");
     const kite = testLaunch({ kind: "kite" });
     expect(launchKindLabel(testSite({ kind: "kiting", launches: [kite] }), kite)).toBeUndefined();
+  });
+});
+
+describe("partialAreaNote", () => {
+  it("says nothing when no cell failed", () => {
+    expect(partialAreaNote(0, false)).toBeUndefined();
+  });
+  it("says part of the area couldn't load, with a Retry", () => {
+    expect(partialAreaNote(2, false)).toEqual({ message: partialAreaLine, retry: true });
+  });
+  it("asks for a reload, with no Retry, after a 404", () => {
+    expect(partialAreaNote(1, true)).toEqual({ message: appUpdatedLine, retry: false });
+  });
+});
+
+describe("siteIdsOnScreen", () => {
+  const rec = (id: string): SiteRecommendation => ({ site: testSite({ id }), call: "noGo", launches: [] });
+  const listed = [rec("rmhpa/a"), rec("bhgc/b")];
+
+  it("is the listed sites on a list", () => {
+    expect(siteIdsOnScreen(undefined, listed)).toEqual(["rmhpa/a", "bhgc/b"]);
+    expect(siteIdsOnScreen(undefined, [])).toEqual([]);
+  });
+  it("is the page's site once found, whatever is listed", () => {
+    expect(siteIdsOnScreen({ status: "found", site: testSite({ id: "pawnee/c" }) }, listed)).toEqual(["pawnee/c"]);
+  });
+  it("is none on a site page whose site isn't found", () => {
+    expect(siteIdsOnScreen({ status: "loading" }, listed)).toEqual([]);
+    expect(siteIdsOnScreen({ status: "unknown" }, listed)).toEqual([]);
+    expect(siteIdsOnScreen({ status: "failed", notFound: false }, listed)).toEqual([]);
   });
 });

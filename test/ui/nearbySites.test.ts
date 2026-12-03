@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Site } from "../../src/core/sites/site";
-import { EMPTY_NEARBY, cellsKey, mergeNearby, nearbyView, retryNearby } from "../../src/ui/nearbySites";
+import { EMPTY_NEARBY, cellsKey, mergeNearby, nearbyView, retryNearby, unloadedCells } from "../../src/ui/nearbySites";
 import type { NearbyResult, NearbyState } from "../../src/ui/nearbySites";
 import { testSite } from "../support/builders";
 
@@ -166,5 +166,17 @@ describe("cellsKey", () => {
     const cells = ["n2", "n1"];
     cellsKey(cells);
     expect(cells).toEqual(["n2", "n1"]);
+  });
+});
+
+describe("unloadedCells", () => {
+  it("is the cells not loaded, failed ones included, in the order given", () => {
+    const state = mergeNearby(EMPTY_NEARBY, result([ok("n1", a)], [bad("n2")]));
+    expect(unloadedCells(state, ["n3", "n2", "n1"])).toEqual(["n3", "n2"]);
+  });
+  it("is empty when every cell is loaded, so narrowing the radius loads nothing", () => {
+    const state = mergeNearby(EMPTY_NEARBY, result([ok("n1", a), ok("n2", b)]));
+    expect(unloadedCells(state, ["n1"])).toEqual([]);
+    expect(unloadedCells(state, [])).toEqual([]);
   });
 });

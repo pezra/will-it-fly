@@ -12,6 +12,7 @@ import { CHECK_MODEL, MODEL_LABEL, effectiveIdealArcs } from "../core/scoring/ho
 import type { Coordinate, DegreeArc, Launch, Site, SiteKind, SiteSource } from "../core/sites/site";
 import { effectiveLimits } from "../core/sites/site";
 import { formatDate, sameDay } from "../core/time";
+import type { SiteLookup } from "./siteLookup";
 import { radiusLabel } from "./travelSettings";
 import type { TravelStart } from "./travelSettings";
 
@@ -349,12 +350,31 @@ export const appUpdatedLine = "The app has been updated. Reload to load sites.";
 export const couldNotLoadSite = "Couldn't load this site.";
 
 /**
+ * What the list says when `failedCells` of the cells around the start couldn't load, undefined when
+ * none failed. After a 404 (`notFound`) the app was updated and the files it names are gone, so it
+ * asks for a reload and offers no Retry.
+ */
+export function partialAreaNote(failedCells: number, notFound: boolean): { message: string; retry: boolean } | undefined {
+  if (failedCells === 0) return undefined;
+  return notFound ? { message: appUpdatedLine, retry: false } : { message: partialAreaLine, retry: true };
+}
+
+/**
  * The `sources` that some site in `siteIds` came from, in `sources` order. A site's source is the
  * id prefix before its first `/`; an id with no `/`, or a prefix no source has, credits nobody.
  */
 export function footerSources(sources: readonly SiteSource[], siteIds: readonly string[]): SiteSource[] {
   const prefixes = new Set(siteIds.flatMap((id) => (id.includes("/") ? [id.slice(0, id.indexOf("/"))] : [])));
   return sources.filter((source) => prefixes.has(source.id));
+}
+
+/**
+ * The ids of the sites on screen, whose sources the footer credits: on a site page (`lookup` is
+ * defined) its site once found, else none; on a list the `listed` sites.
+ */
+export function siteIdsOnScreen(lookup: SiteLookup | undefined, listed: readonly SiteRecommendation[]): string[] {
+  if (lookup === undefined) return listed.map((rec) => rec.site.id);
+  return lookup.status === "found" ? [lookup.site.id] : [];
 }
 
 /** What the list says while it waits on the start or the drive times. Nothing once ready. */

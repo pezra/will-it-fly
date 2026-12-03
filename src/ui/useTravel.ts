@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { SiteRecommendation } from "../core/recommendation/types";
 import type { Coordinate, Site, SiteKind } from "../core/sites/site";
+import type { CellKey } from "../core/sites/tiles";
 import { MINUTES_PER_HOUR } from "../core/units";
 import { applyTravel } from "../core/travel/applyTravel";
 import type { TravelTimes } from "../core/travel/applyTravel";
-import { driveTimesFor, startKey, withinReach } from "../core/travel/driveTime";
+import { driveTimesFor, MAX_ROAD_MPH, startKey, withinReach } from "../core/travel/driveTime";
 import type { DriveTime } from "../core/travel/driveTime";
 import { inRangeIds, mergeTimes, missingDestinations, travelStage } from "../core/travel/inRange";
 import type { TravelStage } from "../core/travel/inRange";
@@ -14,6 +15,9 @@ import type { DebugParams } from "./debugParams";
 import { describeError } from "./format";
 import { locate } from "./location";
 import type { LocationResult, LocationStatus } from "./location";
+import { EMPTY_NEARBY, cellsKey, mergeNearby, nearbyView, retryNearby, unloadedCells } from "./nearbySites";
+import type { NearbyState } from "./nearbySites";
+import { appTileCatalog } from "./siteCatalog";
 import { localStorageStore } from "./storage";
 import { fetchTransport } from "./transport";
 import {
@@ -45,8 +49,16 @@ export interface TravelPipeline {
   effectiveStart: Coordinate | undefined;
   /** The drive times fetched so far for the current start (routed or estimated). */
   times: TravelTimes | undefined;
-  /** The catalog `useTravel` was given, undefined until it is read. */
-  catalog: readonly Site[] | undefined;
+  /** The loaded sites of the cells around the start, sorted by id. */
+  sites: readonly Site[];
+  /** Whether every cell around the start has loaded or failed. */
+  sitesSettled: boolean;
+  /** The cells around the start whose sites couldn't load. */
+  failedCells: readonly CellKey[];
+  /** True if a failed cell was a 404: the app was updated, so a retry can't help. */
+  notFound: boolean;
+  /** Loads the failed cells again. */
+  retrySites: () => void;
   stage: TravelStage;
   /**
    * The sites within the drive limit, nearest first (`inRangeIds`), the order their forecasts are
@@ -104,8 +116,16 @@ export function placeStart(place: Place): TravelStart {
 }
 
 /**
- * The sites to route for the `mode` list: the catalog's sites of that kind `withinReach` of `start`
- * at the mode's radius, in catalog order.
+ * The straight-line miles a drive of `minutes` can reach at most: the radius whose cells hold every
+ * site `withinReach` keeps for that drive.
+ */
+export function reachMiles(minutes: number): number {
+  return (MAX_ROAD_MPH * minutes) / MINUTES_PER_HOUR;
+}
+
+/**
+ * The sites to route for the `mode` list: the given sites of that kind `withinReach` of `start`
+ * at the mode's radius, in the order given.
  */
 export function travelCandidates(
   sites: readonly Site[],
@@ -162,16 +182,16 @@ const NO_TIMES: ReadonlyMap<string, DriveTime> = new Map();
 
 /**
  * Owns everything before the weather: the location, the start point, the drive limit, the place
- * search and the drive times. The candidates are the `catalog` sites of the `mode`'s kind
- * `withinReach` of the start at the mode's radius; OSRM is asked only for candidates the current
- * start has no time for yet, so narrowing the limit or switching back asks nothing and widening
- * or switching to a new mode asks only for the new sites. The settings are stored between visits.
+ * search, the sites near the start and the drive times. The sites come from the tiles of the cells
+ * within the mode's reach of the start; only cells not loaded yet are fetched, so narrowing the
+ * limit or coming back to a start loads nothing (`nearbySites.ts`). The candidates are those sites
+ * of the `mode`'s kind `withinReach` of the start, once every cell has loaded or failed. OSRM is
+ * asked only for candidates the current start has no time for yet, so narrowing the limit or
+ * switching back asks nothing and widening or switching to a new mode asks only for the new sites.
+ * While `enabled` is false (a site page whose site isn't found yet) no sites load and there are no
+ * candidates. The settings are stored between visits.
  */
-export function useTravel(
-  debug: DebugParams,
-  catalog: readonly Site[] | undefined,
-  mode: SiteKind,
-): TravelPipeline {
+export function useTravel(debug: DebugParams, mode: SiteKind, enabled: boolean): TravelPipeline {
   const store = useMemo(() => localStorageStore(), []);
   const [settings, setSettings] = useState<TravelSettings>(() => loadTravelSettings(store));
   const saved = useRef(settings);
@@ -204,15 +224,53 @@ export function useTravel(
   const key = effectiveStart === undefined ? undefined : startKey(effectiveStart);
   // Keyed on the mode's own radius, so the other mode's radius changing recomputes nothing.
   const modeMinutes = radiusMinutes(settings, mode);
+
+  // The cells within reach of the start that have sites, none while disabled or with no start.
+  const cells = useMemo(
+    () =>
+      !enabled || effectiveStart === undefined
+        ? []
+        : appTileCatalog().cellsFor(effectiveStart, reachMiles(modeMinutes)),
+    [enabled, effectiveStart, modeMinutes],
+  );
+  // A string, so a new array of the same cells (a new start in the same area, say) changes nothing.
+  const cellKey = cellsKey(cells);
+  const [nearby, setNearby] = useState<NearbyState>(EMPTY_NEARBY);
+  // Memoized on the state and the cells, so `view.sites` is a new array only when a load lands or
+  // the cells change, and the candidates below recompute only then.
+  const view = useMemo(() => nearbyView(nearby, cells), [nearby, cellKey]);
+  const sitesSettled = enabled && view.settled;
+  const [siteRetries, setSiteRetries] = useState(0);
+  const retrySites = useCallback(() => setSiteRetries((n) => n + 1), []);
+  // Read by the load effect, which runs only when the cells, a retry or `enabled` change.
+  const cellsRef = useRef(cells);
+  cellsRef.current = cells;
+  const nearbyRef = useRef(nearby);
+  nearbyRef.current = nearby;
+  useEffect(() => {
+    if (!enabled) return;
+    const toLoad = unloadedCells(nearbyRef.current, cellsRef.current);
+    if (toLoad.length === 0) return;
+    // An earlier failure of these cells mustn't count as settled while they are fetched again.
+    setNearby((state) => retryNearby(state, toLoad));
+    // Never rejects. A result for an earlier start is merged too: tiles don't change, so it's never stale.
+    void appTileCatalog()
+      .load(toLoad)
+      .then((result) => setNearby((state) => mergeNearby(state, result)));
+  }, [cellKey, siteRetries, enabled]);
+
   const candidates = useMemo(
     () =>
-      catalog === undefined || effectiveStart === undefined
+      !sitesSettled || effectiveStart === undefined
         ? undefined
-        : travelCandidates(catalog, mode, effectiveStart, settings),
-    [catalog, effectiveStart, mode, modeMinutes],
+        : travelCandidates(view.sites, mode, effectiveStart, settings),
+    [sitesSettled, view.sites, effectiveStart, mode, modeMinutes],
   );
-  // Ids in catalog order, so the same candidates always give the same string.
-  const candidateKey = candidates?.map((s) => s.id).join("\n");
+  // Ids sorted, so the same candidates always give the same string.
+  const candidateKey = candidates
+    ?.map((s) => s.id)
+    .sort()
+    .join("\n");
 
   const [times, setTimes] = useState<TravelTimes | undefined>(undefined);
   // Read by the drive-time effect, which runs only when the start or the candidates change.
@@ -250,7 +308,7 @@ export function useTravel(
   const stage = travelStage({
     start: effectiveStart,
     locationPending: locationResult === undefined,
-    sitesSettled: catalog !== undefined,
+    sitesSettled,
     candidates,
     times,
   });
@@ -326,7 +384,11 @@ export function useTravel(
     mode,
     effectiveStart,
     times,
-    catalog,
+    sites: view.sites,
+    sitesSettled,
+    failedCells: view.failedCells,
+    notFound: view.notFound,
+    retrySites,
     stage,
     inRangeIds: inRange,
     location: locationResult?.status ?? "pending",
