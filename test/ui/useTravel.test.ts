@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SiteRecommendation } from "../../src/core/recommendation/types";
 import type { Site, SiteKind } from "../../src/core/sites/site";
-import { bundledSiteProvider } from "../../src/core/sites/siteProvider";
+import { appSites } from "../support/catalog";
 import { startKey, withinReach } from "../../src/core/travel/driveTime";
 import type { KiteMinutes, MaxHours, TravelSettings } from "../../src/ui/travelSettings";
 import { EXAMPLE_PLACE, listView, offersExample, placeStart, resolveStart, travelCandidates } from "../../src/ui/useTravel";
@@ -66,7 +66,7 @@ describe("EXAMPLE_PLACE", () => {
     });
   });
   it("has a catalog site with a launch within an hour's straight-line reach", async () => {
-    const sites = (await bundledSiteProvider().sites()).filter((s) => s.launches.length > 0);
+    const sites = appSites().filter((s) => s.launches.length > 0);
     expect(withinReach(sites, EXAMPLE_PLACE.coordinate, 1).length).toBeGreaterThan(0);
   });
 });

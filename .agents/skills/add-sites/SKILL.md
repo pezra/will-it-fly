@@ -1,6 +1,6 @@
 ---
 name: add-sites
-description: Add flying sites to sites.json from a site guide (club pages, a Google My Map, a PDF). Use to add sites, curate a new source, or fill in a site's directions, elevation, limits or soaring.
+description: Add flying sites to the region files under sites/ from a site guide (club pages, a Google My Map, a PDF). Use to add sites, curate a new source, or fill in a site's directions, elevation, limits or soaring.
 ---
 
 # Adding sites
@@ -15,7 +15,7 @@ description: Add flying sites to sites.json from a site guide (club pages, a Goo
 - RMHPA (`rmhpa/`): one page per site under https://www.rmhpa.org/flying-sites.
 - Pawnee (`pawnee/`): pawneeparagliding.com redirects to a My Map, `mid=1I8Q0FGZfJT_J_VO8GnWyizANwfYgwPu6`. Each folder is a site.
 - BHGC (`bhgc/`): one page per region, e.g. https://www.bhgc.org/sites/laketahoe-renoarea/index.html, with `#site_<slug>` anchors. Its data file, https://raw.githubusercontent.com/BHGC/website/master/content/sites/sites.dcf, has `WindDirections` the page doesn't show. `Requirements` are hang gliding ratings. HangGliding.org links block automated fetches.
-- Manual (`manual/`): sites the person adding them gives directly, without a guide. `sourceURL` is https://github.com/pezra/will-it-fly/blob/main/sites.json. `curationNotes` starts "Added by <name> (YYYY-MM-DD)" and says what they gave.
+- Manual (`manual/`): sites the person adding them gives directly, without a guide. `sourceURL` is the region file it goes in, e.g. https://github.com/pezra/will-it-fly/blob/main/sites/us-co.json. `curationNotes` starts "Added by <name> (YYYY-MM-DD)" and says what they gave.
 
 ## Sites
 
@@ -55,7 +55,7 @@ A kiting site is a park for ground handling. Add one only when the person adding
 ## Terrain
 
 ```sh
-python3 -I $S/terrain.py <scratch>/tiles sites sites.json <source>/
+python3 -I $S/terrain.py <scratch>/tiles sites sites/<region>.json <source>/
 python3 -I $S/terrain.py <scratch>/tiles launch <lat> <lon>     # estimates the facing
 ```
 
@@ -67,7 +67,7 @@ python3 -I $S/terrain.py <scratch>/tiles launch <lat> <lon>     # estimates the 
 
 ## Writing
 
-Put the new sites in a JSON list, in key order (`curationNotes` right after `notes`), and run `python3 -I $S/append_sites.py sites.json <new>.json`. It writes them in the file's own formatting, refuses ids already there and sets `curatedOn`.
+Put the new sites in a JSON list, in key order (`curationNotes` right after `notes`), and run `python3 -I $S/append_sites.py sites/<region>.json <new>.json`. A site goes in the region file named for the ISO 3166-2 subdivision of its first launch, lower-cased (`sites/us-co.json`). Create the file, as `{ "sites": [] }`, when it's missing. It writes them in the file's own formatting and refuses ids already there.
 
 ## Notes
 
@@ -76,7 +76,7 @@ Put the new sites in a JSON list, in key order (`curationNotes` right after `not
 ## Tests and docs
 
 - `test/core/sites/sitesData.test.ts`: the count, the `closedSites` list and, for a kiting site, `KITING_IDS`. For a new source, `SOURCE_HOSTS` and the `hasCleanIds` regex. Add `arcsContain` checks for arcs that could go the wrong way and for judgment calls.
-- New source: an entry in `sources` in sites.json (its id is the site id prefix, and its URL's host must match its sites' `sourceURL`s; the footer credits it by name), and "Sources" above.
+- New source: an entry in `sources` in `sites/sources.json` (its id is the site id prefix, and its URL's host must match its sites' `sourceURL`s; the footer credits it by name), and "Sources" above.
 
 ## Verify
 

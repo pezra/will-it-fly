@@ -1,7 +1,6 @@
 import { Fragment } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { SiteSource } from "../core/sites/site";
-import { bundledSources } from "../core/sites/siteProvider";
 import { wantedSiteIds } from "../core/travel/inRange";
 import type { ModelName } from "../core/scoring/hourEvaluator";
 import type { DebugParams } from "./debugParams";
@@ -10,6 +9,7 @@ import { activeMode, resolveRoute } from "./route";
 import type { CanonicalRoute } from "./route";
 import { SiteDetail } from "./SiteDetail";
 import { SiteList } from "./SiteList";
+import { appSources } from "./siteCatalog";
 import { localStorageStore } from "./storage";
 import { useCatalog } from "./useCatalog";
 import { useRecommendations } from "./useRecommendations";
@@ -26,17 +26,6 @@ function currentRoute(): CanonicalRoute {
   if (rewrite !== undefined) window.history.replaceState(null, "", rewrite);
   return route;
 }
-
-/** The sources to credit in the footer. A malformed list credits none rather than breaking the page. */
-function footerSources(): SiteSource[] {
-  try {
-    return bundledSources();
-  } catch {
-    return [];
-  }
-}
-
-const SOURCES = footerSources();
 
 /** "A, B and C", each linked to its source. */
 function SourceLinks({ sources }: { sources: SiteSource[] }) {
@@ -104,7 +93,7 @@ export function App({ debug }: { debug: DebugParams }) {
       <footer>
         Weather data by{" "}
         <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0) · Site info from{" "}
-        <SourceLinks sources={SOURCES} />, verify before flying · Routing by{" "}
+        <SourceLinks sources={appSources} />, verify before flying · Routing by{" "}
         <a href="https://project-osrm.org/">OSRM</a> and place search by{" "}
         <a href="https://nominatim.org/">Nominatim</a>, ©{" "}
         <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Drive times send your start point, rounded to about 1 km,

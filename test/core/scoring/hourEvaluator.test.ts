@@ -22,7 +22,7 @@ import { daylightHours, findBestWindow, windowLabel } from "../../../src/core/sc
 import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
 import type { DegreeArc, Launch, Site, WindLimits } from "../../../src/core/sites/site";
 import { DEFAULT_WIND_LIMITS, elevationM } from "../../../src/core/sites/site";
-import { bundledSiteProvider } from "../../../src/core/sites/siteProvider";
+import { appSites } from "../../support/catalog";
 import { DENVER, formatHour } from "../../../src/core/time";
 import { METERS_PER_FOOT } from "../../../src/core/units";
 import {
@@ -35,7 +35,7 @@ import { FLYING_ONLY_KINDS, TEST_LIMITS, kinds, testLaunch, testSite } from "../
 import { zdt } from "../../support/time";
 
 const d = SCORING_DEFAULTS;
-const sites: Site[] = await bundledSiteProvider().sites();
+const sites: Site[] = appSites();
 
 const OK: DegreeArc[] = [{ from: 225, to: 315 }];
 const IDEAL: DegreeArc[] = [{ from: 250, to: 290 }];

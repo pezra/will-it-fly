@@ -5,7 +5,7 @@ import {
   surfaceRequestURL,
 } from "../../src/core/forecast/openMeteoClient";
 import type { ForecastDates, ForecastRaw } from "../../src/core/forecast/openMeteoClient";
-import { bundledSiteProvider } from "../../src/core/sites/siteProvider";
+import { appSites } from "./catalog";
 import type { Site } from "../../src/core/sites/site";
 import { testLaunch } from "./builders";
 import { date } from "./time";
@@ -37,7 +37,7 @@ export function withoutDates(url: string): string {
  * in the recorded order, and Copper (closed).
  */
 export async function fixtureSites(): Promise<Site[]> {
-  const all = await bundledSiteProvider().sites();
+  const all = appSites();
   const trimmed = (siteID: string, launchID: string): Site => {
     const site = all.find((s) => s.id === siteID);
     const launch = site?.launches.find((l) => l.id === launchID);

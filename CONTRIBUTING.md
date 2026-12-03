@@ -23,7 +23,7 @@ src/core/            all logic, with no DOM or browser globals
   time.ts            date parsing and labels, hour labels, zone names and `hourKey`
   usage.ts           GoatCounter URLs, first-open-of-day/week/month markers
 src/ui/              Preact components, location, storage, debug params
-sites.json           the curated site catalog
+sites/               the curated site catalog: sources.json and one region file per subdivision
 public/              manifest, icons, service worker template
 test/                Vitest tests, mirroring src/core
 scripts/             make-icons.mjs
@@ -99,7 +99,7 @@ The rules are in `src/core/scoring/hourEvaluator.ts`, and every threshold and we
 
 ## Site data
 
-Sites live in `sites.json`, curated by hand from the guides in its `sources` list. Each source has an `id`, a `name` the footer credits it by, and a `url` whose host matches its sites' `sourceURL`s. The `manual` source is for sites a person adds directly, without a guide. `parseSites` validates the file when it loads. It drops a malformed launch or site and reports it, so one bad record doesn't break the app. `test/core/sites/sitesData.test.ts` fails on any rejection, and checks the file for plausible values.
+Sites live in the region files under `sites/` (`sites/<iso-3166-2>.json`), curated by hand from the guides in the `sources` list of `sites/sources.json`. Each source has an `id`, a `name` the footer credits it by, and a `url` whose host matches its sites' `sourceURL`s. The `manual` source is for sites a person adds directly, without a guide. `parseSites` validates the file when it loads. It drops a malformed launch or site and reports it, so one bad record doesn't break the app. `test/core/sites/sitesData.test.ts` fails on any rejection, and checks the file for plausible values.
 
 Each site has an `id` (`<source>/<slug>`, where the source is a `sources` id), `name`, `sourceURL`, optional `rating`, `status` (`{"state": "open"}` or `{"state": "closed", "reason": "..."}`), site-level PG `limits` in mph (`minMph`, `idealMph`, `idealMaxMph`, `maxMph`, `gustFactorMph`), optional `notes` (pilot information: hazards, access, advice), optional `curationNotes` (provenance and judgment calls: how the data was taken from the source; the site page shows it and the briefing never includes it), and `launches`. Each launch has an `id` (`<site id>/<slug>`), `name`, `kind`, `coordinate`, `elevationFt`, `directions` and optional `limits` that replace the site's.
 

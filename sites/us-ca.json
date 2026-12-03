@@ -1,0 +1,31 @@
+{
+  "sites": [
+    {
+      "id": "manual/hallelujah-junction",
+      "name": "Hallelujah Junction",
+      "sourceURL": "https://github.com/pezra/will-it-fly/blob/main/sites/us-ca.json",
+      "notes": "The launch is partway up the west face of the ridge east of Hallelujah Junction, and works in a west wind.",
+      "curationNotes": "Added by Peter Williams (2026-11-10), who gave the name, the launch position and an altitude of 1768 m. The P2 rating, the soaring call and the west direction are Peter Williams's (2026-11-10). The direction came from the terrain: the contours at the launch run about N-S and the terrain script put the face at 260, so the face is taken as 270, with ok = 270 +/-45 and ideal = 270 +/-15. No LZ or PG limits were given, so the limits are the default.",
+      "rating": "P2",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "soaring": {"notes": "Peter Williams (2026-11-10): Hallelujah Junction soars."},
+      "launches": [
+        {
+          "id": "manual/hallelujah-junction/main",
+          "name": "Launch",
+          "kind": "foot",
+          "coordinate": { "latitude": 39.7738, "longitude": -120.0121 },
+          "elevationFt": 5801,
+          "elevationSource": "Peter Williams (1768 m)",
+          "directionsSource": "terrain, confirmed by Peter Williams: contours about N-S, face 270 (script estimate 260)",
+          "directions": {
+            "ok": [ { "from": 225, "to": 315 } ],
+            "ideal": [ { "from": 255, "to": 285 } ]
+          }
+        }
+      ]
+    }
+  ]
+}

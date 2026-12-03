@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SHARED_POINT_MAX_DROP_FT, sitePoints } from "../../../src/core/forecast/sitePoints";
-import { bundledSiteProvider } from "../../../src/core/sites/siteProvider";
+import { appSites } from "../../support/catalog";
 import type { Launch } from "../../../src/core/sites/site";
 import { testLaunch } from "../../support/builders";
 
@@ -79,10 +79,10 @@ describe("sitePoints", () => {
 
   describe("catalog", () => {
     async function openSites() {
-      return (await bundledSiteProvider().sites()).filter((s) => s.status.state === "open" && s.launches.length > 0);
+      return appSites().filter((s) => s.status.state === "open" && s.launches.length > 0);
     }
 
-    // A failure here after a sites.json edit is a catalog change, not a bug.
+    // A failure here after a region file edit is a catalog change, not a bug.
     it("pinsTheMultiPointSites", async () => {
       const sites = await openSites();
       const pointCount = (id: string): number => {

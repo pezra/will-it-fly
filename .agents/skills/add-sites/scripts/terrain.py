@@ -4,7 +4,7 @@ Usage:
   python3 -I terrain.py <cache_dir> launch <lat> <lon> [facing]
       One launch. Without a facing, it estimates one (the bearing with the biggest drop within
       200 m) and also prints the drop toward each of the 16 compass points.
-  python3 -I terrain.py <cache_dir> sites <sites.json> [id_prefix]
+  python3 -I terrain.py <cache_dir> sites <sites/xx-yy.json> [id_prefix]
       Every launch with a direction, optionally only ids starting with id_prefix.
 
 For each launch it prints the facing, the face's height (the biggest drop within 800 m downwind,
