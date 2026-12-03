@@ -356,7 +356,15 @@ export const couldNotLoadSite = "Couldn't load this site.";
  */
 export function partialAreaNote(failedCells: number, notFound: boolean): { message: string; retry: boolean } | undefined {
   if (failedCells === 0) return undefined;
-  return notFound ? { message: appUpdatedLine, retry: false } : { message: partialAreaLine, retry: true };
+  return loadFailure(notFound, partialAreaLine);
+}
+
+/**
+ * What to say about a failed load: after a 404 the app was updated, so it asks for a reload with no
+ * Retry; otherwise `message`, with a Retry.
+ */
+export function loadFailure(notFound: boolean, message: string): { message: string; retry: boolean } {
+  return notFound ? { message: appUpdatedLine, retry: false } : { message, retry: true };
 }
 
 /**

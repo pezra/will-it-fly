@@ -10,7 +10,7 @@ import { HeldButton } from "./HeldButton";
 import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, launchKindLabel, launchKindsLabel, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
-import { lookupRetries, siteLookupMessage } from "./siteLookup";
+import { siteLookupNote } from "./siteLookup";
 import type { SiteLookup } from "./siteLookup";
 import type { TimeZone } from "../core/time";
 import { windowText } from "./timeZone";
@@ -107,18 +107,18 @@ export function SiteDetail({
   const { state } = recs;
   const back = <a class="back" href={listHref(model, mode, day)}>← All sites</a>;
 
-  const lookupMessage = siteLookupMessage(lookup);
-  if (lookupMessage !== undefined) {
+  const lookupNote = siteLookupNote(lookup);
+  if (lookupNote !== undefined) {
     return (
       <>
         {back}
         {lookup.status === "failed" ? (
           <div class="error" role="alert">
-            <p><strong>{lookupMessage}</strong></p>
-            {lookupRetries(lookup) && <HeldButton label="Retry" retryAt={undefined} onClick={retryLookup} />}
+            <p><strong>{lookupNote.message}</strong></p>
+            {lookupNote.retry && <HeldButton label="Retry" retryAt={undefined} onClick={retryLookup} />}
           </div>
         ) : (
-          <p class="status">{lookupMessage}</p>
+          <p class="status">{lookupNote.message}</p>
         )}
       </>
     );

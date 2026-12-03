@@ -1,7 +1,9 @@
 import type { Transport } from "../forecast/openMeteoClient";
 import { isRecord } from "../isRecord";
+import { tryParseJSON } from "../json";
 import { parseSites } from "./parseSites";
 import type { SiteRejection } from "./parseSites";
+import { compareById } from "./site";
 import type { Coordinate, Site } from "./site";
 import type { CellKey, TileManifest } from "./tiles";
 import { cellsNear } from "./tiles";
@@ -51,8 +53,6 @@ export interface TileCatalogOptions {
   onRejected?: (rejected: SiteRejection[]) => void;
 }
 
-const byId = (a: Site, b: Site): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-
 /**
  * Tiles from the manifest, fetched on demand through `transport` and kept for the page's life. A
  * tile or index fetch that fails isn't kept. Concurrent callers share one fetch per file.
@@ -72,11 +72,9 @@ export function tileCatalog({ manifest, transport, onRejected }: TileCatalogOpti
     if (response.status !== 200) {
       throw new TileLoadError(`${what}: HTTP ${response.status}`, { notFound: response.status === 404 });
     }
-    try {
-      return JSON.parse(response.body);
-    } catch (cause) {
-      throw new TileLoadError(`${what}: not JSON`, { cause });
-    }
+    const parsed = tryParseJSON(response.body);
+    if (!parsed.ok) throw new TileLoadError(`${what}: not JSON`, { cause: parsed.error });
+    return parsed.value;
   }
 
   async function fetchTile(cell: CellKey): Promise<Site[]> {
@@ -130,9 +128,7 @@ export function tileCatalog({ manifest, transport, onRejected }: TileCatalogOpti
     return promise;
   }
 
-  const failure = (error: unknown): { notFound: boolean } => ({
-    notFound: error instanceof TileLoadError && error.notFound,
-  });
+  const notFoundOf = (error: unknown): boolean => error instanceof TileLoadError && error.notFound;
 
   return {
     cellsFor: (start, radiusMiles) => cellsNear(start, radiusMiles).filter((c) => Object.hasOwn(manifest.cells, c)),
@@ -142,14 +138,14 @@ export function tileCatalog({ manifest, transport, onRejected }: TileCatalogOpti
         cells.map((cell) =>
           tile(cell).then(
             (sites) => ({ cell, sites }),
-            (error: unknown) => ({ cell, failure: failure(error) }),
+            (error: unknown) => ({ cell, notFound: notFoundOf(error) }),
           ),
         ),
       );
       const loaded: { cell: CellKey; sites: Site[] }[] = [];
       const failed: { cell: CellKey; notFound: boolean }[] = [];
       for (const outcome of outcomes) {
-        if ("failure" in outcome) failed.push({ cell: outcome.cell, notFound: outcome.failure.notFound });
+        if ("notFound" in outcome) failed.push(outcome);
         else loaded.push(outcome);
       }
       return { loaded, failed };
@@ -165,7 +161,7 @@ export function tileCatalog({ manifest, transport, onRejected }: TileCatalogOpti
         const site = siteById.get(id);
         return site === undefined ? { status: "unknown" } : { status: "found", site };
       } catch (error) {
-        return { status: "failed", ...failure(error) };
+        return { status: "failed", notFound: notFoundOf(error) };
       }
     },
 
@@ -178,7 +174,7 @@ export function tileCatalog({ manifest, transport, onRejected }: TileCatalogOpti
         for (const id of missing) if (Object.hasOwn(cellOfId, id)) cells.add(cellOfId[id] as CellKey);
         await Promise.all([...cells].map(tile));
       }
-      return wanted.flatMap((id) => siteById.get(id) ?? []).sort(byId);
+      return wanted.flatMap((id) => siteById.get(id) ?? []).sort(compareById);
     },
   };
 }

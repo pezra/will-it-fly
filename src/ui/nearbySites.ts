@@ -1,4 +1,5 @@
 import type { TileCatalog } from "../core/sites/tileCatalog";
+import { compareById } from "../core/sites/site";
 import type { Site } from "../core/sites/site";
 import type { CellKey } from "../core/sites/tiles";
 
@@ -65,14 +66,12 @@ export interface NearbyView {
   notFound: boolean;
 }
 
-const byId = (a: Site, b: Site): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-
 /** The state of `cells` in `state`. Cells outside `cells` count for nothing. */
 export function nearbyView(state: NearbyState, cells: readonly CellKey[]): NearbyView {
   const failedCells = cells.filter((cell) => !(cell in state.loaded) && cell in state.failed);
   return {
     settled: cells.every((cell) => cell in state.loaded || cell in state.failed),
-    sites: cells.flatMap((cell) => state.loaded[cell] ?? []).sort(byId),
+    sites: cells.flatMap((cell) => state.loaded[cell] ?? []).sort(compareById),
     failedCells,
     notFound: failedCells.some((cell) => state.failed[cell]?.notFound === true),
   };

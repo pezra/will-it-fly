@@ -1,5 +1,7 @@
 import { isRecord } from "../isRecord";
+import { tryParseJSON } from "../json";
 import { parseSites, parseSources, SiteDataError } from "./parseSites";
+import { compareById } from "./site";
 import type { SiteSource } from "./site";
 import { cellOf } from "./tiles";
 import type { CellKey } from "./tiles";
@@ -83,7 +85,7 @@ export function buildSiteTiles(regions: Record<string, unknown>, sources: unknow
   }
   if (problems.length > 0) throw new SiteDataError("site files", problems.join("\n"));
 
-  entries.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  entries.sort(compareById);
   const tiles: SiteTiles["tiles"] = {};
   const index: SiteTiles["index"] = {};
   for (const { id, cell, raw } of entries) {
@@ -107,13 +109,12 @@ export function loadSiteTiles(files: { name: string; text: string }[]): SiteTile
   let sources: unknown;
   let haveSources = false;
   for (const { name, text } of files) {
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch (e) {
-      problems.push(`${name}: not JSON (${e instanceof Error ? e.message : String(e)})`);
+    const parsed = tryParseJSON(text);
+    if (!parsed.ok) {
+      problems.push(`${name}: not JSON (${parsed.error instanceof Error ? parsed.error.message : String(parsed.error)})`);
       continue;
     }
+    const json = parsed.value;
     if (name === SOURCES_FILE) {
       sources = json;
       haveSources = true;

@@ -4,7 +4,8 @@ import type { Site, SiteKind } from "../../src/core/sites/site";
 import { appSites } from "../support/catalog";
 import { startKey, withinReach } from "../../src/core/travel/driveTime";
 import type { KiteMinutes, MaxHours, TravelSettings } from "../../src/ui/travelSettings";
-import { EXAMPLE_PLACE, listView, offersExample, placeStart, reachMiles, resolveStart, travelCandidates } from "../../src/ui/useTravel";
+import { EXAMPLE_PLACE, listView, offersExample, placeStart, resolveStart, travelCandidates } from "../../src/ui/useTravel";
+import { reachMiles } from "../../src/core/travel/driveTime";
 import { firstLaunchCoordinate } from "../../src/core/recommendation/ranker";
 import { cellOf, cellsNear } from "../../src/core/sites/tiles";
 import { testLaunch, testSite } from "../support/builders";
@@ -181,11 +182,6 @@ describe("listView", () => {
 });
 
 describe("reachMiles", () => {
-  it("is 80 mph for the drive's minutes", () => {
-    expect(reachMiles(15)).toBe(20);
-    expect(reachMiles(60)).toBe(80);
-    expect(reachMiles(240)).toBe(320);
-  });
   it("gives cells that hold every candidate at every radius, from Denver and Reno", () => {
     const starts = [
       { latitude: 39.74, longitude: -104.99 },
@@ -194,7 +190,7 @@ describe("reachMiles", () => {
     for (const start of starts) {
       for (const [mode, minutes] of [["flying", 60], ["flying", 240], ["kiting", 15], ["kiting", 60]] as const) {
         const settings = mode === "flying" ? radii((minutes / 60) as MaxHours, 30) : radii(2, minutes as KiteMinutes);
-        const cells = new Set(cellsNear(start, reachMiles(minutes)));
+        const cells = new Set(cellsNear(start, reachMiles(minutes / 60)));
         for (const site of travelCandidates(appSites(), mode, start, settings)) {
           const first = firstLaunchCoordinate(site);
           if (first !== undefined) expect(cells.has(cellOf(first)), site.id).toBe(true);

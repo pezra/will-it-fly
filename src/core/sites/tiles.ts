@@ -1,4 +1,5 @@
-import { EARTH_RADIUS_M } from "./coordinate";
+import { EARTH_RADIUS_M, toDeg, toRad } from "./coordinate";
+import { normalizedDegrees } from "./degreeArc";
 import type { Coordinate } from "./site";
 import { METERS_PER_MILE } from "../units";
 
@@ -17,13 +18,11 @@ export interface TileManifest {
 const LAT_CELLS = 180 / CELL_DEG;
 const LON_CELLS = 360 / CELL_DEG;
 
-const toDeg = (rad: number): number => (rad * 180) / Math.PI;
-
 const pad = (n: number, width: number): string => String(n).padStart(width, "0");
 
 /** Longitude folded into [-180, 180). */
 function normalizedLongitude(lon: number): number {
-  return ((((lon + 180) % 360) + 360) % 360) - 180;
+  return normalizedDegrees(lon + 180) - 180;
 }
 
 /** The row of the cell holding `lat`, counted north from the south pole. Latitude 90 is in the top row. */
@@ -61,7 +60,7 @@ export function cellsNear(start: Coordinate, radiusMiles: number): CellKey[] {
   // The widest longitude extent of a spherical cap of angular radius d centred at latitude phi
   // is asin(sin d / cos phi), reached where the circle is tangent to a meridian. When
   // sin d >= cos phi the circle holds a pole and every longitude is in range.
-  const ratio = Math.sin(angle) / Math.cos((start.latitude * Math.PI) / 180);
+  const ratio = Math.sin(angle) / Math.cos(toRad(start.latitude));
   const reachesPole = north >= 90 || south <= -90 || !(ratio < 1);
 
   const columns = new Set<number>();

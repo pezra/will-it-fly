@@ -5,7 +5,7 @@ import type { CellKey } from "../core/sites/tiles";
 import { MINUTES_PER_HOUR } from "../core/units";
 import { applyTravel } from "../core/travel/applyTravel";
 import type { TravelTimes } from "../core/travel/applyTravel";
-import { driveTimesFor, MAX_ROAD_MPH, startKey, withinReach } from "../core/travel/driveTime";
+import { driveTimesFor, reachMiles, startKey, withinReach } from "../core/travel/driveTime";
 import type { DriveTime } from "../core/travel/driveTime";
 import { inRangeIds, mergeTimes, missingDestinations, travelStage } from "../core/travel/inRange";
 import type { TravelStage } from "../core/travel/inRange";
@@ -116,14 +116,6 @@ export function placeStart(place: Place): TravelStart {
 }
 
 /**
- * The straight-line miles a drive of `minutes` can reach at most: the radius whose cells hold every
- * site `withinReach` keeps for that drive.
- */
-export function reachMiles(minutes: number): number {
-  return (MAX_ROAD_MPH * minutes) / MINUTES_PER_HOUR;
-}
-
-/**
  * The sites to route for the `mode` list: the given sites of that kind `withinReach` of `start`
  * at the mode's radius, in the order given.
  */
@@ -230,7 +222,7 @@ export function useTravel(debug: DebugParams, mode: SiteKind, enabled: boolean):
     () =>
       !enabled || effectiveStart === undefined
         ? []
-        : appTileCatalog().cellsFor(effectiveStart, reachMiles(modeMinutes)),
+        : appTileCatalog().cellsFor(effectiveStart, reachMiles(modeMinutes / MINUTES_PER_HOUR)),
     [enabled, effectiveStart, modeMinutes],
   );
   // A string, so a new array of the same cells (a new start in the same area, say) changes nothing.

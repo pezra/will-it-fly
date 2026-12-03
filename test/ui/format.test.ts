@@ -39,6 +39,7 @@ import {
   miles,
   oneDecimal,
   partialAreaLine,
+  loadFailure,
   partialAreaNote,
   radiusOptionLabel,
   retryNotice,
@@ -744,6 +745,15 @@ describe("partialAreaNote", () => {
   });
   it("asks for a reload, with no Retry, after a 404", () => {
     expect(partialAreaNote(1, true)).toEqual({ message: appUpdatedLine, retry: false });
+  });
+});
+
+describe("loadFailure", () => {
+  it("gives the message with a Retry", () => {
+    expect(loadFailure(false, "Oops.")).toEqual({ message: "Oops.", retry: true });
+  });
+  it("asks for a reload, with no Retry, after a 404", () => {
+    expect(loadFailure(true, "Oops.")).toEqual({ message: appUpdatedLine, retry: false });
   });
 });
 

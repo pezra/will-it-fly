@@ -1,5 +1,8 @@
 import { METERS_PER_FOOT } from "../units";
 
+/** Orders anything with an id by id, for `sort`. */
+export const compareById = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export interface Coordinate {
   latitude: number;
   longitude: number;

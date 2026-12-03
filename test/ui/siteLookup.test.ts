@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { appUpdatedLine, couldNotLoadSite } from "../../src/ui/format";
-import { lookupFor, lookupRetries, siteLookupMessage, sitePageMode } from "../../src/ui/siteLookup";
-import type { LookupState, SiteLookup } from "../../src/ui/siteLookup";
+import { lookupFor, siteLookupNote, sitePageMode } from "../../src/ui/siteLookup";
+import type { LookupState } from "../../src/ui/siteLookup";
 import { testLaunch, testSite } from "../support/builders";
 
 const fly = testSite({ id: "x/fly" });
@@ -49,33 +49,19 @@ describe("sitePageMode", () => {
   });
 });
 
-describe("siteLookupMessage", () => {
-  const message = (lookup: SiteLookup): string | undefined => siteLookupMessage(lookup);
-
+describe("siteLookupNote", () => {
   it("says nothing while loading or once found", () => {
-    expect(message({ status: "loading" })).toBeUndefined();
-    expect(message({ status: "found", site: fly })).toBeUndefined();
+    expect(siteLookupNote({ status: "loading" })).toBeUndefined();
+    expect(siteLookupNote({ status: "found", site: fly })).toBeUndefined();
   });
-  it("says there is no such site for an unknown id", () => {
-    expect(message({ status: "unknown" })).toBe("No site with that id.");
+  it("says there is no such site for an unknown id, with no Retry", () => {
+    expect(siteLookupNote({ status: "unknown" })).toEqual({ message: "No site with that id.", retry: false });
   });
-  it("says it couldn't load the site for a failure", () => {
-    expect(message({ status: "failed", notFound: false })).toBe(couldNotLoadSite);
+  it("says it couldn't load the site for a failure, with a Retry", () => {
+    expect(siteLookupNote({ status: "failed", notFound: false })).toEqual({ message: couldNotLoadSite, retry: true });
     expect(couldNotLoadSite).toBe("Couldn't load this site.");
   });
-  it("says the app has been updated when the file was gone", () => {
-    expect(message({ status: "failed", notFound: true })).toBe(appUpdatedLine);
-  });
-});
-
-describe("lookupRetries", () => {
-  it("offers a retry for a failure that wasn't a 404", () => {
-    expect(lookupRetries({ status: "failed", notFound: false })).toBe(true);
-  });
-  it("offers none after a 404, or for any other status", () => {
-    expect(lookupRetries({ status: "failed", notFound: true })).toBe(false);
-    expect(lookupRetries({ status: "loading" })).toBe(false);
-    expect(lookupRetries({ status: "unknown" })).toBe(false);
-    expect(lookupRetries({ status: "found", site: fly })).toBe(false);
+  it("says the app has been updated when the file was gone, with no Retry", () => {
+    expect(siteLookupNote({ status: "failed", notFound: true })).toEqual({ message: appUpdatedLine, retry: false });
   });
 });

@@ -2,8 +2,8 @@ import type { Coordinate } from "./site";
 
 export const EARTH_RADIUS_M = 6_371_000;
 
-const toRad = (deg: number): number => (deg * Math.PI) / 180;
-const toDeg = (rad: number): number => (rad * 180) / Math.PI;
+export const toRad = (deg: number): number => (deg * Math.PI) / 180;
+export const toDeg = (rad: number): number => (rad * 180) / Math.PI;
 
 /** Great-circle (haversine) distance in meters. */
 export function distanceM(a: Coordinate, b: Coordinate): number {

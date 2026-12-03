@@ -1,6 +1,6 @@
 import type { SiteKind } from "../core/sites/site";
 import type { SiteLookupResult } from "../core/sites/tileCatalog";
-import { appUpdatedLine, couldNotLoadSite } from "./format";
+import { couldNotLoadSite, loadFailure } from "./format";
 
 /** A site page's lookup: still on its way, or what the catalog answered. */
 export type SiteLookup = { status: "loading" } | SiteLookupResult;
@@ -28,20 +28,15 @@ export function sitePageMode(lookup: SiteLookup): SiteKind {
   return lookup.status === "found" ? lookup.site.kind : "flying";
 }
 
-/** What a site page says in place of the forecast, undefined while loading and when found. */
-export function siteLookupMessage(lookup: SiteLookup): string | undefined {
+/** What a site page says in place of the forecast, and whether to offer a Retry. Undefined while loading and when found. */
+export function siteLookupNote(lookup: SiteLookup): { message: string; retry: boolean } | undefined {
   switch (lookup.status) {
     case "unknown":
-      return "No site with that id.";
+      return { message: "No site with that id.", retry: false };
     case "failed":
-      return lookup.notFound ? appUpdatedLine : couldNotLoadSite;
+      return loadFailure(lookup.notFound, couldNotLoadSite);
     case "loading":
     case "found":
       return undefined;
   }
-}
-
-/** Whether looking the site up again could help: a failure that wasn't a 404 (a 404 means the app was updated). */
-export function lookupRetries(lookup: SiteLookup): boolean {
-  return lookup.status === "failed" && !lookup.notFound;
 }

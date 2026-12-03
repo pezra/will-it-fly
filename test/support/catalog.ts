@@ -1,4 +1,5 @@
 import { parseSites } from "../../src/core/sites/parseSites";
+import { compareById } from "../../src/core/sites/site";
 import type { Site } from "../../src/core/sites/site";
 import type { SiteProvider } from "../../src/core/sites/siteProvider";
 
@@ -41,7 +42,7 @@ export function catalogProvider(sites: readonly Site[] = appSites()): SiteProvid
   return {
     sites: async (ids) => {
       const wanted = new Set(ids);
-      return sites.filter((s) => wanted.has(s.id)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      return sites.filter((s) => wanted.has(s.id)).sort(compareById);
     },
   };
 }
