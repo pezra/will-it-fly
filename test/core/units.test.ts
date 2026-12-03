@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compass, definedMax, mph } from "../../src/core/units";
+import { compass, definedMax } from "../../src/core/units";
 
 describe("compass", () => {
   it("names the 16 points", () => {
@@ -15,13 +15,6 @@ describe("compass", () => {
     expect(compass(348)).toBe("NNW");
     expect(compass(11.2)).toBe("N");
     expect(compass(11.3)).toBe("NNE");
-  });
-});
-
-describe("mph", () => {
-  it("rounds to whole mph", () => {
-    expect(mph(12.4)).toBe("12 mph");
-    expect(mph(12.5)).toBe("13 mph");
   });
 });
 

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { ForecastRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
 import { createSiteForecastCache } from "../../../src/core/forecast/siteForecastCache";
 import { getRecommendations } from "../../../src/core/recommendation/recommendationService";
-import type { DaylightRow, RecommendationResult } from "../../../src/core/recommendation/types";
+import type { DaylightRow, MainReason, RecommendationResult } from "../../../src/core/recommendation/types";
 import type { HourResult } from "../../../src/core/scoring/hourEvaluator";
 import type { Site } from "../../../src/core/sites/site";
 import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
@@ -129,12 +129,17 @@ function plainData<T>(value: T, path = "pin"): T {
   return value;
 }
 
+/** A reason's kind and values, with a storm's time as epoch milliseconds. */
+function pinReason(r: MainReason) {
+  return r.kind === "stormsComing" ? { ...r, by: r.by.epochMilliseconds } : { ...r };
+}
+
 /** Plain data only, with epoch milliseconds, so the snapshot doesn't depend on the time zone. */
 function pin(result: RecommendationResult) {
   const pinned = result.sites.map((s) => ({
     id: s.site.id,
     call: s.call,
-    mainReason: s.mainReason === undefined ? null : { kind: s.mainReason.kind, text: s.mainReason.text },
+    mainReason: s.mainReason === undefined ? null : pinReason(s.mainReason),
     best: s.best === undefined ? null : s.best.launch.id,
     launches: s.launches.map((l) => ({
       id: l.launch.id,

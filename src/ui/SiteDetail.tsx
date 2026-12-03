@@ -7,16 +7,27 @@ import { showsBriefing } from "./briefing";
 import { ResultBadge } from "./CallBadge";
 import { ForecastStatus } from "./ForecastStatus";
 import { HeldButton } from "./HeldButton";
-import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, launchKindLabel, launchKindsLabel, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
+import { arcsLabel, cautionLine, confidenceLabel, dayLabel, distance as formatDistance, driveLabel, elevation, idealLabel, launchFallbackNote, launchKindLabel, launchKindsLabel, limitsLine, reasonText, retryNotice, siteModel, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
 import { siteLookupNote } from "./siteLookup";
 import type { SiteLookup } from "./siteLookup";
 import type { TimeZone } from "../core/time";
 import { windowText } from "./timeZone";
+import type { UnitSystem } from "./unitSettings";
 import type { Recommendations, RecommendationsState } from "./useRecommendations";
 
-function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluation: LaunchEvaluation; deviceZone: TimeZone }) {
+function LaunchSection({
+  site,
+  evaluation,
+  deviceZone,
+  units,
+}: {
+  site: Site;
+  evaluation: LaunchEvaluation;
+  deviceZone: TimeZone;
+  units: UnitSystem;
+}) {
   const { launch, window } = evaluation;
   const kind = launchKindLabel(site, launch);
   return (
@@ -30,13 +41,13 @@ function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluatio
           </>
         )}
         <dt>Elevation</dt>
-        <dd>{feet(launch.elevationFt)}</dd>
+        <dd>{elevation(launch.elevationFt, units)}</dd>
         <dt>Works best</dt>
         <dd>{idealLabel(launch)}</dd>
         <dt>OK</dt>
         <dd>{arcsLabel(launch.directions.ok)}</dd>
         <dt>Wind limits</dt>
-        <dd>{limitsLine(site, launch)}</dd>
+        <dd>{limitsLine(site, launch, units)}</dd>
         <dt>Best window</dt>
         <dd>
           {window === undefined
@@ -45,7 +56,7 @@ function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluatio
         </dd>
       </dl>
       {evaluation.fellBack && <p class="note">{launchFallbackNote}</p>}
-      <HourlyTable evaluation={evaluation} kind={site.kind} deviceZone={deviceZone} />
+      <HourlyTable evaluation={evaluation} kind={site.kind} deviceZone={deviceZone} units={units} />
     </section>
   );
 }
@@ -95,6 +106,7 @@ export function SiteDetail({
   recs,
   lookup,
   retryLookup,
+  units,
 }: {
   siteId: string;
   day: Temporal.PlainDate | undefined;
@@ -103,6 +115,7 @@ export function SiteDetail({
   recs: Recommendations;
   lookup: SiteLookup;
   retryLookup: () => void;
+  units: UnitSystem;
 }) {
   const { state } = recs;
   const back = <a class="back" href={listHref(model, mode, day)}>← All sites</a>;
@@ -141,8 +154,8 @@ export function SiteDetail({
   }
 
   const { site, best } = rec;
-  const distance = miles(rec.distanceM);
-  const cautions = cautionLine(best?.window.cautions ?? []);
+  const distance = formatDistance(rec.distanceM, units);
+  const cautions = cautionLine(best?.window.cautions ?? [], units);
   const closedReason = site.status.state === "closed" ? site.status.reason : undefined;
   const launchKinds = launchKindsLabel(site);
   return (
@@ -202,10 +215,10 @@ export function SiteDetail({
         !state.result.dayOver &&
         best === undefined &&
         rec.mainReason !== undefined && (
-        <p class="banner">No flyable window: {rec.mainReason.text}</p>
+        <p class="banner">No flyable window: {reasonText(rec.mainReason, units)}</p>
       )}
       {showsBriefing(site, state.result.dayOver) && (
-        <BriefingSection key={`${site.id} ${state.result.day.toString()}`} site={site} day={state.result.day} />
+        <BriefingSection key={`${site.id} ${state.result.day.toString()}`} site={site} day={state.result.day} units={units} />
       )}
       {site.notes !== undefined && (
         <details class="notes">
@@ -230,7 +243,7 @@ export function SiteDetail({
         </p>
       )}
       {rec.launches.map((evaluation) => (
-        <LaunchSection key={evaluation.launch.id} site={site} evaluation={evaluation} deviceZone={recs.timeZone} />
+        <LaunchSection key={evaluation.launch.id} site={site} evaluation={evaluation} deviceZone={recs.timeZone} units={units} />
       ))}
       {closedReason !== undefined && site.launches.length > 0 && (
         <section class="launch">
@@ -238,7 +251,7 @@ export function SiteDetail({
           <ul>
             {site.launches.map((l) => (
               <li key={l.id}>
-                {l.name}, {feet(l.elevationFt)}, ideal {idealLabel(l)}
+                {l.name}, {elevation(l.elevationFt, units)}, ideal {idealLabel(l)}
               </li>
             ))}
           </ul>

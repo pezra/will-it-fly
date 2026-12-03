@@ -87,6 +87,7 @@ Pass scenario names to run only some. It stops only the processes it started.
 |---|---|
 | `?now=2026-11-08T18:30:00-07:00` | fixes the clock (after sunset shows tomorrow). It needs an offset or `Z`. The picker's range follows it |
 | `?tz=Europe/Zurich` | fakes the device's time zone, which decides today's date. An invalid zone is ignored |
+| `?lang=de-CH` | fakes the device's language, which decides the units until one is chosen. An invalid tag is ignored |
 | `?routeBase=https://invalid.example` | points at a dead OSRM host. Drive times fall back to the "≈" estimates |
 | `?lat=39.74&lon=-104.99` | fakes a location |
 | `?nolocation` | behaves as if location were denied |
@@ -116,6 +117,8 @@ The rules are in `src/core/scoring/hourEvaluator.ts`, and every threshold and we
 2. `applyStormLookahead` marks the hours before a convective no-go.
 3. `findBestWindow` picks the best run of daylight hours, weighted by how well the check model agrees.
 4. The ranker picks each site's best launch and orders the sites.
+
+A reason holds no text. Each `ReasonKind` carries the values its wording needs (`ReasonData` in `hourEvaluator.ts`), in the scorer's units: mph, m, mm, °C and J/kg. `reasonText` in `src/ui/format.ts` words a reason in the pilot's units, and every other speed, height and distance on screen goes through the unit-aware formatters beside it. The unit setting lives in `src/ui/unitSettings.ts`, and `App` passes it down as a `units` prop. A new reason kind needs its entry in `ReasonData` and its case in `reasonText`; the type check fails until both are there.
 
 **Any change to `SCORING_DEFAULTS` or to a rule must update the "How sites are scored" section of the README in the same commit.** That section is how a pilot sanity-checks a call, so it has to match the code exactly. A test pins every default, so a changed value fails until the test is updated too.
 

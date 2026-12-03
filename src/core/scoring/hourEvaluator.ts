@@ -3,8 +3,8 @@ import { NEIGHBOR_DISTANCE_M } from "../forecast/openMeteoClient";
 import { angularDifference, arcsContain, degreesOutsideArcs } from "../sites/degreeArc";
 import type { DegreeArc, Launch, Site, WindLimits } from "../sites/site";
 import { effectiveLimits, elevationM } from "../sites/site";
-import { ONE_HOUR, byTime, formatHour, hourKey } from "../time";
-import { METERS_PER_FOOT, METERS_PER_MILE, compass, definedMax, mph } from "../units";
+import { ONE_HOUR, byTime, hourKey } from "../time";
+import { definedMax } from "../units";
 import { SCORING_DEFAULTS, cloudBaseBonusM, lowCloudBaseCautionM } from "./defaults";
 import type { ScoringDefaults } from "./defaults";
 import {
@@ -130,12 +130,66 @@ export const REASON_SEVERITY: Readonly<Record<ReasonKind, Severity>> = Object.fr
   neighborUnavailable: "info",
 });
 
-export interface Reason {
-  kind: ReasonKind;
-  severity: Severity;
-  /** Display string. */
-  text: string;
+/**
+ * What each reason kind carries: the values its text is written from, in the units the scorer
+ * works in (mph, m, mm, °C, J/kg). The scorer writes no text; the UI words a reason in the
+ * pilot's units. A kind with nothing to show has no fields.
+ */
+export interface ReasonData {
+  noData: { missing: readonly ("wind" | "precipitation")[] };
+  precipitation: { precipMm: number };
+  windTooStrong: { windMph: number; maxMph: number };
+  gustTooStrong: { gustMph: number; maxGustMph: number };
+  windTooWeak: { windMph: number; minMph: number };
+  wrongDirection: { dirDeg: number };
+  overTheBack: { aloft: Wind };
+  strongAloft: { aloft: Wind };
+  neighborWindStrong: NeighborReasonData & { model: ModelName };
+  neighborOffDirectionStrong: NeighborReasonData;
+  stormsComing: { by: Temporal.ZonedDateTime };
+  rrfsSeesStorms: NoData;
+  ecmwfSeesStorms: NoData;
+  overdevelopment: { capeJkg: number };
+  aloftWind: { aloft: Wind };
+  nearMaxWind: { windMph: number; maxMph: number };
+  kitingGusts: { gustFactorMph: number };
+  /** Either or both: a cloud base under the caution height, low cloud cover over the caution share. */
+  lowCloud: { cloudBaseM?: number | undefined; lowCloudPct?: number | undefined };
+  neighborWind: NeighborReasonData & { model: ModelName };
+  neighborOffDirection: NeighborReasonData;
+  directionNotIdeal: NoData;
+  notCurated: NoData;
+  sledder: NoData;
+  ridgeLift: { wind: Wind };
+  xcPotential: { thermalIndexC: number; blhM: number };
+  highGusts: { gustFactorMph: number };
+  capeUnavailable: NoData;
+  gustUnavailable: NoData;
+  aloftWindUnavailable: NoData;
+  cloudBaseUnavailable: NoData;
+  lowCloudCoverUnavailable: NoData;
+  blhUnavailable: NoData;
+  thermalIndexUnavailable: NoData;
+  neighborUnavailable: NoData;
 }
+
+/** The values of a kind that shows none. */
+type NoData = Record<never, never>;
+
+/** The neighbor point a nearby-wind reason names: how far and which way from the launch, and its wind. */
+export interface NeighborReasonData {
+  distanceM: number;
+  bearingDeg: number;
+  wind: Wind;
+}
+
+/** One reason for an hour's call or score: its kind, the kind's severity and the kind's values. */
+export type Reason = {
+  [K in ReasonKind]: { kind: K; severity: Severity } & ReasonData[K];
+}[ReasonKind];
+
+/** The reason of kind `K`. */
+export type ReasonOf<K extends ReasonKind> = Extract<Reason, { kind: K }>;
 
 /** What kind of flying an hour offers, or kiting at a kiting site. */
 export type HourCondition = "soar" | "xc" | "sledder" | "kite";
@@ -211,18 +265,18 @@ export const MODEL_LABEL: Readonly<Record<ModelName, string>> = { ecmwf: "ECMWF"
 /** The model that cross-checks each primary model. */
 export const CHECK_MODEL: Readonly<Record<ModelName, ModelName>> = { ecmwf: "rrfs", rrfs: "ecmwf" };
 /** The reason a primary model's hour gets when its check model has a precipitation no-go. */
-const SEES_STORMS: Readonly<Record<ModelName, ReasonKind>> = {
+const SEES_STORMS: Readonly<Record<ModelName, "rrfsSeesStorms" | "ecmwfSeesStorms">> = {
   ecmwf: "rrfsSeesStorms",
   rrfs: "ecmwfSeesStorms",
 };
 
-function windText(w: Wind): string {
-  return `${compass(w.dirDeg)} ${mph(w.speedMph)}`;
+/** The reason of `kind`, with `data` as its values. */
+function reason<K extends ReasonKind>(kind: K, ...[data]: ReasonArgs<K>): ReasonOf<K> {
+  return { kind, severity: REASON_SEVERITY[kind], ...data } as ReasonOf<K>;
 }
 
-function reason(kind: ReasonKind, text: string): Reason {
-  return { kind, severity: REASON_SEVERITY[kind], text };
-}
+/** A kind with no fields takes no data; any other takes its `ReasonData`. */
+type ReasonArgs<K extends ReasonKind> = keyof ReasonData[K] extends never ? [] : [data: ReasonData[K]];
 
 export function sortedReasons(reasons: Reason[]): Reason[] {
   return [...reasons].sort((a, b) => reasonRank(a.kind) - reasonRank(b.kind));
@@ -296,9 +350,6 @@ function toWind(w: NeighborWind | undefined): Wind | undefined {
   return { speedMph: w.windMph, dirDeg: w.windDir };
 }
 
-/** The neighbor points' distance from the launch, in whole miles, as the reasons show it. */
-const NEIGHBOR_MILES = Math.round(NEIGHBOR_DISTANCE_M / METERS_PER_MILE);
-
 /** The model both neighbor checks read, with its center wind and the neighbors that have wind. */
 interface NeighborModelWinds {
   model: ModelName;
@@ -328,10 +379,10 @@ function neighborModelWinds(ctx: HourContext): NeighborModelWinds | undefined {
  * `neighborModelWinds`, else "n/a". Returns at most one reason, naming the worst neighbor.
  */
 function neighborReason(winds: NeighborModelWinds | undefined, defaults: ScoringDefaults): Reason | undefined {
-  if (winds === undefined) return reason("neighborUnavailable", "wind nearby: n/a");
+  if (winds === undefined) return reason("neighborUnavailable");
   const { model, center, points } = winds;
 
-  let worst: { kind: ReasonKind; diff: number; bearingDeg: number; wind: Wind } | undefined;
+  let worst: { kind: "neighborWind" | "neighborWindStrong"; diff: number; bearingDeg: number; wind: Wind } | undefined;
   for (const { bearingDeg, wind } of points) {
     if (center.speedMph < defaults.neighborMinWindMph || wind.speedMph < defaults.neighborMinWindMph) {
       continue;
@@ -340,7 +391,7 @@ function neighborReason(winds: NeighborModelWinds | undefined, defaults: Scoring
     if (diff <= defaults.neighborCautionDiffDeg) continue;
     const noGo =
       diff > defaults.neighborNoGoDiffDeg || wind.speedMph >= defaults.neighborNoGoMinNeighborMph;
-    const kind: ReasonKind = noGo ? "neighborWindStrong" : "neighborWind";
+    const kind = noGo ? "neighborWindStrong" : "neighborWind";
     const better =
       worst === undefined ||
       (noGo && worst.kind !== "neighborWindStrong") ||
@@ -348,10 +399,8 @@ function neighborReason(winds: NeighborModelWinds | undefined, defaults: Scoring
     if (better) worst = { kind, diff, bearingDeg, wind };
   }
   if (worst === undefined) return undefined;
-  return reason(
-    worst.kind,
-    `inconsistent wind nearby: ${NEIGHBOR_MILES} mi ${compass(worst.bearingDeg)}: ${windText(worst.wind)} (${MODEL_LABEL[model]})`,
-  );
+  const data = { distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: worst.bearingDeg, wind: worst.wind, model };
+  return worst.kind === "neighborWindStrong" ? reason("neighborWindStrong", data) : reason("neighborWind", data);
 }
 
 /**
@@ -377,10 +426,8 @@ function offDirectionNeighborReason(
     }
   }
   if (worst === undefined) return undefined;
-  return reason(
-    worst.noGo ? "neighborOffDirectionStrong" : "neighborOffDirection",
-    `off-direction wind ${NEIGHBOR_MILES} mi ${compass(worst.bearingDeg)}: ${windText(worst.wind)}`,
-  );
+  const data = { distanceM: NEIGHBOR_DISTANCE_M, bearingDeg: worst.bearingDeg, wind: worst.wind };
+  return worst.noGo ? reason("neighborOffDirectionStrong", data) : reason("neighborOffDirection", data);
 }
 
 /** Precipitation for the flying hour: the preceding-hour values, so max(h, h+1). */
@@ -406,8 +453,8 @@ function gustFactorMph(hour: ModelHour, next: ModelHour | undefined): number | u
 }
 
 /** The core fields an hour lacks: the launch wind (10 m speed and direction) and precipitation at h. */
-function missingCoreFields(hour: ModelHour, wind: Wind | undefined): string[] {
-  const missing: string[] = [];
+function missingCoreFields(hour: ModelHour, wind: Wind | undefined): ("wind" | "precipitation")[] {
+  const missing: ("wind" | "precipitation")[] = [];
   if (wind === undefined) missing.push("wind");
   if (hour.precipMm === undefined) missing.push("precipitation");
   return missing;
@@ -438,44 +485,44 @@ function surfaceReasons(
   // Precipitation: the preceding-hour values, so max(h, h+1).
   const precip = precipNoGoMm(hour, next, defaults);
   if (precip !== undefined) {
-    reasons.push(reason("precipitation", `rain ${precip.toFixed(1)} mm`));
+    reasons.push(reason("precipitation", { precipMm: precip }));
   }
 
   // Launch wind speed.
   if (wind.speedMph > limits.maxMph) {
-    reasons.push(reason("windTooStrong", `wind ${mph(wind.speedMph)} over max ${mph(limits.maxMph)}`));
+    reasons.push(reason("windTooStrong", { windMph: wind.speedMph, maxMph: limits.maxMph }));
   } else if (wind.speedMph >= limits.maxMph - defaults.nearMaxMarginMph) {
-    reasons.push(reason("nearMaxWind", `wind ${mph(wind.speedMph)} near max ${mph(limits.maxMph)}`));
+    reasons.push(reason("nearMaxWind", { windMph: wind.speedMph, maxMph: limits.maxMph }));
   }
   if (limits.minMph > 0 && wind.speedMph < limits.minMph) {
-    reasons.push(reason("windTooWeak", `wind ${mph(wind.speedMph)} under min ${mph(limits.minMph)}`));
+    reasons.push(reason("windTooWeak", { windMph: wind.speedMph, minMph: limits.minMph }));
   }
 
   // Launch wind direction, unless the wind rounds to 0 mph.
   let inIdeal = false;
   if (!curated) {
-    reasons.push(reason("notCurated", "launch direction not curated"));
+    reasons.push(reason("notCurated"));
   } else if (hasDirection(wind)) {
     if (!arcsContain(ok, wind.dirDeg)) {
-      reasons.push(reason("wrongDirection", `wind from ${compass(wind.dirDeg)}, outside launch directions`));
+      reasons.push(reason("wrongDirection", { dirDeg: wind.dirDeg }));
     } else if (arcsContain(effectiveIdealArcs(launch, defaults), wind.dirDeg)) {
       inIdeal = true;
     } else {
-      reasons.push(reason("directionNotIdeal", "wind direction only OK"));
+      reasons.push(reason("directionNotIdeal"));
     }
   }
 
   // CAPE (instantaneous, hour h).
   if (hour.capeJkg === undefined) {
-    reasons.push(reason("capeUnavailable", "CAPE: n/a"));
+    reasons.push(reason("capeUnavailable"));
   } else if (hour.capeJkg >= defaults.capeCautionJkg) {
-    reasons.push(reason("overdevelopment", `overdevelopment risk (CAPE ${Math.round(hour.capeJkg)} J/kg)`));
+    reasons.push(reason("overdevelopment", { capeJkg: hour.capeJkg }));
   }
 
   // The other model sees storms (primary model evaluation only).
   if (ctx.other?.hour !== undefined) {
     if (precipNoGoMm(ctx.other.hour, ctx.other.next, defaults) !== undefined) {
-      reasons.push(reason(SEES_STORMS[ctx.model], `${MODEL_LABEL[CHECK_MODEL[ctx.model]]} sees storms`));
+      reasons.push(reason(SEES_STORMS[ctx.model]));
     }
   }
 
@@ -488,14 +535,14 @@ function surfaceReasons(
  */
 function kitingGustReasons(hour: ModelHour, next: ModelHour | undefined, defaults: ScoringDefaults): Reason[] {
   const gust = definedMax(hour.gustMph, next?.gustMph);
-  if (gust === undefined) return [reason("gustUnavailable", "gusts: n/a")];
+  if (gust === undefined) return [reason("gustUnavailable")];
   const reasons: Reason[] = [];
   if (gust > defaults.kitingGustNoGoMph) {
-    reasons.push(reason("gustTooStrong", `gusts ${mph(gust)} over ${mph(defaults.kitingGustNoGoMph)}`));
+    reasons.push(reason("gustTooStrong", { gustMph: gust, maxGustMph: defaults.kitingGustNoGoMph }));
   }
   const factor = gustFactorMph(hour, next);
   if (factor !== undefined && factor > defaults.kitingGustFactorCautionMph) {
-    reasons.push(reason("kitingGusts", `high gusts possible (gust factor ${mph(factor)})`));
+    reasons.push(reason("kitingGusts", { gustFactorMph: factor }));
   }
   return reasons;
 }
@@ -519,7 +566,7 @@ export function evaluateHour(ctx: HourContext, defaults: ScoringDefaults = SCORI
 
   const missing = missingCoreFields(hour, wind);
   if (wind === undefined || missing.length > 0) {
-    return finish(fields(0), [reason("noData", `no data: ${missing.join(", ")}`)], defaults);
+    return finish(fields(0), [reason("noData", { missing })], defaults);
   }
 
   const limits = effectiveLimits(ctx.site, launch);
@@ -538,37 +585,40 @@ export function evaluateHour(ctx: HourContext, defaults: ScoringDefaults = SCORI
   // Gusts, from h and h+1: not scored, only warned about. A missing gust gives no reason at all.
   const factor = gustFactorMph(hour, next);
   if (factor !== undefined && factor >= defaults.highGustWarningFactorMultiple * limits.gustFactorMph) {
-    reasons.push(reason("highGusts", `high gusts possible (gust factor ${mph(factor)})`));
+    reasons.push(reason("highGusts", { gustFactorMph: factor }));
   }
 
   // Aloft.
   const aloft = aloftWind(hour, elev, topOfLiftM(hour, elev, pointAboveLaunchM, defaults), defaults);
   if (aloft === undefined) {
-    reasons.push(reason("aloftWindUnavailable", "wind aloft: n/a"));
+    reasons.push(reason("aloftWindUnavailable"));
   } else {
     const strong = aloft.speedMph >= defaults.strongAloftNoGoMph;
     const overTheBack =
       curated && aloft.speedMph >= defaults.overTheBackAloftNoGoMph && !arcsContain(ok, aloft.dirDeg);
-    if (strong) reasons.push(reason("strongAloft", `wind aloft ${windText(aloft)}`));
-    if (overTheBack) reasons.push(reason("overTheBack", `over the back aloft: ${windText(aloft)}`));
+    if (strong) reasons.push(reason("strongAloft", { aloft }));
+    if (overTheBack) reasons.push(reason("overTheBack", { aloft }));
     if (!strong && !overTheBack && aloft.speedMph >= defaults.aloftCautionMph) {
-      reasons.push(reason("aloftWind", `wind aloft ${windText(aloft)}`));
+      reasons.push(reason("aloftWind", { aloft }));
     }
   }
 
   // Low cloud.
-  const lowCloud: string[] = [];
+  let lowBaseM: number | undefined;
+  let lowCoverPct: number | undefined;
   if (cloudBase === undefined) {
-    reasons.push(reason("cloudBaseUnavailable", "cloud base: n/a"));
+    reasons.push(reason("cloudBaseUnavailable"));
   } else if (cloudBase < lowCloudBaseCautionM(defaults)) {
-    lowCloud.push(`base ≈${Math.round(cloudBase / METERS_PER_FOOT)} ft above launch`);
+    lowBaseM = cloudBase;
   }
   if (hour.lowCloudPct === undefined) {
-    reasons.push(reason("lowCloudCoverUnavailable", "low cloud cover: n/a"));
+    reasons.push(reason("lowCloudCoverUnavailable"));
   } else if (hour.lowCloudPct >= defaults.lowCloudCoverCautionPct) {
-    lowCloud.push(`${Math.round(hour.lowCloudPct)}% low cloud`);
+    lowCoverPct = hour.lowCloudPct;
   }
-  if (lowCloud.length > 0) reasons.push(reason("lowCloud", `low cloud: ${lowCloud.join(", ")}`));
+  if (lowBaseM !== undefined || lowCoverPct !== undefined) {
+    reasons.push(reason("lowCloud", { cloudBaseM: lowBaseM, lowCloudPct: lowCoverPct }));
+  }
 
   // Wind nearby.
   const neighborWinds = neighborModelWinds(ctx);
@@ -588,16 +638,16 @@ export function evaluateHour(ctx: HourContext, defaults: ScoringDefaults = SCORI
     curated &&
     wind.speedMph >= (soaring.minMph ?? defaults.ridgeLiftMinMph) &&
     arcsContain(effectiveIdealArcs(launch, defaults), wind.dirDeg);
-  if (ridgeLift) reasons.push(reason("ridgeLift", `ridge lift: ${windText(wind)} on the ridge`));
+  if (ridgeLift) reasons.push(reason("ridgeLift", { wind }));
 
   // Sledder: BLH low and TI positive. With one missing, the other decides. Ridge lift waives it.
   const blh = hour.blhM;
-  if (blh === undefined) reasons.push(reason("blhUnavailable", "BLH: n/a"));
-  if (ti === undefined) reasons.push(reason("thermalIndexUnavailable", "thermal index: n/a"));
+  if (blh === undefined) reasons.push(reason("blhUnavailable"));
+  if (ti === undefined) reasons.push(reason("thermalIndexUnavailable"));
   if (blh !== undefined || ti !== undefined) {
     const lowBLH = blh === undefined || blh < defaults.sledderBLHBelowM;
     const stableTI = ti === undefined || ti > defaults.sledderTIAboveC;
-    if (lowBLH && stableTI && !ridgeLift) reasons.push(reason("sledder", "sledder"));
+    if (lowBLH && stableTI && !ridgeLift) reasons.push(reason("sledder"));
   }
 
   // XC: strong thermals that top out high, with the wind aloft not already a caution. The bonus
@@ -611,7 +661,7 @@ export function evaluateHour(ctx: HourContext, defaults: ScoringDefaults = SCORI
     aloft.speedMph < defaults.aloftCautionMph;
   const xcPotential = thermalXC && ctx.site.xc !== undefined;
   if (xcPotential && ti !== undefined && blh !== undefined) {
-    reasons.push(reason("xcPotential", `XC potential (thermal index ${ti.toFixed(1)} °C, BLH ${Math.round(blh)} m)`));
+    reasons.push(reason("xcPotential", { thermalIndexC: ti, blhM: blh }));
   }
 
   // Score bonuses.
@@ -668,7 +718,7 @@ export function applyStormLookahead(
     for (let k = 1; k <= defaults.stormLookaheadHours; k++) {
       t = t.add(ONE_HOUR);
       if (!convective.has(hourKey(t))) continue;
-      const added = reason("stormsComing", `storms forecast by ${formatHour(t)}`);
+      const added = reason("stormsComing", { by: t });
       return finish(r, [...r.reasons, added], defaults);
     }
     return r;

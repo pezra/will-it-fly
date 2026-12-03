@@ -1,5 +1,5 @@
 import { reasonRank } from "../scoring/hourEvaluator";
-import type { ReasonKind, Severity } from "../scoring/hourEvaluator";
+import type { Reason, ReasonKind, Severity } from "../scoring/hourEvaluator";
 import { distanceM } from "../sites/coordinate";
 import type { Coordinate, Site } from "../sites/site";
 import type {
@@ -27,44 +27,39 @@ function mostFrequent(
   launches: readonly LaunchEvaluation[],
   severity: Severity,
 ): MainReason | undefined {
-  const counts = new Map<ReasonKind, { count: number; text: string }>();
+  const counts = new Map<ReasonKind, { count: number; first: Reason }>();
   for (const l of launches) {
     for (const row of l.daylight) {
       for (const r of row.primary.result.reasons) {
         if (r.severity !== severity) continue;
         const entry = counts.get(r.kind);
-        if (entry === undefined) counts.set(r.kind, { count: 1, text: r.text });
+        if (entry === undefined) counts.set(r.kind, { count: 1, first: r });
         else entry.count += 1;
       }
     }
   }
-  let winner: { kind: ReasonKind; count: number; text: string } | undefined;
-  for (const [kind, { count, text }] of counts) {
+  let winner: { kind: ReasonKind; count: number; first: Reason } | undefined;
+  for (const [kind, { count, first }] of counts) {
     const wins =
       winner === undefined ||
       count > winner.count ||
       (count === winner.count && reasonRank(kind) < reasonRank(winner.kind));
-    if (wins) winner = { kind, count, text };
+    if (wins) winner = { kind, count, first };
   }
-  return winner === undefined ? undefined : { kind: winner.kind, severity, text: winner.text };
+  return winner?.first;
 }
 
 /**
  * Why a site has no window: the most frequent no-go kind across every launch's daylight hours (the
  * primary model's results), else the most frequent caution kind, else "no flyable hour". Count
  * ties go to `REASON_KIND_ORDER`.
- * The text is the first occurrence's.
+ * The values are the first occurrence's.
  */
 export function mainReason(launches: readonly LaunchEvaluation[]): MainReason {
-  return (
-    mostFrequent(launches, "noGo") ??
-    mostFrequent(launches, "caution") ?? {
-      kind: "noFlyableHour",
-      severity: "info",
-      text: "no flyable hour",
-    }
-  );
+  return mostFrequent(launches, "noGo") ?? mostFrequent(launches, "caution") ?? NO_FLYABLE_HOUR;
 }
+
+const NO_FLYABLE_HOUR: MainReason = { kind: "noFlyableHour", severity: "info" };
 
 /** Where a site's distance and drive time are measured to: its first launch, if it has one. */
 export function firstLaunchCoordinate(site: Site): Coordinate | undefined {

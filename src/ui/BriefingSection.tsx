@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Site } from "../core/sites/site";
 import { briefingLinks, briefingPrompt, copyPrompt } from "./briefing";
 import type { CopyState } from "./briefing";
+import type { UnitSystem } from "./unitSettings";
 import { trackEvent } from "./usage";
 
 const COPY_LABEL: Readonly<Record<CopyState, string>> = {
@@ -14,7 +15,7 @@ const COPY_LABEL: Readonly<Record<CopyState, string>> = {
  * Links that open Claude or ChatGPT with a conditions-briefing prompt for the site and day, and a
  * button that copies the prompt. The button's label returns to idle after two seconds.
  */
-export function BriefingSection({ site, day }: { site: Site; day: Temporal.PlainDate }) {
+export function BriefingSection({ site, day, units }: { site: Site; day: Temporal.PlainDate; units: UnitSystem }) {
   const [copy, setCopy] = useState<CopyState>("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
@@ -25,7 +26,7 @@ export function BriefingSection({ site, day }: { site: Site; day: Temporal.Plain
     },
     [],
   );
-  const prompt = briefingPrompt(site, day);
+  const prompt = briefingPrompt(site, day, units);
   const links = briefingLinks(prompt);
 
   const onCopy = async () => {

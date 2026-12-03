@@ -12,12 +12,12 @@ import type {
   RecommendationResult,
   SiteRecommendation,
 } from "../../../src/core/recommendation/types";
-import { REASON_KIND_ORDER, REASON_SEVERITY } from "../../../src/core/scoring/hourEvaluator";
+import { REASON_KIND_ORDER } from "../../../src/core/scoring/hourEvaluator";
 import type { HourResult, ModelName, ReasonKind } from "../../../src/core/scoring/hourEvaluator";
 import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import { distanceM } from "../../../src/core/sites/coordinate";
-import { testLaunch, testSite } from "../../support/builders";
+import { testLaunch, testReason, testSite } from "../../support/builders";
 import { date, zdt } from "../../support/time";
 
 const T0 = zdt("2026-07-15T18:00Z");
@@ -166,7 +166,7 @@ function hourResult(time: Temporal.ZonedDateTime, kinds: ReasonKind[], call: Hou
     score: 0,
     unpenalizedScore: 0,
     conditions: [],
-    reasons: kinds.map((kind) => ({ kind, severity: REASON_SEVERITY[kind], text: `text ${kind}` })),
+    reasons: kinds.map(testReason),
   };
 }
 
@@ -236,11 +236,7 @@ describe("mainReason", () => {
       hourResult(at(1), ["windTooStrong"]),
     ]);
     // precipitation 2, windTooStrong 3.
-    expect(mainReason([a, b])).toEqual({
-      kind: "windTooStrong",
-      severity: "noGo",
-      text: "text windTooStrong",
-    });
+    expect(mainReason([a, b])).toEqual(testReason("windTooStrong"));
   });
 
   it("breaksCountTiesByReasonKindOrder", () => {
@@ -268,11 +264,7 @@ describe("mainReason", () => {
     ];
     // overdevelopment 2, lowCloud 2: overdevelopment is declared first. Penalty and info kinds
     // are ignored.
-    expect(mainReason([evaluation("a", hours)])).toEqual({
-      kind: "overdevelopment",
-      severity: "caution",
-      text: "text overdevelopment",
-    });
+    expect(mainReason([evaluation("a", hours)])).toEqual(testReason("overdevelopment"));
   });
 
   it("saysNoFlyableHourWhenThereIsNothingToCount", () => {
@@ -280,7 +272,6 @@ describe("mainReason", () => {
     expect(mainReason([quiet])).toEqual({
       kind: "noFlyableHour",
       severity: "info",
-      text: "no flyable hour",
     });
     expect(mainReason([]).kind).toBe("noFlyableHour");
   });
@@ -311,7 +302,7 @@ describe("mainReason", () => {
         daylight: rows,
         window: undefined,
       };
-      expect(mainReason([e])).toEqual({ kind: "windTooStrong", severity: "noGo", text: "text windTooStrong" });
+      expect(mainReason([e])).toEqual(testReason("windTooStrong"));
     }
   });
 
@@ -343,11 +334,7 @@ describe("recommendSite", () => {
     ];
     const r = recommendSite(site("s"), [evaluation("x", hours)]);
     expect(r.best).toBeUndefined();
-    expect(r.mainReason).toEqual({
-      kind: "neighborOffDirectionStrong",
-      severity: "noGo",
-      text: "text neighborOffDirectionStrong",
-    });
+    expect(r.mainReason).toEqual(testReason("neighborOffDirectionStrong"));
   });
 
   it("aClosedSiteHasNoLaunchesBestOrReason", () => {

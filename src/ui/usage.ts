@@ -7,6 +7,7 @@ import { countURL, newPeriods } from "../core/usage";
 import type { Hit, Period } from "../core/usage";
 import type { Route } from "./route";
 import { localStorageStore } from "./storage";
+import type { UnitSystem } from "./unitSettings";
 
 /** GoatCounter's count endpoint for this app's site. */
 const COUNT_BASE = "https://will-it-fly.goatcounter.com/count";
@@ -19,6 +20,7 @@ const MAX_PATH_LENGTH = 200;
 export type UsageEvent =
   | `mode/${"fly" | "kite"}`
   | `model/${ModelName}`
+  | `units/${UnitSystem}`
   | `drive/fly/${number}h`
   | `drive/kite/${number}m`
   | "start/search"

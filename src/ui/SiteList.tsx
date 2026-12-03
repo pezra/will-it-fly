@@ -13,6 +13,7 @@ import { listHref } from "./route";
 import { SiteRow } from "./SiteRow";
 import { TravelBar } from "./TravelBar";
 import { trackEvent } from "./usage";
+import type { UnitSystem } from "./unitSettings";
 import { todayIn } from "../core/time";
 
 function LocationNote({ location }: { location: Recommendations["location"] }) {
@@ -94,18 +95,21 @@ function ExampleButton({ travel }: { travel: Travel }) {
 
 /**
  * `day` is the route's day, undefined for the default day; `model` is the route's model, kept by
- * every link, and `setModel` switches it. Lists `travel.shown`, the sites of `travel.mode`.
+ * every link, and `setModel` switches it. Lists `travel.shown`, the sites of `travel.mode`, in
+ * `units`.
  */
 export function SiteList({
   travel,
   day,
   model,
   setModel,
+  units,
 }: {
   travel: Travel;
   day: Temporal.PlainDate | undefined;
   model: ModelName;
   setModel: (model: ModelName) => void;
+  units: UnitSystem;
 }) {
   const { state, location, now, timeZone, refresh, retry, retryAt, autoRetry, rateLimitReason } = travel.recs;
   const loaded = state.status === "loaded";
@@ -198,7 +202,7 @@ export function SiteList({
       ) : (
         <ul class="rows">
           {travel.shown.map((rec) => (
-            <SiteRow key={rec.site.id} rec={rec} day={day} model={model} deviceZone={timeZone} />
+            <SiteRow key={rec.site.id} rec={rec} day={day} model={model} deviceZone={timeZone} units={units} />
           ))}
         </ul>
       )}
