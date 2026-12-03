@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { arcsContain, normalizedDegrees } from "../../../src/core/sites/degreeArc";
 import type { DegreeArc, Launch, Site, WindLimits } from "../../../src/core/sites/site";
 import { sourceProblem } from "../../../src/core/sites/buildSiteTiles";
-import { parseSites } from "../../../src/core/sites/parseSites";
-import { bundledSources } from "../../../src/core/sites/siteProvider";
+import { parseSites, parseSources } from "../../../src/core/sites/parseSites";
 import { catalogJson, regionFiles, sourcesFile } from "../../support/catalog";
 
 /** Sanity checks on the real curated region files under sites/. */
@@ -20,7 +19,7 @@ function allLimits(site: Site): WindLimits[] {
   return [site.limits, ...site.launches.flatMap((l) => (l.limits === undefined ? [] : [l.limits]))];
 }
 
-const sources = bundledSources(sourcesFile());
+const sources = parseSources(sourcesFile());
 
 function inRange(x: number, lo: number, hi: number): boolean {
   return x >= lo && x <= hi;

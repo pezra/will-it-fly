@@ -38,6 +38,7 @@ import {
   fixtureSites,
   withoutDates,
 } from "../support/fixtureWeather";
+import { catalogProvider } from "../support/catalog";
 import { instant } from "../support/time";
 
 /**
@@ -265,7 +266,7 @@ class Pipeline {
     const result = await getRecommendations(
       { forceRefresh, day, siteIds: ids, model },
       {
-        siteProvider: { sites: async () => this.catalog },
+        siteProvider: catalogProvider(this.catalog),
         transport: this.weather.transport,
         cache: this.forecastCache,
         now: () => this.now,

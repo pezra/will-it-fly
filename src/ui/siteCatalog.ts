@@ -1,5 +1,6 @@
-import { bundledSiteProvider, bundledSources, memoizedProvider } from "../core/sites/siteProvider";
-import type { SiteSource } from "../core/sites/site";
+import { parseSites, parseSources } from "../core/sites/parseSites";
+import type { Site, SiteSource } from "../core/sites/site";
+import type { SiteProvider } from "../core/sites/siteProvider";
 import { reportCatalogRejections } from "./sentry";
 
 const files = import.meta.glob<{ sites: unknown[] }>("../../sites/*.json", { eager: true, import: "default" });
@@ -14,20 +15,38 @@ const bundledSites = {
 };
 
 /**
- * The app's site catalog, parsed once per page load, so records it drops are reported once. The
- * list and every forecast load share it, and the sites are read-only.
+ * The app's site catalog, parsed once per page load, so records it drops are reported once. A
+ * malformed record is dropped and reported, and training hills are left out. A catalog that isn't a
+ * `{ sites: [...] }` object rejects. The list and every forecast load share it, and the sites are
+ * read-only.
  */
-export const appSiteProvider = memoizedProvider(
-  bundledSiteProvider(bundledSites, (rejected) => {
-    console.warn("Site catalog rejected records", rejected);
-    reportCatalogRejections(rejected);
-  }),
-);
+export const appCatalog: Promise<Site[]> = (async () => {
+  const { sites, rejected } = parseSites(bundledSites);
+  if (rejected.length > 0) {
+    try {
+      console.warn("Site catalog rejected records", rejected);
+      reportCatalogRejections(rejected);
+    } catch (error) {
+      // Reporting must never cost the pilot the sites that did load.
+      console.error("Could not report rejected site records", error);
+    }
+  }
+  return sites.filter((s) => s.trainingHill !== true);
+})();
+
+export const appSiteProvider: SiteProvider = {
+  sites: async (ids) => {
+    const wanted = new Set(ids);
+    return (await appCatalog)
+      .filter((s) => wanted.has(s.id))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  },
+};
 
 /** The sources to credit in the footer. A malformed list credits none rather than breaking the page. */
 function footerSources(): SiteSource[] {
   try {
-    return bundledSources(sourcesFile);
+    return parseSources(sourcesFile);
   } catch {
     return [];
   }

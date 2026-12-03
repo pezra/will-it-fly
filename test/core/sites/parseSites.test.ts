@@ -1,13 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import sample from "../../fixtures/sites-sample.json?raw";
 import { DEFAULT_WIND_LIMITS, elevationM } from "../../../src/core/sites/site";
-import { bundledSiteProvider, memoizedProvider, type SiteProvider } from "../../../src/core/sites/siteProvider";
-import { parseSites, parseSources, SiteDataError, type SiteRejection } from "../../../src/core/sites/parseSites";
+import { parseSites, parseSources, SiteDataError } from "../../../src/core/sites/parseSites";
 
 const sampleJson: unknown = JSON.parse(sample);
 
-function provider() {
-  return bundledSiteProvider(sampleJson);
+function sampleSites() {
+  return parseSites(sampleJson).sites;
 }
 
 /** The sites `parseSites` kept. */
@@ -28,9 +27,9 @@ function broken(path: Path, value?: unknown): unknown {
   return copy;
 }
 
-describe("bundledSiteProvider", () => {
-  it("decodesSampleSites", async () => {
-    const sites = await provider().sites();
+describe("sample sites", () => {
+  it("decodesSampleSites", () => {
+    const sites = sampleSites();
     expect(sites.length).toBe(2);
     const glenwood = sites.find((s) => s.id === "rmhpa/glenwood-lookout");
     expect(glenwood).toBeDefined();
@@ -49,65 +48,15 @@ describe("bundledSiteProvider", () => {
     expect(Math.abs(elevationM(north!) - 2400.3)).toBeLessThan(0.1);
   });
 
-  it("decodesClosedSite", async () => {
-    const sites = await provider().sites();
+  it("decodesClosedSite", () => {
+    const sites = sampleSites();
     const wolcott = sites.find((s) => s.id === "rmhpa/wolcott");
     expect(wolcott?.status).toEqual({ state: "closed", reason: "CURRENTLY CLOSED" });
     expect(wolcott?.launches[0]?.directions.ok).toEqual([]);
   });
 
-  it("missingResourceThrows (a non-catalog value rejects with SiteDataError)", async () => {
-    await expect(bundledSiteProvider("nope").sites()).rejects.toBeInstanceOf(SiteDataError);
-  });
-
-  it("tells onRejected about dropped records, and keeps the rest", async () => {
-    const calls: SiteRejection[][] = [];
-    const j = broken(["sites", 0, "status"], { state: "ajar" });
-    const sites = await bundledSiteProvider(j, (r) => calls.push(r)).sites();
-    expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject([{ dropped: "site", where: expect.stringContaining("status") as string }]);
-  });
-
-  it("still serves the sites when onRejected throws", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const j = broken(["sites", 0, "status"], { state: "ajar" });
-    const sites = await bundledSiteProvider(j, () => {
-      throw new Error("reporting failed");
-    }).sites();
-    expect(sites.map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
-    expect(error).toHaveBeenCalledOnce();
-    error.mockRestore();
-  });
-
-  it("does not call onRejected for a clean catalog", async () => {
-    const calls: SiteRejection[][] = [];
-    await bundledSiteProvider(sampleJson, (r) => calls.push(r)).sites();
-    expect(calls).toEqual([]);
-  });
-
-  it("memoizedProvider reads once and shares the result", async () => {
-    let calls = 0;
-    const inner: SiteProvider = {
-      sites: () => {
-        calls++;
-        return provider().sites();
-      },
-    };
-    const memo = memoizedProvider(inner);
-    const [a, b] = [await memo.sites(), await memo.sites()];
-    expect(calls).toBe(1);
-    expect(a).toBe(b);
-  });
-
-  it("memoizedProvider retries after a failed read", async () => {
-    let calls = 0;
-    const memo = memoizedProvider({
-      sites: () => (++calls === 1 ? Promise.reject(new Error("boom")) : provider().sites()),
-    });
-    await expect(memo.sites()).rejects.toThrow("boom");
-    expect((await memo.sites()).length).toBe(2);
-    expect(calls).toBe(2);
+  it("missingResourceThrows (a non-catalog value rejects with SiteDataError)", () => {
+    expect(() => parseSites("nope")).toThrow(SiteDataError);
   });
 
   it("defaultLimits", () => {
@@ -381,10 +330,9 @@ describe("parseSites", () => {
       expect(rejected[0]?.where).toBe("sites[0] (rmhpa/glenwood-lookout).trainingHill");
     });
 
-    it("is parsed by parseSites but left out by bundledSiteProvider", async () => {
+    it("is parsed by parseSites", () => {
       const json = broken(["sites", 0, "trainingHill"], true);
       expect(sitesOf(json)).toHaveLength(2);
-      expect((await bundledSiteProvider(json).sites()).map((x) => x.id)).toEqual(["rmhpa/wolcott"]);
     });
   });
 
