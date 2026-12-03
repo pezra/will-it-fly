@@ -6,7 +6,7 @@ import { tileCatalog } from "../core/sites/tileCatalog";
 import type { TileCatalog } from "../core/sites/tileCatalog";
 import type { TileManifest } from "../core/sites/tiles";
 import sourcesFile from "../../sites/sources.json";
-import { reportCatalogRejections } from "./sentry";
+import { reportCatalogRejections, reportError } from "./sentry";
 import { fetchTransport } from "./transport";
 
 /**
@@ -28,6 +28,12 @@ function onRejected(rejected: SiteRejection[]): void {
   reportCatalogRejections(rejected);
 }
 
+/** A tile or the index that came back unreadable goes to the console and Sentry. */
+function onError(error: unknown): void {
+  console.error("Could not load site data", error);
+  reportError(error);
+}
+
 let catalog: TileCatalog | undefined;
 
 /**
@@ -40,6 +46,7 @@ export function appTileCatalog(): TileCatalog {
     manifest: absoluteManifest(manifest, document.baseURI),
     transport: fetchTransport,
     onRejected,
+    onError,
   });
   return catalog;
 }

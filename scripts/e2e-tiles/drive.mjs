@@ -253,8 +253,8 @@ async function scenario(name, { stored, serviceWorker = false }, body) {
     click: (label) => cdp.run(`(() => { const b = [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true; })()`),
     /** Polls the page until `predicate(text)` holds or `timeoutMs` passes. Returns the text that satisfied it, or undefined. */
     waitForText: async (predicate, timeoutMs = 20_000) => {
-      const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline) {
+      const deadline = performance.now() + timeoutMs;
+      while (performance.now() < deadline) {
         try {
           const text = await cdp.run("document.body.innerText");
           if (predicate(text)) return text;
@@ -342,10 +342,10 @@ const namesIn = (text) => visible.filter((s) => text.includes(s.name));
  * the app offers tomorrow: follow that link, as a pilot would.
  */
 async function waitForList(ctx, timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   let followed = false;
-  while (Date.now() < deadline) {
-    const text = await ctx.waitForText((t) => namesIn(t).length > 0 || t.includes(TEXT.sunsetPassed), Math.max(1_000, deadline - Date.now()));
+  while (performance.now() < deadline) {
+    const text = await ctx.waitForText((t) => namesIn(t).length > 0 || t.includes(TEXT.sunsetPassed), Math.max(1_000, deadline - performance.now()));
     if (text === undefined) return undefined;
     if (namesIn(text).length > 0) return { text, followedTomorrow: followed };
     if (!followed) {

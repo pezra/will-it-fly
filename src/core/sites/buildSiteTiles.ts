@@ -28,9 +28,16 @@ export function sourceProblem(siteId: string, sourceURL: string, sources: SiteSo
   return undefined;
 }
 
-/** The host of an http(s) URL, or undefined. No `URL` global: this file also builds under a lib without DOM. */
+/**
+ * The host of an http(s) URL without any `user[:pass]@` or default port, or undefined. No `URL`
+ * global: this file also builds under a lib without DOM.
+ */
 function hostOf(url: string): string | undefined {
-  return /^https?:\/\/([^/?#\s]+)/i.exec(url)?.[1]?.toLowerCase();
+  const match = /^(https?):\/\/([^/?#\s]+)/i.exec(url);
+  if (match === null) return undefined;
+  const scheme = (match[1] ?? "").toLowerCase();
+  const host = (match[2] ?? "").slice((match[2] ?? "").lastIndexOf("@") + 1).toLowerCase();
+  return host.endsWith(scheme === "http" ? ":80" : ":443") ? host.slice(0, host.lastIndexOf(":")) : host;
 }
 
 /**
@@ -43,8 +50,10 @@ function hostOf(url: string): string | undefined {
 export function buildSiteTiles(regions: Record<string, unknown>, sources: unknown): SiteTiles {
   const problems: string[] = [];
   let sourceList: SiteSource[] = [];
+  let sourcesOk = false;
   try {
     sourceList = parseSources(sources);
+    sourcesOk = true;
   } catch (e) {
     if (!(e instanceof SiteDataError)) throw e;
     problems.push(`sources.json: ${e.message}`);
@@ -74,7 +83,7 @@ export function buildSiteTiles(regions: Record<string, unknown>, sources: unknow
       const other = fileOfId.get(site.id);
       if (other !== undefined) problems.push(`${where}: also in ${other}`);
       else fileOfId.set(site.id, file);
-      if (sourceList.length > 0) {
+      if (sourcesOk) {
         const problem = sourceProblem(site.id, site.sourceURL, sourceList);
         if (problem !== undefined) problems.push(`${where}: ${problem}`);
       }

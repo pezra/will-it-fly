@@ -83,6 +83,11 @@ describe("buildSiteTiles", () => {
     expect(problemsOf({ "us-co.json": { sites: [off] } })).toContain("us-co.json: a/off: sourceURL host");
   });
 
+  it("rejects every prefix when sources.json lists no sources", () => {
+    const regions = { "x.json": { sites: [site("a/x", 39.5, -105.5)] } };
+    expect(problemsOf(regions, { sources: [] })).toContain("id prefix 'a' is not a source id");
+  });
+
   it("throws for a bad sources file", () => {
     expect(problemsOf({ "us-co.json": { sites: [] } }, { sources: "nope" })).toContain("sources.json");
   });
@@ -108,6 +113,14 @@ describe("sourceProblem", () => {
   const sources = [{ id: "a", name: "A", url: "https://a.example/" }];
   it("accepts a matching host", () => {
     expect(sourceProblem("a/x", "https://a.example/deep", sources)).toBeUndefined();
+  });
+  it("ignores userinfo and a default port", () => {
+    const rmhpa = [{ id: "a", name: "A", url: "https://www.rmhpa.org/" }];
+    expect(sourceProblem("a/x", "https://www.rmhpa.org:443/x", rmhpa)).toBeUndefined();
+    expect(sourceProblem("a/x", "https://me:pw@www.rmhpa.org/x", rmhpa)).toBeUndefined();
+    expect(sourceProblem("a/x", "http://www.rmhpa.org:80/x", [{ id: "a", name: "A", url: "http://www.rmhpa.org/" }])).toBeUndefined();
+    expect(sourceProblem("a/x", "https://www.rmhpa.org:8443/x", rmhpa)).toBeDefined();
+    expect(sourceProblem("a/x", "https://www.rmhpa.org:80/x", rmhpa)).toBeDefined();
   });
   it("rejects an unknown prefix and a different host", () => {
     expect(sourceProblem("b/x", "https://a.example/", sources)).toBeDefined();

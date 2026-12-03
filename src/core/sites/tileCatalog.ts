@@ -17,11 +17,14 @@ export type SiteLookupResult =
 /** A tile or the index that couldn't be read. */
 export class TileLoadError extends Error {
   readonly notFound: boolean;
+  /** True when the transport's request listener already reported the failure: an HTTP status or a failed request. */
+  readonly reported: boolean;
 
-  constructor(message: string, options?: { notFound?: boolean; cause?: unknown }) {
+  constructor(message: string, options?: { notFound?: boolean; reported?: boolean; cause?: unknown }) {
     super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     this.name = "TileLoadError";
     this.notFound = options?.notFound ?? false;
+    this.reported = options?.reported ?? false;
   }
 }
 
@@ -51,26 +54,44 @@ export interface TileCatalogOptions {
   transport: Transport;
   /** Hears each tile's dropped records, once per tile. */
   onRejected?: (rejected: SiteRejection[]) => void;
+  /**
+   * Hears each failed fetch that the transport didn't already report: a body that isn't JSON or
+   * isn't the expected shape, or an unexpected exception. Once per fetch, however many callers wait on it.
+   */
+  onError?: (error: unknown) => void;
 }
 
 /**
  * Tiles from the manifest, fetched on demand through `transport` and kept for the page's life. A
  * tile or index fetch that fails isn't kept. Concurrent callers share one fetch per file.
  */
-export function tileCatalog({ manifest, transport, onRejected }: TileCatalogOptions): TileCatalog {
+export function tileCatalog({ manifest, transport, onRejected, onError }: TileCatalogOptions): TileCatalog {
   const siteById = new Map<string, Site>();
   const tiles = new Map<CellKey, Promise<Site[]>>();
   let indexPromise: Promise<Record<string, CellKey>> | undefined;
+
+  /**
+   * Passes a failed fetch the transport didn't report to `onError`. Every tile and index fetch's
+   * failure comes through here once, where its promise fails. Reporting must never break loading.
+   */
+  function reportFailure(error: unknown): void {
+    if (error instanceof TileLoadError && error.reported) return;
+    try {
+      onError?.(error);
+    } catch (reportError) {
+      console.error("Could not report site data error", reportError);
+    }
+  }
 
   async function fetchJson(url: string, what: string): Promise<unknown> {
     let response;
     try {
       response = await transport(url);
     } catch (cause) {
-      throw new TileLoadError(`${what}: request failed`, { cause });
+      throw new TileLoadError(`${what}: request failed`, { reported: true, cause });
     }
     if (response.status !== 200) {
-      throw new TileLoadError(`${what}: HTTP ${response.status}`, { notFound: response.status === 404 });
+      throw new TileLoadError(`${what}: HTTP ${response.status}`, { notFound: response.status === 404, reported: true });
     }
     const parsed = tryParseJSON(response.body);
     if (!parsed.ok) throw new TileLoadError(`${what}: not JSON`, { cause: parsed.error });
@@ -105,6 +126,7 @@ export function tileCatalog({ manifest, transport, onRejected }: TileCatalogOpti
     const have = tiles.get(cell);
     if (have !== undefined) return have;
     const promise = fetchTile(cell).catch((error: unknown) => {
+      reportFailure(error);
       if (tiles.get(cell) === promise) tiles.delete(cell);
       throw error;
     });
@@ -122,6 +144,7 @@ export function tileCatalog({ manifest, transport, onRejected }: TileCatalogOpti
 
   function index(): Promise<Record<string, CellKey>> {
     const promise = (indexPromise ??= fetchIndex().catch((error: unknown) => {
+      reportFailure(error);
       if (indexPromise === promise) indexPromise = undefined;
       throw error;
     }));
@@ -161,6 +184,7 @@ export function tileCatalog({ manifest, transport, onRejected }: TileCatalogOpti
         const site = siteById.get(id);
         return site === undefined ? { status: "unknown" } : { status: "found", site };
       } catch (error) {
+        // Already reported where the index or tile fetch failed.
         return { status: "failed", notFound: notFoundOf(error) };
       }
     },

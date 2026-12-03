@@ -47,8 +47,9 @@ export function cellOf(c: Coordinate): CellKey {
 }
 
 /**
- * The cells touching the bounding box of the circle of `radiusMiles` around `start`, south to
- * north and west to east. The box wraps across the antimeridian, stops at the poles, and
+ * The cells touching the bounding box of the circle of `radiusMiles` around `start`, rows south to
+ * north, and within a row columns in ascending order from -180, so a box across the antimeridian
+ * lists the w180 side first. The box wraps across the antimeridian, stops at the poles, and
  * spans every longitude when the circle holds a pole.
  */
 export function cellsNear(start: Coordinate, radiusMiles: number): CellKey[] {

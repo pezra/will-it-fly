@@ -3,6 +3,7 @@
  * globals, so they run in node tests. `sentry.ts` wires them to the SDK.
  */
 
+import { isTileAsset } from "../core/sites/buildSiteTiles";
 import type { SiteRejection } from "../core/sites/parseSites";
 
 export const MAX_EVENTS_PER_LOAD = 25;
@@ -101,8 +102,19 @@ export function createVisibilityTracker(): {
 }
 
 /**
- * What to report about a finished request, or undefined if it succeeded. The path keeps only the
- * leading words of the pathname, so coordinates and search text never leave the device.
+ * Whether `pathname` is a site tile or the site index, built (`.../assets/sites-<cell>-<hash>.json`,
+ * under whatever base the app is served from) or from the dev server (`/@site-tiles/<x>.json`).
+ */
+function isSiteDataPath(pathname: string): boolean {
+  const built = /(?:^|\/)(assets\/[^/]*)$/.exec(pathname)?.[1];
+  return (built !== undefined && isTileAsset(built)) || /^\/@site-tiles\/[^/]+\.json$/.test(pathname);
+}
+
+/**
+ * What to report about a finished request, or undefined if it succeeded or was a 404 on a site
+ * tile or the site index (a page left open across a deploy asks for files that are gone, and the UI
+ * tells the pilot to reload). The path keeps only the leading words of the pathname, so
+ * coordinates and search text never leave the device.
  * Throws on an unparseable URL; the transport guards its listener.
  */
 export function apiFailure(url: string, outcome: ApiOutcome): ApiFailure | undefined {
@@ -115,6 +127,9 @@ export function apiFailure(url: string, outcome: ApiOutcome): ApiFailure | undef
   }
 
   const parsed = new URL(url);
+  if (!("error" in outcome) && outcome.status === 404 && isSiteDataPath(parsed.pathname)) {
+    return undefined;
+  }
   const words: string[] = [];
   for (const segment of parsed.pathname.split("/").slice(1)) {
     if (!PATH_WORD.test(segment)) break;

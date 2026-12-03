@@ -392,3 +392,52 @@ describe("tileCatalog against the real data", () => {
     });
   }
 });
+
+describe("tileCatalog onError", () => {
+  function withOnError(onError: (error: unknown) => void) {
+    const { tiles, net } = fixture();
+    return { net, catalog: tileCatalog({ manifest: manifestFor(tiles), transport: net.transport, onError }) };
+  }
+
+  it("hears a 200 body that isn't JSON once, however many callers share the fetch", async () => {
+    const onError = vi.fn();
+    const { net, catalog } = withOnError(onError);
+    net.routes.set(tileUrl("n38w106"), { status: 200, body: "<html>" });
+    const [a, b] = await Promise.all([catalog.load(["n38w106"]), catalog.load(["n38w106"])]);
+    expect(a.failed).toHaveLength(1);
+    expect(b.failed).toHaveLength(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("hears a tile that isn't a site catalog and an index that isn't a map", async () => {
+    const onError = vi.fn();
+    const { net, catalog } = withOnError(onError);
+    net.routes.set(tileUrl("n38w106"), ok({ nope: true }));
+    await catalog.load(["n38w106"]);
+    expect(onError).toHaveBeenCalledTimes(1);
+    net.routes.set(INDEX_URL, ok([1]));
+    expect(await catalog.site("a/zed")).toEqual({ status: "failed", notFound: false });
+    expect(onError).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves HTTP failures and failed requests to the transport's listener", async () => {
+    const onError = vi.fn();
+    const { net, catalog } = withOnError(onError);
+    net.routes.set(tileUrl("n38w106"), { status: 503, body: "" });
+    net.routes.set(tileUrl("n38w108"), new Error("offline"));
+    net.routes.set(INDEX_URL, { status: 404, body: "" });
+    await catalog.load(["n38w106", "n38w108"]);
+    await catalog.site("a/zed");
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("still loads when onError throws", async () => {
+    const { net, catalog } = withOnError(() => {
+      throw new Error("sentry down");
+    });
+    net.routes.set(tileUrl("n38w106"), { status: 200, body: "<html>" });
+    const { loaded, failed } = await catalog.load(["n38w106", "n38w108"]);
+    expect(failed.map((f) => f.cell)).toEqual(["n38w106"]);
+    expect(loaded.map((l) => l.cell)).toEqual(["n38w108"]);
+  });
+});

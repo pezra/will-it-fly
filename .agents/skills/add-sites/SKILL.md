@@ -80,7 +80,7 @@ Put the new sites in a JSON list, in key order (`curationNotes` right after `not
 
 ## Verify
 
-`npx vitest run test/core/sites/sitesData.test.ts` (Node 24 via nvm).
+`npm test -- test/core/sites/sitesData.test.ts` (Node 24 via nvm).
 
 ## Report
 
