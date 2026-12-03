@@ -518,7 +518,7 @@ const names = wanted.length ? wanted : Object.keys(scenarios).filter((n) => !opt
 for (const n of names) if (!scenarios[n]) { console.error(`unknown scenario ${n}`); process.exit(2); }
 
 const appPort = await freePort();
-start(process.execPath, [join(root, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", String(appPort), "--strictPort"], { cwd: root });
+start(process.execPath, [join(root, "node_modules/vite/bin/vite.js"), "--configLoader", "runner", "--host", "127.0.0.1", "--port", String(appPort), "--strictPort"], { cwd: root });
 for (let i = 0; i < 100; i++) {
   try { if ((await fetch(`http://127.0.0.1:${appPort}/`)).ok) break; } catch {}
   await sleep(200);
