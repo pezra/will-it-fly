@@ -5,7 +5,7 @@ import { wantedSiteIds } from "../core/travel/inRange";
 import type { ModelName } from "../core/forecast/forecastModels";
 import type { DebugParams } from "./debugParams";
 import { footerSources, siteIdsOnScreen } from "./format";
-import { loadDefaultModel, switchModel } from "./modelSettings";
+import { loadDefaultModel, modelView, switchModel } from "./modelSettings";
 import { activeMode, resolveRoute } from "./route";
 import type { CanonicalRoute } from "./route";
 import { SiteDetail } from "./SiteDetail";
@@ -88,6 +88,7 @@ function useSiteLookup(routeId: string | undefined): { lookup: SiteLookup | unde
 
 export function App({ debug }: { debug: DebugParams }) {
   const route = useHashRoute();
+  // `model` is the route's, which links keep; the load and the menu use the effective one.
   const { model } = route;
   useUsage(route);
   const { lookup, retry: retryLookup } = useSiteLookup(route.page === "site" ? route.id : undefined);
@@ -105,7 +106,8 @@ export function App({ debug }: { debug: DebugParams }) {
     inRangeIds: travel.inRangeIds,
   });
   // The route's mode, not the site's kind on its page: see `useRecommendations`.
-  const recs = useRecommendations(debug, route.day, model, route.page === "list" ? route.mode : undefined, wanted);
+  const { effective, menu } = modelView(model, travel.effectiveStart);
+  const recs = useRecommendations(debug, route.day, effective, route.page === "list" ? route.mode : undefined, wanted);
   const view = useTravelView(travel, recs);
   const credited = useMemo(
     () => footerSources(appSources, siteIdsOnScreen(lookup, view.shown)),
@@ -130,7 +132,7 @@ export function App({ debug }: { debug: DebugParams }) {
             retryLookup={retryLookup}
           />
         ) : (
-          <SiteList travel={view} day={route.day} model={model} setModel={setModel} />
+          <SiteList travel={view} day={route.day} model={model} effectiveModel={effective} modelMenu={menu} setModel={setModel} />
         )}
       </main>
       <footer>

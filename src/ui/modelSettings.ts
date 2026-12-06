@@ -1,6 +1,7 @@
 import type { KeyValueStore } from "../core/keyValueStore";
-import { isModelName } from "../core/forecast/forecastModels";
+import { FORECAST_MODELS, MODEL_NAMES, isModelName, modelOrder } from "../core/forecast/forecastModels";
 import type { ModelName } from "../core/forecast/forecastModels";
+import type { Coordinate } from "../core/sites/site";
 import { routeHref } from "./route";
 import type { Route } from "./route";
 
@@ -41,4 +42,20 @@ export function saveDefaultModel(store: KeyValueStore, model: ModelName): void {
 export function switchModel(store: KeyValueStore, route: Route, model: ModelName): string {
   saveDefaultModel(store, model);
   return routeHref(route, model);
+}
+
+/**
+ * The model to load with and the models the menu offers, for the route's model and the travel's
+ * start. The menu lists the models that cover the start (all of them with no start). The effective
+ * model is the first of the route's priority order that covers the start, or the route's own with
+ * no start. A pure view: it never writes the URL or the saved default.
+ */
+export function modelView(
+  routeModel: ModelName,
+  start: Coordinate | undefined,
+): { effective: ModelName; menu: ModelName[] } {
+  if (start === undefined) return { effective: routeModel, menu: [...MODEL_NAMES] };
+  const covering = (name: ModelName): boolean => FORECAST_MODELS[name].covers(start);
+  const effective = modelOrder(routeModel).find(covering) ?? routeModel;
+  return { effective, menu: MODEL_NAMES.filter(covering) };
 }

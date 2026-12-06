@@ -25,12 +25,12 @@ import {
   forecastAge,
   fallbackBanner,
   fallbackLine,
+  modelFact,
   footerSources,
   heldLabel,
   hourlyColumns,
   idealLabel,
   isHeld,
-  launchFallbackNote,
   launchKindLabel,
   launchKindsLabel,
   listLaunchKindsLabel,
@@ -45,7 +45,6 @@ import {
   radiusOptionLabel,
   retryNotice,
   siteIdsOnScreen,
-  siteModel,
   sourceLabel,
   stageMessage,
   startIdentity,
@@ -191,30 +190,42 @@ describe("driveLabel", () => {
 });
 
 describe("fallbackLine", () => {
-  const evaluation = (fellBack: Fallback | undefined): LaunchEvaluation => ({
+  const evaluation = (fellBack: Fallback | undefined, used: ModelName): LaunchEvaluation => ({
     launch: testLaunch(),
-    model: fellBack === undefined ? "rrfs" : "ecmwf",
-    check: fellBack === undefined ? "ecmwf" : "rrfs",
+    model: fellBack === undefined ? "rrfs" : used,
+    check: undefined,
     fellBack,
     daylight: [],
     window: undefined,
   });
   /** A site with one evaluation per entry, each with its fallback reason. Empty means closed. */
-  const site = (...launches: (Fallback | undefined)[]): SiteRecommendation => ({
+  const siteUsing = (used: ModelName, ...launches: (Fallback | undefined)[]): SiteRecommendation => ({
     site: testSite(),
     call: launches.length === 0 ? "closed" : "noGo",
-    launches: launches.map(evaluation),
+    launches: launches.map((l) => evaluation(l, used)),
   });
+  const site = (...launches: (Fallback | undefined)[]) => siteUsing("ecmwf", ...launches);
   const R = "range";
   const A = "area";
 
-  it("is undefined for ECMWF, even if a launch says it fell back", () => {
-    expect(fallbackLine("ecmwf", [site(R), site(A)])).toBeUndefined();
-  });
-  it("is undefined for RRFS when nothing fell back, or nothing is shown", () => {
+  it("is undefined when nothing fell back, or nothing is shown", () => {
     expect(fallbackLine("rrfs", [site(undefined), site(undefined, undefined)])).toBeUndefined();
     expect(fallbackLine("rrfs", [])).toBeUndefined();
     expect(fallbackLine("rrfs", [site(), site()])).toBeUndefined();
+  });
+  it("names the chosen and used models from the metadata, whatever they are", () => {
+    expect(fallbackLine("ecmwf", [siteUsing("gfs", R)])).toBe("ECMWF doesn't cover this day, so it uses GFS.");
+    expect(fallbackLine("gfs", [siteUsing("rrfs", A), siteUsing("rrfs", A)])).toBe(
+      "GFS doesn't cover these sites, so they use RRFS.",
+    );
+  });
+  it("says other models when the sites used different ones", () => {
+    expect(fallbackLine("rrfs", [siteUsing("ecmwf", A), siteUsing("gfs", A)])).toBe(
+      "RRFS doesn't cover these sites, so they use other models.",
+    );
+    expect(fallbackLine("rrfs", [siteUsing("ecmwf", R), siteUsing("gfs", R), site(undefined)])).toBe(
+      "2 sites use other models (RRFS doesn't cover this day).",
+    );
   });
 
   it("all sites, all for range", () => {
@@ -267,57 +278,59 @@ describe("fallbackLine", () => {
   });
 });
 
-describe("siteModel", () => {
-  const evaluation = (model: ModelName, fellBack: Fallback | undefined): LaunchEvaluation => ({
-    launch: testLaunch(),
+describe("modelFact", () => {
+  const evaluation = (id: string, model: ModelName, check: ModelName | undefined): LaunchEvaluation => ({
+    launch: testLaunch({ id }),
     model,
-    check: undefined,
-    fellBack,
+    check,
+    fellBack: undefined,
     daylight: [],
     window: undefined,
   });
-  const rec = (launches: LaunchEvaluation[], best?: ModelName): SiteRecommendation => ({
-    site: testSite(),
-    call: best === undefined ? "noGo" : "flyable",
-    launches,
-    best:
-      best === undefined
-        ? undefined
-        : {
-            launch: testLaunch(),
-            model: best,
-            window: {
-              start: zdt("2026-11-10T18:00Z"),
-              end: zdt("2026-11-10T19:00Z"),
-              hours: [],
-              score: 0,
-              confidence: "high",
-              warnings: [],
-              conditions: [],
-              cautions: [],
+  const rec = (launches: LaunchEvaluation[], bestId?: string): SiteRecommendation => {
+    const best = launches.find((l) => l.launch.id === bestId);
+    return {
+      site: testSite(),
+      call: best === undefined ? "noGo" : "flyable",
+      launches,
+      best:
+        best === undefined
+          ? undefined
+          : {
+              launch: best.launch,
+              model: best.model,
+              window: {
+                start: zdt("2026-11-10T18:00Z"),
+                end: zdt("2026-11-10T19:00Z"),
+                hours: [],
+                score: 0,
+                confidence: "high",
+                warnings: [],
+                conditions: [],
+                cautions: [],
+              },
             },
-          },
-  });
+    };
+  };
 
-  it("is the best launch's model", () => {
-    expect(siteModel(rec([evaluation("ecmwf", "range"), evaluation("rrfs", undefined)], "ecmwf"), "rrfs")).toBe("ecmwf");
-    expect(siteModel(rec([evaluation("ecmwf", "range"), evaluation("rrfs", undefined)], "rrfs"), "rrfs")).toBe("rrfs");
+  it("names the best launch's pair", () => {
+    const launches = [evaluation("a", "ecmwf", "gfs"), evaluation("b", "rrfs", "ecmwf")];
+    expect(modelFact(rec(launches, "a"), "rrfs")).toBe("ECMWF, checked by GFS");
+    expect(modelFact(rec(launches, "b"), "rrfs")).toBe("RRFS, checked by ECMWF");
   });
-  it("is ECMWF with no window when every launch fell back", () => {
-    expect(siteModel(rec([evaluation("ecmwf", "range"), evaluation("ecmwf", "range")]), "rrfs")).toBe("ecmwf");
+  it("says only when the best launch has no check", () => {
+    expect(modelFact(rec([evaluation("a", "ecmwf", undefined)], "a"), "rrfs")).toBe("ECMWF only");
   });
-  it("is the requested model with no window and mixed launches, or none", () => {
-    expect(siteModel(rec([evaluation("ecmwf", "range"), evaluation("rrfs", undefined)]), "rrfs")).toBe("rrfs");
-    expect(siteModel(rec([]), "rrfs")).toBe("rrfs");
+  it("is the one pair every launch used when there is no window", () => {
+    expect(modelFact(rec([evaluation("a", "ecmwf", "gfs"), evaluation("b", "ecmwf", "gfs")]), "rrfs")).toBe(
+      "ECMWF, checked by GFS",
+    );
+    expect(modelFact(rec([evaluation("a", "ecmwf", undefined)]), "rrfs")).toBe("ECMWF only");
   });
-});
-
-describe("launchFallbackNote", () => {
-  it("says RRFS doesn't cover the day here for range", () => {
-    expect(launchFallbackNote("range", "rrfs", "ecmwf")).toBe("RRFS doesn't cover this day here, so this launch uses ECMWF.");
-  });
-  it("says RRFS doesn't cover the area for area", () => {
-    expect(launchFallbackNote("area", "rrfs", "ecmwf")).toBe("RRFS doesn't cover this area, so this launch uses ECMWF.");
+  it("is the chosen model only with no window and mixed launches, or none", () => {
+    expect(modelFact(rec([evaluation("a", "ecmwf", "gfs"), evaluation("b", "rrfs", "ecmwf")]), "rrfs")).toBe("RRFS only");
+    expect(modelFact(rec([evaluation("a", "ecmwf", "gfs"), evaluation("b", "ecmwf", undefined)]), "gfs")).toBe("GFS only");
+    expect(modelFact(rec([]), "ecmwf")).toBe("ECMWF only");
   });
 });
 

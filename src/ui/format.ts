@@ -277,16 +277,15 @@ export function driveLabel(driveTime: DriveTime): string {
 }
 
 /**
- * The list's note when RRFS was asked for and some of the shown sites used another model instead
- * (named from the first site that did). A site counts when any of its launches fell back; sites
- * with no launch evaluations (closed ones) aren't counted at all. Undefined for ECMWF and when
- * nothing fell back.
+ * The list's note when some of the shown sites use another model than `chosen`, the model the
+ * result was loaded with. A site counts when any of its launches fell back (named from the first
+ * such launch); sites with no launch evaluations (closed ones) aren't counted at all. The used
+ * model is "other models" when the sites used different ones. Undefined when nothing fell back.
  */
 export function fallbackLine(
-  model: ModelName,
+  chosenModel: ModelName,
   shown: readonly SiteRecommendation[],
 ): string | undefined {
-  if (model !== "rrfs") return undefined;
   const evaluated = shown.filter((rec) => rec.launches.length > 0);
   const fallen = evaluated.flatMap((rec) => {
     const launch = rec.launches.find((l) => l.fellBack !== undefined);
@@ -295,8 +294,8 @@ export function fallbackLine(
   const first = fallen[0];
   if (first === undefined) return undefined;
   const fellBack = fallen.length;
-  const chosen = FORECAST_MODELS[model].label;
-  const used = FORECAST_MODELS[first.model].label;
+  const chosen = FORECAST_MODELS[chosenModel].label;
+  const used = fallen.every((f) => f.model === first.model) ? FORECAST_MODELS[first.model].label : "other models";
   const kinds = new Set(fallen.map((f) => f.reason));
   const reason: Fallback | "mixed" = kinds.size > 1 ? "mixed" : first.reason;
   if (fellBack === evaluated.length) {
@@ -313,22 +312,25 @@ export function fallbackLine(
 }
 
 /**
- * The model behind a site's call: its best launch's, else the one model every launch used (all of
- * them fell back, say), else the requested one.
+ * The site page's "Forecast model" text: the models behind the site's call, "ECMWF, checked by GFS"
+ * or "ECMWF only". They are its best launch's pair, else the one pair every launch used (all of
+ * them fell back, say), else `chosen` alone.
  */
-export function siteModel(rec: SiteRecommendation, requested: ModelName): ModelName {
-  if (rec.best !== undefined) return rec.best.model;
-  const models = new Set(rec.launches.map((l) => l.model));
-  const [only] = models;
-  return models.size === 1 && only !== undefined ? only : requested;
-}
-
-/** The site page's note on a launch whose primary model `used` isn't the `chosen` one. */
-export function launchFallbackNote(reason: Fallback, chosen: ModelName, used: ModelName): string {
-  const [c, u] = [FORECAST_MODELS[chosen].label, FORECAST_MODELS[used].label];
-  return reason === "area"
-    ? `${c} doesn't cover this area, so this launch uses ${u}.`
-    : `${c} doesn't cover this day here, so this launch uses ${u}.`;
+export function modelFact(rec: SiteRecommendation, chosen: ModelName): string {
+  const pairText = (model: ModelName, check: ModelName | undefined): string =>
+    check === undefined
+      ? `${FORECAST_MODELS[model].label} only`
+      : `${FORECAST_MODELS[model].label}, checked by ${FORECAST_MODELS[check].label}`;
+  if (rec.best !== undefined) {
+    const bestId = rec.best.launch.id;
+    const evaluation = rec.launches.find((l) => l.launch.id === bestId);
+    return pairText(rec.best.model, evaluation?.check);
+  }
+  const [first] = rec.launches;
+  if (first !== undefined && rec.launches.every((l) => l.model === first.model && l.check === first.check)) {
+    return pairText(first.model, first.check);
+  }
+  return pairText(chosen, undefined);
 }
 
 /** One column of the hourly table: what it shows, and which model's data it reads. */

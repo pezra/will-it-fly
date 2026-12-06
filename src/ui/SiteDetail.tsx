@@ -1,5 +1,4 @@
 import type { LaunchEvaluation } from "../core/recommendation/types";
-import { FORECAST_MODELS } from "../core/forecast/forecastModels";
 import type { ModelName } from "../core/forecast/forecastModels";
 import type { Site, SiteKind } from "../core/sites/site";
 import { BriefingSection } from "./BriefingSection";
@@ -7,7 +6,7 @@ import { showsBriefing } from "./briefing";
 import { ResultBadge } from "./CallBadge";
 import { ForecastStatus } from "./ForecastStatus";
 import { HeldButton } from "./HeldButton";
-import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, launchKindLabel, launchKindsLabel, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
+import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchKindLabel, launchKindsLabel, limitsLine, miles, modelFact, retryNotice, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
 import { siteLookupNote } from "./siteLookup";
@@ -19,13 +18,10 @@ import type { Recommendations, RecommendationsState } from "./useRecommendations
 function LaunchSection({
   site,
   evaluation,
-  chosen,
   deviceZone,
 }: {
   site: Site;
   evaluation: LaunchEvaluation;
-  /** The model the result was asked for. */
-  chosen: ModelName;
   deviceZone: TimeZone;
 }) {
   const { launch, window } = evaluation;
@@ -55,7 +51,6 @@ function LaunchSection({
             : `${windowText(window, deviceZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
         </dd>
       </dl>
-      {evaluation.fellBack !== undefined && <p class="note">{launchFallbackNote(evaluation.fellBack, chosen, evaluation.model)}</p>}
       <HourlyTable evaluation={evaluation} kind={site.kind} deviceZone={deviceZone} />
     </section>
   );
@@ -178,7 +173,7 @@ export function SiteDetail({
           </>
         )}
         <dt>Forecast model</dt>
-        <dd>{FORECAST_MODELS[siteModel(rec, state.result.model)].label}</dd>
+        <dd>{modelFact(rec, state.result.model)}</dd>
         {rec.driveTime !== undefined && (
           <>
             <dt>Drive time</dt>
@@ -245,7 +240,6 @@ export function SiteDetail({
           key={evaluation.launch.id}
           site={site}
           evaluation={evaluation}
-          chosen={state.result.model}
           deviceZone={recs.timeZone}
         />
       ))}
