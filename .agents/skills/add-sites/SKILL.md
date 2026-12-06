@@ -15,6 +15,7 @@ description: Add flying sites to the region files under sites/ from a site guide
 - RMHPA (`rmhpa/`): one page per site under https://www.rmhpa.org/flying-sites.
 - Pawnee (`pawnee/`): pawneeparagliding.com redirects to a My Map, `mid=1I8Q0FGZfJT_J_VO8GnWyizANwfYgwPu6`. Each folder is a site.
 - BHGC (`bhgc/`): one page per region, e.g. https://www.bhgc.org/sites/laketahoe-renoarea/index.html, with `#site_<slug>` anchors. Its data file, https://raw.githubusercontent.com/BHGC/website/master/content/sites/sites.dcf, has `WindDirections` the page doesn't show. `Requirements` are hang gliding ratings. HangGliding.org links block automated fetches.
+- APPI (`appi/`): flysite (flyzone) pages at https://flyappi.org/flyzone/<n>/ list their takeoffs, https://flyappi.org/take_off/<n>/, each with a wind rose and its coordinates in the page's `var lat`/`var long`. The rose's marked sectors are `hold other_orientation_<point>` spans, with nothing marked as best. Most entries are imported from XContest and unverified, with no elevation, limits or rating. To find takeoffs in an area, filter the `L.marker([lat, lon], ...)` entries on the APPI worldwide map, https://flyappi.org/appi_worldwide/<lat>/<lon>/9/olf/ (about 16 MB). Some takeoffs belong to no flyzone.
 - Manual (`manual/`): sites the person adding them gives directly, without a guide. `sourceURL` is the region file it goes in, e.g. https://github.com/pezra/will-it-fly/blob/main/sites/us-co.json. `curationNotes` starts "Added by <name> (YYYY-MM-DD)" and says what they gave.
 
 ## Sites

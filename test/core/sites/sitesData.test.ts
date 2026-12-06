@@ -44,8 +44,8 @@ describe("site data", () => {
     expect(lines).toEqual([]);
   });
 
-  it("hasAll38SitesWithUniqueIds", () => {
-    expect(sites.length).toBe(38);
+  it("hasAll56SitesWithUniqueIds", () => {
+    expect(sites.length).toBe(56);
     expect(new Set(sites.map((s) => s.id)).size).toBe(sites.length);
     const launchIds = sites.flatMap((s) => s.launches.map((l) => l.id));
     expect(new Set(launchIds).size).toBe(launchIds.length);
@@ -95,10 +95,12 @@ describe("site data", () => {
     for (const site of sites) {
       expect(site.launches.length, site.id).toBeGreaterThan(0);
       for (const l of site.launches) {
-        // The contiguous US.
-        expect(inRange(l.coordinate.latitude, 24, 50), l.id).toBe(true);
-        expect(inRange(l.coordinate.longitude, -125, -66), l.id).toBe(true);
-        expect(inRange(l.elevationFt, 4000, 14500), l.id).toBe(true);
+        const { latitude: lat, longitude: lon } = l.coordinate;
+        const inContiguousUs = inRange(lat, 24, 50) && inRange(lon, -125, -66);
+        const inColombia = inRange(lat, -4.3, 13.5) && inRange(lon, -79.1, -66.8);
+        expect(inContiguousUs || inColombia, l.id).toBe(true);
+        // Roldanillo's El Torre is low on the Cauca valley's flank.
+        expect(inRange(l.elevationFt, inColombia ? 3000 : 4000, 14500), l.id).toBe(true);
       }
     }
   });
@@ -240,6 +242,32 @@ describe("site data", () => {
     const tower = launch("bhgc/peavine-mt/tower").directions.ok;
     expect(arcsContain(tower, 90)).toBe(true);
     expect(arcsContain(tower, 9)).toBe(false);
+  });
+
+  it("appiDirections", () => {
+    // Bello Horizonte and Barlovento run SW through N, wrapping through north.
+    for (const id of ["appi/bello-horizonte/main", "appi/barlovento/main"]) {
+      const ok = launchById(id).directions.ok;
+      expect(arcsContain(ok, 315), id).toBe(true);
+      expect(arcsContain(ok, 0), id).toBe(true);
+      expect(arcsContain(ok, 90), id).toBe(false);
+    }
+    // El Torre's WNW-ESE is half the circle either way; it runs through north, where the terrain drops.
+    const torre = launchById("appi/roldanillo-el-torre/main").directions.ok;
+    expect(arcsContain(torre, 0)).toBe(true);
+    expect(arcsContain(torre, 45)).toBe(true);
+    expect(arcsContain(torre, 200)).toBe(false);
+    // A rose with one point is a facing, +/-45.
+    const seven = launchById("appi/piedechinche-seven/main").directions.ok;
+    expect(arcsContain(seven, 225)).toBe(true);
+    expect(arcsContain(seven, 315)).toBe(true);
+    expect(arcsContain(seven, 180)).toBe(false);
+    // No orientation on APPI: the terrain's facing.
+    const aguapanelas = launchById("appi/roldanillo-el-pico/aguapanelas").directions;
+    expect(arcsContain(aguapanelas.ideal, 130)).toBe(true);
+    expect(arcsContain(aguapanelas.ok, 45)).toBe(false);
+    expect(arcsContain(launchById("appi/cerro-azul/main").directions.ideal, 112.5)).toBe(true);
+    expect(arcsContain(launchById("appi/villa-maria-reserve/main").directions.ideal, 240)).toBe(true);
   });
 
   it("kitingSitesAreTheThreeParks", () => {
