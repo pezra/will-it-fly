@@ -13,9 +13,9 @@ import type { FetchOptions, FetchedSite, TransportResponse } from "../../../src/
 import { rateLimitScope } from "../../../src/core/forecast/fetchFailure";
 import type { ForecastRaw, ModelRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
 import type { LaunchForecast, ModelHour } from "../../../src/core/forecast/models";
-import { MODEL_NAMES, ringModel } from "../../../src/core/forecast/forecastModels";
-import type { ModelName } from "../../../src/core/forecast/forecastModels";
-import type { Launch } from "../../../src/core/sites/site";
+import { FORECAST_MODELS, MODEL_NAMES, ringModel } from "../../../src/core/forecast/forecastModels";
+import type { ForecastModel, ModelName } from "../../../src/core/forecast/forecastModels";
+import type { Coordinate, Launch } from "../../../src/core/sites/site";
 import { DENVER } from "../../../src/core/time";
 import { testLaunch } from "../../support/builders";
 import {
@@ -83,10 +83,10 @@ function oneModel(surface: string): ModelRaw {
   return { surface, levels: locationsBody(1), neighbors: locationsBody(5) };
 }
 
-/** Each site's request as a load sends it: every model that covers it, and their ring model. */
+/** Each site's request as a load of the recorded days sends it: its models, and their ring model. */
 function requestsFor(sites: readonly (readonly Launch[])[]) {
   return sites.map((launches) => {
-    const models = siteModels(launches);
+    const models = siteModels(launches, "rrfs", RECORDED_DATES.end, RECORDED_DATES.start);
     return { launches, models, ring: ringModel(models) };
   });
 }
@@ -304,19 +304,87 @@ describe("OpenMeteoClient", () => {
   });
 
   describe("siteModels", () => {
-    it("aSiteInRRFSsAreaHasBothModelsAndOneOutsideHasECMWFOnly", () => {
-      for (const site of recordedSites) expect(siteModels(site)).toEqual(["ecmwf", "rrfs"]);
-      expect(siteModels(outside())).toEqual(["ecmwf"]);
+    const today = date("2026-11-07");
+    const boulder = recordedSites[2] ?? [];
+    const plus = (days: number): Temporal.PlainDate => today.add({ days });
+    const modelsOn = (launches: readonly Launch[], chosen: ModelName, lastDate: Temporal.PlainDate) =>
+      siteModels(launches, chosen, lastDate, today);
+
+    it.each([
+      // chosen, site, last day (days after today), models
+      ["rrfs", "Boulder", 0, ["rrfs", "ecmwf"]],
+      ["rrfs", "Boulder", 2, ["rrfs", "ecmwf"]],
+      ["rrfs", "Boulder", 3, ["ecmwf"]],
+      ["rrfs", "Boulder", 14, ["ecmwf"]],
+      ["ecmwf", "Boulder", 0, ["ecmwf", "rrfs"]],
+      ["ecmwf", "Boulder", 2, ["ecmwf", "rrfs"]],
+      ["ecmwf", "Boulder", 3, ["ecmwf"]],
+      ["ecmwf", "Boulder", 14, ["ecmwf"]],
+      ["rrfs", "Los Tanques", 0, ["ecmwf"]],
+      ["rrfs", "Los Tanques", 2, ["ecmwf"]],
+      ["rrfs", "Los Tanques", 3, ["ecmwf"]],
+      ["rrfs", "Los Tanques", 14, ["ecmwf"]],
+      ["ecmwf", "Los Tanques", 0, ["ecmwf"]],
+      ["ecmwf", "Los Tanques", 2, ["ecmwf"]],
+      ["ecmwf", "Los Tanques", 3, ["ecmwf"]],
+      ["ecmwf", "Los Tanques", 14, ["ecmwf"]],
+    ] as const)("chosen %s at %s through today + %i → %j", (chosen, where, days, expected) => {
+      const site = where === "Boulder" ? boulder : outside();
+      expect(modelsOn(site, chosen, plus(days))).toEqual(expected);
+    });
+
+    it("everyRecordedSiteHasBothModelsOnTheRecordedDays", () => {
+      for (const site of recordedSites) {
+        expect(siteModels(site, "rrfs", RECORDED_DATES.end, RECORDED_DATES.start)).toEqual(["rrfs", "ecmwf"]);
+      }
     });
 
     it("aSiteIsOutsideWhenAnyOfItsPointsIs", () => {
       // 51.55 N is inside the area's top inset and 51.65 N within it (see rrfsArea.test.ts).
-      expect(siteModels([launch("x/well-inside", 51.4, -114.0, 9000)])).toEqual(["ecmwf", "rrfs"]);
+      expect(modelsOn([launch("x/well-inside", 51.4, -114.0, 9000)], "rrfs", today)).toEqual(["rrfs", "ecmwf"]);
       // The ring's north point, 8 km on, is past the inset.
-      expect(siteModels([launch("x/near-the-top", 51.55, -114.0, 9000)])).toEqual(["ecmwf"]);
+      expect(modelsOn([launch("x/near-the-top", 51.55, -114.0, 9000)], "rrfs", today)).toEqual(["ecmwf"]);
       // A launch more than 1,000 ft lower has its own point, past the inset.
       const site = [launch("x/upper", 51.4, -114.0, 9000), launch("x/lower", 51.65, -114.0, 7000)];
-      expect(siteModels(site)).toEqual(["ecmwf"]);
+      expect(modelsOn(site, "rrfs", today)).toEqual(["ecmwf"]);
+    });
+
+    describe("with other models", () => {
+      /** A model that covers everywhere for `hours`, with or without daylight. */
+      const fake = (hours: number, daylight: boolean, covers: (c: Coordinate) => boolean = () => true): ForecastModel => ({
+        ...FORECAST_MODELS.ecmwf,
+        range: Temporal.Duration.from({ hours }),
+        covers,
+        daylight,
+      });
+      const nowhere = (): boolean => false;
+
+      it("addsTheFirstDaylightModelWhenNeitherOfThePairHasOne", () => {
+        const models = { a: fake(120, false), b: fake(120, false), c: fake(120, false, nowhere), d: fake(120, true), e: fake(120, true) };
+        expect(siteModels(boulder, "b", today, today, models)).toEqual(["b", "a", "d"]);
+      });
+
+      it("keepsThePairWhenOneHasDaylight", () => {
+        const models = { a: fake(120, false), b: fake(120, true), c: fake(120, true) };
+        expect(siteModels(boulder, "a", today, today, models)).toEqual(["a", "b"]);
+      });
+
+      it("skipsModelsOutOfRangeOrArea", () => {
+        const models = { a: fake(48, true), b: fake(120, true, nowhere), c: fake(120, false), d: fake(120, true) };
+        // Through today + 2: a's range ends at today + 1, and b doesn't cover the site.
+        expect(siteModels(boulder, "a", plus(2), today, models)).toEqual(["c", "d"]);
+        expect(siteModels(boulder, "a", plus(1), today, models)).toEqual(["a", "c"]);
+      });
+
+      it("usesTheFirstAreaCoveringModelAloneWhenNoneIsInRange", () => {
+        const models = { a: fake(48, false, nowhere), b: fake(72, false), c: fake(48, true) };
+        expect(siteModels(boulder, "a", plus(5), today, models)).toEqual(["b"]);
+      });
+
+      it("ordersTheTableChosenFirstThenInKeyOrder", () => {
+        const models = { a: fake(120, true), b: fake(120, true), c: fake(120, true) };
+        expect(siteModels(boulder, "c", today, today, models)).toEqual(["c", "a"]);
+      });
     });
   });
 

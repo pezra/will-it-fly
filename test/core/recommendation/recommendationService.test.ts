@@ -38,9 +38,9 @@ import type {
 } from "../../../src/core/recommendation/recommendationService";
 import type { SiteRecommendation } from "../../../src/core/recommendation/types";
 import { SCORING_DEFAULTS } from "../../../src/core/scoring/defaults";
-import { MODEL_NAMES } from "../../../src/core/forecast/forecastModels";
+import { FORECAST_MODELS, MODEL_NAMES } from "../../../src/core/forecast/forecastModels";
 import type { ReasonKind } from "../../../src/core/scoring/hourEvaluator";
-import type { ModelName } from "../../../src/core/forecast/forecastModels";
+import type { ModelName, RequestKind } from "../../../src/core/forecast/forecastModels";
 import { byTime, formatDate, hourKey, parseDate, todayIn } from "../../../src/core/time";
 import { windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
@@ -57,6 +57,7 @@ import {
   fixtureResponse,
   fixtureSites,
   fixtureSlice,
+  fixtureSliceWithRings,
   outsideSite,
   requestURLs,
   withoutDates,
@@ -77,6 +78,8 @@ const ms = (n: number): Temporal.Instant => Temporal.Instant.fromEpochMillisecon
  * neighbor request for RRFS, their ring model.
  */
 const BATCH_REQUESTS = 5;
+/** The requests a batch sends for a day past RRFS's range: ECMWF's surface, levels and neighbors. */
+const ECMWF_ALONE_REQUESTS = 3;
 const KINDS = REQUEST_URLS.map(([kind]) => kind);
 
 function never(): never {
@@ -705,7 +708,8 @@ describe("getRecommendations", () => {
     await expect(
       getRecommendations(request({ day: date("2026-11-09") }), deps(stub, cache, NOW_EARLIER)),
     ).rejects.toThrow("offline");
-    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
+    // Nov 9 is past RRFS's range on Nov 5, so ECMWF alone is asked, with its ring.
+    expect(stub.urls).toHaveLength(ECMWF_ALONE_REQUESTS);
   });
 
   it("aDayOutsideTheRangeIsRejectedWithoutFetching", async () => {
@@ -721,7 +725,8 @@ describe("getRecommendations", () => {
     await expect(
       getRecommendations(request({ day: date("2026-11-21") }), deps(stub, cache)),
     ).rejects.toThrow("doesn't cover the target day");
-    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
+    // Past RRFS's range, so ECMWF alone is asked, with its ring.
+    expect(stub.urls).toHaveLength(ECMWF_ALONE_REQUESTS);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-21&end_date=2026-11-21"))).toBe(true);
   });
 
@@ -1687,6 +1692,119 @@ describe("getRecommendations outside RRFS's area", () => {
   });
 });
 
+describe("getRecommendations fetches only each site's models", () => {
+  /** One request a load sent: its model, its kind and how many locations it asked for. */
+  interface Sent {
+    model: ModelName;
+    kind: RequestKind;
+    locations: number;
+  }
+
+  /** The model and kind of a request URL: levels ask for pressure levels, a ring has no elevations. */
+  function sentOf(url: string): Sent {
+    const params = new URL(url).searchParams;
+    const lats = params.get("latitude")?.split(",") ?? [];
+    const kind: RequestKind = (params.get("hourly") ?? "").includes("hPa")
+      ? "levels"
+      : (params.get("elevation") ?? "").split(",").every((e) => e === "nan")
+        ? "neighbors"
+        : "surface";
+    const model = MODEL_NAMES.find((m) => FORECAST_MODELS[m].ids[kind] === params.get("models")) ?? never();
+    return { model, kind, locations: lats.length };
+  }
+
+  /** Serves `body(url)`, failing a request it has no body for, and pushes each request into `sent`. */
+  function countingTransport(body: (url: string) => string | undefined): { transport: Transport; sent: Sent[] } {
+    const sent: Sent[] = [];
+    const transport: Transport = async (url) => {
+      sent.push(sentOf(url));
+      const served = body(url);
+      if (served === undefined) throw new Error(`unexpected request: ${url}`);
+      return { status: 200, body: served };
+    };
+    return { transport, sent };
+  }
+
+  /** `sent` as "model kind locations" lines, in a fixed order. */
+  const summary = (sent: readonly Sent[]): string[] =>
+    sent.map(({ model, kind, locations }) => `${model} ${kind} ${locations}`).sort();
+
+  async function load(
+    catalog: readonly Site[],
+    ids: readonly string[],
+    model: ModelName,
+    cache: SiteForecastCache,
+    body: (url: string) => string | undefined = (url) => fixtureResponse(catalog, ids, url),
+    overrides: Partial<RecommendationRequest> = {},
+    now = NOW,
+  ): Promise<Sent[]> {
+    const { transport, sent } = countingTransport(body);
+    await getRecommendations(request({ siteIds: [...ids], model, ...overrides }), {
+      ...deps({ transport, urls: [] }, cache, now, TEST_ZONE),
+      siteProvider: catalogProvider(catalog),
+    });
+    return sent;
+  }
+
+  it("aUSLoadSendsRRFSWithItsRingAndECMWFAndASwitchSendsNothing", async () => {
+    const ids = openIds();
+    const cache = newCache();
+    expect(summary(await load(sites, ids, "rrfs", cache))).toEqual([
+      "ecmwf levels 3",
+      "ecmwf surface 3",
+      "rrfs levels 3",
+      "rrfs neighbors 15",
+      "rrfs surface 3",
+    ]);
+    expect(await load(sites, ids, "ecmwf", cache)).toEqual([]);
+    expect(await load(sites, ids, "rrfs", cache)).toEqual([]);
+  });
+
+  it("aDayTwoDaysOutKeepsRRFSAndThreeDaysOutSendsECMWFAlone", async () => {
+    // NOW_EARLIER is Nov 5 in the test zone, so Nov 7 is today + 2 and Nov 8 today + 3.
+    const ids = openIds();
+    const onDay = (day: string) => (url: string) =>
+      recordedBody(url, { start: date(day), end: date(day) });
+    const plusTwo = await load(sites, ids, "rrfs", newCache(), onDay("2026-11-07"), { day: date("2026-11-07") }, NOW_EARLIER);
+    expect(summary(plusTwo)).toEqual([
+      "ecmwf levels 3",
+      "ecmwf surface 3",
+      "rrfs levels 3",
+      "rrfs neighbors 15",
+      "rrfs surface 3",
+    ]);
+    const plusThree = await load(sites, ids, "rrfs", newCache(), onDay("2026-11-08"), { day: date("2026-11-08") }, NOW_EARLIER);
+    // ECMWF alone, and so its ring, until there is another model in range.
+    expect(summary(plusThree)).toEqual(["ecmwf levels 3", "ecmwf neighbors 15", "ecmwf surface 3"]);
+  });
+
+  it("aSiteOutsideRRFSsAreaNeverAsksRRFSAndASwitchSendsNothing", async () => {
+    const catalog = [outsideSite()];
+    const cache = newCache();
+    const first = await load(catalog, [LOS_TANQUES], "rrfs", cache);
+    expect(summary(first)).toEqual(["ecmwf levels 1", "ecmwf neighbors 5", "ecmwf surface 1"]);
+    expect(await load(catalog, [LOS_TANQUES], "ecmwf", cache)).toEqual([]);
+    const fresh = await load(catalog, [LOS_TANQUES], "ecmwf", newCache());
+    expect(summary(fresh)).toEqual(summary(first));
+  });
+
+  it("aBorderBatchAsksEachModelForTheSitesThatNeedIt", async () => {
+    const catalog = [...sites, outsideSite()];
+    const ids = [BOULDER, LOS_TANQUES, GLENWOOD];
+    const sent = await load(catalog, ids, "rrfs", newCache());
+    // Per model, the sum of each site's needs: the US sites RRFS (with its ring) and ECMWF, Los
+    // Tanques ECMWF (with its ring).
+    expect(summary(sent)).toEqual([
+      "ecmwf levels 3",
+      "ecmwf neighbors 5",
+      "ecmwf surface 3",
+      "rrfs levels 2",
+      "rrfs neighbors 10",
+      "rrfs surface 2",
+    ]);
+  });
+});
+
 describe("resolveTargetDay", () => {
   it("uses the first forecast that has daylight days", async () => {
     const [a, b] = recordedForecasts();
@@ -1775,10 +1893,13 @@ function withFirstSunset(raw: ForecastRaw, at: number): ForecastRaw {
   });
 }
 
-/** The recorded slice moved by whole days so that its first day is `start` (the recording starts on Nov 7). */
+/**
+ * The recorded slice, with every model's ring, moved by whole days so that its first day is `start`
+ * (the recording starts on Nov 7).
+ */
 function onDays(id: string, start: string): ForecastRaw {
   const { days } = date("2026-11-07").until(date(start));
-  return shifted(fixtureSlice(id), days * DAY_S);
+  return shifted(fixtureSliceWithRings(id), days * DAY_S);
 }
 
 /**

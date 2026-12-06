@@ -327,6 +327,7 @@ async function loadForecasts(
   deps: RecommendationDeps,
   sites: readonly Site[],
   now: Temporal.Instant,
+  today: Temporal.PlainDate,
   defaults: ScoringDefaults,
   source: Source,
   onProgress: ((partial: Loaded, loading: readonly string[]) => void) | undefined,
@@ -341,7 +342,7 @@ async function loadForecasts(
   const toFetch: ToFetch[] = [];
   for (const site of sites) {
     const key = source.keyFor(site.id);
-    const needed = siteModels(site.launches);
+    const needed = siteModels(site.launches, request.model, source.dates.end, today);
     const ring = ringModel(needed);
     const load: SiteLoad = { site, key, needed, ring, cached: snapshot.get(key, site.launches)?.models ?? {} };
     const missing = needed.filter(
@@ -494,5 +495,5 @@ export async function getRecommendations(
     onProgress === undefined
       ? undefined
       : (partial: Loaded, loading: readonly string[]) => onProgress(resultFor(partial), loading);
-  return resultFor(await loadForecasts(request, deps, open, now, defaults, source, progress));
+  return resultFor(await loadForecasts(request, deps, open, now, today, defaults, source, progress));
 }

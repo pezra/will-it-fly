@@ -6,8 +6,8 @@ import type { Coordinate, Launch } from "../sites/site";
 import { isTimeZone } from "../time";
 import type { TimeZone } from "../time";
 import { PRESSURE_LEVELS } from "./models";
-import { FORECAST_MODELS, MODEL_NAMES, ringModel } from "./forecastModels";
-import type { ModelName, RequestKind } from "./forecastModels";
+import { FORECAST_MODELS, MODEL_NAMES, modelOrder, ringModel } from "./forecastModels";
+import type { ForecastModel, ModelName, RequestKind } from "./forecastModels";
 import { sitePoints } from "./sitePoints";
 import type {
   DaylightDay,
@@ -128,16 +128,70 @@ interface Point {
 
 /** Whether `model` covers every point the site sends: its forecast points and its neighbor ring. */
 export function coversSite(model: ModelName, launches: readonly Launch[]): boolean {
+  return coversPoints(FORECAST_MODELS[model], launches);
+}
+
+function coversPoints(model: ForecastModel, launches: readonly Launch[]): boolean {
   const points = [...sitePoints(launches).points.map((p) => p.coordinate), ...ringPoints(launches)];
-  return points.every(FORECAST_MODELS[model].covers);
+  return points.every(model.covers);
 }
 
 /**
- * The models a site is fetched with: each model that covers every point the site sends (its forecast
- * points and its neighbor ring), so a site never has RRFS for some launches and not others.
+ * Whether `model` is predicted to cover the days through `lastDate`, asked on the device's `today`:
+ * through today plus its range in whole days, less a day of slack for the run delay and a site's zone
+ * being behind the device's.
  */
-export function siteModels(launches: readonly Launch[]): ModelName[] {
-  return MODEL_NAMES.filter((model) => coversSite(model, launches));
+function inRange(model: ForecastModel, lastDate: Temporal.PlainDate, today: Temporal.PlainDate): boolean {
+  const days = Math.floor(model.range.total({ unit: "days" })) - 1;
+  return Temporal.PlainDate.compare(lastDate, today.add({ days })) <= 0;
+}
+
+/**
+ * The models a site is fetched with when `chosen` is the pilot's choice and the fetch ends on
+ * `lastDate`: the first two in `modelOrder(chosen)` that cover every point the site sends (its
+ * forecast points and its neighbor ring, so a site never has a model for some launches and not
+ * others) and are in range for `lastDate`. When neither has `daylight`, the first covering one that
+ * has is added, so the site has a zone and daylight. When none is in range, the first covering model
+ * alone.
+ *
+ * `models` stands in for `FORECAST_MODELS` in tests, to reach branches no real model reaches. Its
+ * order is then `chosen` and the rest in the table's key order, as `modelOrder` orders `MODEL_NAMES`.
+ */
+export function siteModels(
+  launches: readonly Launch[],
+  chosen: ModelName,
+  lastDate: Temporal.PlainDate,
+  today: Temporal.PlainDate,
+): ModelName[];
+export function siteModels<M extends string>(
+  launches: readonly Launch[],
+  chosen: M,
+  lastDate: Temporal.PlainDate,
+  today: Temporal.PlainDate,
+  models: Readonly<Record<M, ForecastModel>>,
+): M[];
+export function siteModels(
+  launches: readonly Launch[],
+  chosen: string,
+  lastDate: Temporal.PlainDate,
+  today: Temporal.PlainDate,
+  models: Readonly<Record<string, ForecastModel>> = FORECAST_MODELS,
+): string[] {
+  const order: readonly string[] =
+    models === FORECAST_MODELS
+      ? modelOrder(chosen as ModelName)
+      : [chosen, ...Object.keys(models).filter((name) => name !== chosen)];
+  const meta = (name: string): ForecastModel => {
+    const model = models[name];
+    if (model === undefined) throw new Error(`unknown model ${name}`);
+    return model;
+  };
+  const covering = order.filter((name) => coversPoints(meta(name), launches));
+  const pair = covering.filter((name) => inRange(meta(name), lastDate, today)).slice(0, 2);
+  if (pair.length === 0) return covering.slice(0, 1);
+  if (pair.some((name) => meta(name).daylight)) return pair;
+  const daylight = covering.find((name) => meta(name).daylight);
+  return daylight === undefined ? pair : [...pair, daylight];
 }
 
 /**

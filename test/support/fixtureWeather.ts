@@ -142,41 +142,65 @@ function sliceOf(raw: ModelRaw, i: number, withRing: boolean): ModelRaw {
   return slice;
 }
 
-const slices = new Map<string, ForecastRaw>(
-  RECORDINGS.flatMap(({ ids, bodies }) => {
-    const models = MODEL_NAMES.filter((model) => bodies[model] !== undefined);
-    const ring = ringModel(models);
-    return ids.map((id, i): [string, ForecastRaw] => {
+/** Each recorded site's slice of every model recorded for it, each with its ring. */
+const fullSlices = new Map<string, ForecastRaw>(
+  RECORDINGS.flatMap(({ ids, bodies }) =>
+    ids.map((id, i): [string, ForecastRaw] => {
       const slice: ForecastRaw = {};
-      for (const model of models) {
+      for (const model of MODEL_NAMES) {
         const raw = bodies[model];
-        if (raw !== undefined) slice[model] = sliceOf(raw, i, model === ring);
+        if (raw !== undefined) slice[model] = sliceOf(raw, i, true);
       }
       return [id, slice];
-    });
-  }),
+    }),
+  ),
 );
 
 /**
- * A fixture site's slice of the recorded responses, as a load returns it: an open US site's, or Los
- * Tanques'. Only the site's ring model (see `ringModel`) has neighbors.
+ * A fixture site's slice of every recorded model, each with its ring, to serve whichever ring a load
+ * asks for.
  */
-export function fixtureSlice(id: string): ForecastRaw {
-  const slice = slices.get(id);
-  if (slice === undefined) throw new Error(`no recorded slice for ${id}`);
+export function fixtureSliceWithRings(id: string): ForecastRaw {
+  const full = fullSlices.get(id);
+  if (full === undefined) throw new Error(`no recorded slice for ${id}`);
+  return full;
+}
+
+/**
+ * A recorded site's slice of `models` only, with the ring of `ring` only, as a load fetches it for a
+ * site that needs those models.
+ */
+function sliceFor(id: string, models: readonly ModelName[], ring: ModelName | undefined): ForecastRaw {
+  const full = fixtureSliceWithRings(id);
+  const slice: ForecastRaw = {};
+  for (const model of models) {
+    const raw = full[model];
+    if (raw === undefined) continue;
+    const { neighbors, ...rest } = raw;
+    slice[model] = model === ring && neighbors !== undefined ? { ...rest, neighbors } : rest;
+  }
   return slice;
 }
 
 /**
- * Each model's recorded bodies for exactly these fixture sites, in this order: the sites' slices
- * joined, so any order of the same sites reads the same. The neighbor body joins only the rings of
- * the sites whose ring model it is, and is absent when there are none. A model none of the sites has
- * is left out.
+ * A fixture site's slice of the recorded responses, as a load returns it: an open US site's, or Los
+ * Tanques'. Every recorded model, and only the site's ring model (see `ringModel`) has neighbors.
  */
-export function fixtureBodies(ids: readonly string[]): Partial<Record<ModelName, ModelRaw>> {
+export function fixtureSlice(id: string): ForecastRaw {
+  const full = fixtureSliceWithRings(id);
+  const models = MODEL_NAMES.filter((model) => full[model] !== undefined);
+  return sliceFor(id, models, ringModel(models));
+}
+
+/**
+ * Each model's recorded bodies for exactly these slices, in this order: the slices joined, so any
+ * order of the same sites reads the same. The neighbor body joins only the rings the slices have, and
+ * is absent when there are none. A model none of the slices has is left out.
+ */
+function joinSlices(siteSlices: readonly ForecastRaw[]): Partial<Record<ModelName, ModelRaw>> {
   const result: Partial<Record<ModelName, ModelRaw>> = {};
   for (const model of MODEL_NAMES) {
-    const modelSlices = ids.flatMap((id) => fixtureSlice(id)[model] ?? []);
+    const modelSlices = siteSlices.flatMap((slice) => slice[model] ?? []);
     if (modelSlices.length === 0) continue;
     const join = (bodies: readonly string[]): string => JSON.stringify(bodies.flatMap(locationsOf));
     const bodies: ModelRaw = {
@@ -190,23 +214,44 @@ export function fixtureBodies(ids: readonly string[]): Partial<Record<ModelName,
   return result;
 }
 
+/** What a load asks `siteModels` for: the pilot's model, the fetch's last day and the device's today. */
+export interface Need {
+  chosen: ModelName;
+  lastDate: Temporal.PlainDate;
+  today: Temporal.PlainDate;
+}
+
+/** A main load on the fixture's first day, which every recorded model covers. */
+export const RECORDED_NEED: Need = { chosen: "rrfs", lastDate: RECORDED_DATES.end, today: RECORDED_DATES.start };
+
 /**
  * Serves the recorded bodies for the requests of exactly these sites (in this order), for any dates,
- * and returns undefined for any other URL: each model's surface and levels requests for the sites it
- * is fetched for (see `siteModels`), and its neighbor request for the sites whose ring model it is
- * (see `ringModel`). The bodies are served as recorded, so a request for other days gets the recorded
- * days.
+ * and returns undefined for any other URL: each model's surface and levels requests for the sites
+ * that need it (see `siteModels`, asked with `need`), and its neighbor request for the sites whose
+ * ring model it is (see `ringModel`). The bodies are served as recorded, so a request for other days
+ * gets the recorded days.
  */
-export function fixtureResponse(sites: readonly Site[], ids: readonly string[], url: string): string | undefined {
-  const launches = ids.map((id) => sites.find((s) => s.id === id)?.launches ?? []).filter((l) => l.length > 0);
+export function fixtureResponse(
+  sites: readonly Site[],
+  ids: readonly string[],
+  url: string,
+  need: Need = RECORDED_NEED,
+): string | undefined {
+  const loads = ids.flatMap((id) => {
+    const launches = sites.find((s) => s.id === id)?.launches ?? [];
+    if (launches.length === 0) return [];
+    const models = siteModels(launches, need.chosen, need.lastDate, need.today);
+    return [{ id, launches, models, ring: ringModel(models) }];
+  });
+  const bodies = joinSlices(loads.map(({ id, models, ring }) => sliceFor(id, models, ring)));
   const request = withoutDates(url);
   for (const model of MODEL_NAMES) {
-    const modelSites = launches.filter((l) => siteModels(l).includes(model));
-    const ringSites = launches.filter((l) => ringModel(siteModels(l)) === model);
+    const modelSites = loads.filter((l) => l.models.includes(model)).map((l) => l.launches);
+    const ringSites = loads.filter((l) => l.ring === model).map((l) => l.launches);
     for (const [kind, build] of REQUEST_URLS) {
       const forSites = kind === "neighbors" ? ringSites : modelSites;
       if (forSites.length === 0) continue;
-      if (request === withoutDates(build(model, forSites, RECORDED_DATES))) return fixtureBodies(ids)[model]?.[kind];
+      if (request === withoutDates(build(model, forSites, RECORDED_DATES))) return bodies[model]?.[kind];
     }
   }
   return undefined;
