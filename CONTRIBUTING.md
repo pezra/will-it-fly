@@ -77,11 +77,13 @@ Pass scenario names to run only some. It stops only the processes it started.
 - a retry that comes due while the page is hidden (`429-hidden`): nothing is sent until the page is visible, then it runs at once;
 - a 503, a request that hangs once (one silent retry), one that always hangs, and a page hidden mid-load (the retry waits until it is visible).
 
-`429-give-up` checks a 429 that never lifts: three automatic retries 70 s apart, then "Couldn't load the forecast." with a held Retry. It waits out three 70 s holds, about 4 minutes, so it runs only by name. Pass scenario names (`429-once 429-partial 429-hidden 503 hang-once hang hidden 429-give-up`) to run only some; with none, all but `429-give-up` run, in about 5 minutes, most of it waiting out the 70 s hold. A load sends six requests per batch (surface, levels and neighbors for ECMWF, then for RRFS, since every catalog site and the start are in RRFS's area), and the stub serves each from the `openmeteo-<model>-<kind>` fixture. It counts requests per kind and model, so a set is one batch's six requests and its modes (`429-once`, `429-after-first`, `429`) say which set a 429 hits; `hang-once` hangs the first request of each kind and model. It never contacts the real APIs and needs Chrome like the Sentry check. Every scenario starts with no cached forecast, so the Refresh button and the fallback banners aren't covered.
+`outside` loads a list from a start in Colombia, outside RRFS's area, and checks that no RRFS request is sent, that ECMWF surface, levels and neighbors and GFS surface and levels are, and that the model menu offers only ECMWF and GFS.
+
+`429-give-up` checks a 429 that never lifts: three automatic retries 70 s apart, then "Couldn't load the forecast." with a held Retry. It waits out three 70 s holds, about 4 minutes, so it runs only by name. Pass scenario names (`429-once 429-partial 429-hidden outside 503 hang-once hang hidden 429-give-up`) to run only some; with none, all but `429-give-up` run, in about 5 minutes, most of it waiting out the 70 s hold. A US load sends five requests per batch (surface, levels and neighbors for RRFS, and surface and levels for ECMWF, since every catalog site and the start are in RRFS's area and only the finest grid gets the neighbors ring), and the stub serves each from the `openmeteo-<model>-<kind>` fixture (`gfs_global` from the GFS ones). It counts requests per kind and model, so a set is one batch's five requests and its modes (`429-once`, `429-after-first`, `429`) say which set a 429 hits; `hang-once` hangs the first request of each kind and model. It never contacts the real APIs and needs Chrome like the Sentry check. Every scenario starts with no cached forecast, so the Refresh button and the fallback banners aren't covered.
 
 ## Running it
 
-`npm run dev` serves the app at http://localhost:5173/. The hash picks the page: `#/` and `#/site/<id>` are the default day, and `#/day/YYYY-MM-DD` and `#/day/YYYY-MM-DD/site/<id>` are that day. `#/kite` and `#/kite/YYYY-MM-DD` are the same lists in Kite mode, which shows only kiting sites. Every other list is Fly mode, and a site's page has no mode in its hash, since it follows the site's `kind`. Every hash ends in `?model=ecmwf` or `?model=rrfs`, the primary forecast model. One with no model, or a bad one, is rewritten in place (no history entry) to the saved default, which is RRFS until someone uses the model control. Only the control saves the default; opening a link with a model never does. Dev builds honor a few query parameters for checking states by hand. Production builds ignore them. Only a production build served from pezra.github.io sends usage counts to GoatCounter, so dev servers, previews and forks never do.
+`npm run dev` serves the app at http://localhost:5173/. The hash picks the page: `#/` and `#/site/<id>` are the default day, and `#/day/YYYY-MM-DD` and `#/day/YYYY-MM-DD/site/<id>` are that day. `#/kite` and `#/kite/YYYY-MM-DD` are the same lists in Kite mode, which shows only kiting sites. Every other list is Fly mode, and a site's page has no mode in its hash, since it follows the site's `kind`. Every hash ends in `?model=rrfs`, `?model=ecmwf` or `?model=gfs`, the primary forecast model. The model menu lists only the models whose coverage includes the start point (RRFS only in the US), so a start in Colombia offers ECMWF and GFS. One with no model, or a bad one, is rewritten in place (no history entry) to the saved default, which is RRFS until someone uses the model control. Only the control saves the default; opening a link with a model never does. Dev builds honor a few query parameters for checking states by hand. Production builds ignore them. Only a production build served from pezra.github.io sends usage counts to GoatCounter, so dev servers, previews and forks never do.
 
 | Parameter | Effect |
 |---|---|
@@ -106,7 +108,7 @@ The UI loads things in this order, and each step narrows what the next one asks 
 4. OSRM drive times for the sites left. Only the sites with no time for this start are asked for, so narrowing the radius asks for nothing and widening asks for the new sites only.
 5. Weather, only for the sites within the drive time. A site's detail page loads just its own site at once, without waiting for 1 to 4: it looks the id up in the site index, then loads the site's tile, then asks for its weather.
 
-Only the in-range sites' launch coordinates go to Open-Meteo, and the rounded start point goes only to OSRM. The tile requests go to the server that hosts the app, which sees the 2° cells near the start. Forecasts are cached per site in `will-it-fly/forecast-v5` in localStorage, keeping the 30 most recently used sites (about 0.8 MB). Each entry has its own fetch time, so a changed radius fetches only the sites with no fresh entry. The old `forecast-v1` to `forecast-v4` entries are deleted when the cache is created. The radius choices are 1 to 4 h in Fly mode and 15 min, 30 min or 1 h in Kite mode, each remembered apart from the other; there is no unlimited option.
+Only the in-range sites' launch coordinates go to Open-Meteo, and the rounded start point goes only to OSRM. The tile requests go to the server that hosts the app, which sees the 2° cells near the start. Forecasts are cached per site in `will-it-fly/forecast-v6` in localStorage, keeping the 30 most recently used sites (about 0.8 MB). Each entry has its own fetch time, so a changed radius fetches only the sites with no fresh entry. The old `forecast-v1` to `forecast-v5` entries (and `forecast-v1/day`) are deleted when the cache is created. The radius choices are 1 to 4 h in Fly mode and 15 min, 30 min or 1 h in Kite mode, each remembered apart from the other; there is no unlimited option.
 
 ## Scoring
 
@@ -141,15 +143,17 @@ How to read a site guide and turn it into these fields is in the `add-sites` ski
 
 ## Open-Meteo fixtures
 
-Each model is asked for in its own requests: a surface, a levels and a neighbor request for ECMWF, and the same three for RRFS for the sites in RRFS's area (`siteModels` in `src/core/forecast/openMeteoClient.ts`). The fixtures are real responses, one file per model and kind:
+Each model is asked for in its own requests: a surface and a levels request, and for the finest-grid model of a site's pair also a neighbor request (the ring). A site fetches the first two models, in the chosen priority order, that cover its area and predicted range (`siteModels` in `src/core/forecast/openMeteoClient.ts`): in RRFS's area that is RRFS and ECMWF, with the ring for RRFS; elsewhere ECMWF and GFS, with the ring for ECMWF. GFS never gets a ring. The fixtures are real responses, one file per model and kind:
 
 - `test/fixtures/openmeteo-ecmwf-{surface,levels,neighbors}.json` and `openmeteo-rrfs-{surface,levels,neighbors}.json`, for the same three launches: Glenwood Lookout North, Crested Butte and Boulder Wonderland Upper;
-- `test/fixtures/openmeteo-outside-ecmwf-{surface,levels,neighbors}.json`, ECMWF's for Los Tanques (Roldanillo, Colombia), a site outside RRFS's area. Its surface and levels bodies are single objects, as Open-Meteo answers a request for one location.
+- `test/fixtures/openmeteo-outside-ecmwf-{surface,levels,neighbors}.json`, ECMWF's for Los Tanques (Roldanillo, Colombia), a site outside RRFS's area. Its surface and levels bodies are single objects, as Open-Meteo answers a request for one location;
+- `test/fixtures/openmeteo-gfs-{surface,levels}.json` for the US launches and `openmeteo-outside-gfs-{surface,levels}.json` for Los Tanques. There are no GFS neighbors fixtures.
 
 Next to each one, the `.url.txt` file holds the exact URL it came from. `buildersMatchRecordedURLs` checks that the client still builds those URLs, so a change to the request fails until the fixtures are re-recorded:
 
 ```sh
-for f in test/fixtures/openmeteo-{ecmwf,rrfs,outside-ecmwf}-{surface,levels,neighbors}; do
+for f in test/fixtures/openmeteo-{ecmwf,rrfs,outside-ecmwf}-{surface,levels,neighbors} \
+         test/fixtures/openmeteo-{gfs,outside-gfs}-{surface,levels}; do
   curl -s -A 'will-it-fly site curation' "$(cat "$f.url.txt")" > "$f.json"
 done
 ```
@@ -158,7 +162,7 @@ done
 
 The URLs ask for explicit dates (`start_date` and `end_date`), so a re-record keeps the recorded days. Open-Meteo serves past dates for only a few months, so once the recorded days age out, re-record for new days and update the tests that assert the dates.
 
-`test/core/recommendation/ecmwfCharacterization.test.ts` and `rrfsCharacterization.test.ts` snapshot what the recorded forecast gives with each model primary (calls, scores, reasons, windows and ranking, with the other model as the check). A snapshot changes only with a deliberate scoring change or a re-record.
+`test/core/recommendation/ecmwfCharacterization.test.ts`, `rrfsCharacterization.test.ts` and `gfsCharacterization.test.ts` snapshot what the recorded forecast gives with each model primary (calls, scores, reasons, windows and ranking, with the next model as the check). A snapshot changes only with a deliberate scoring change or a re-record.
 
 ## How sites are tiled
 
