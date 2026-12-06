@@ -11,7 +11,7 @@ import { OpenMeteoError } from "../core/forecast/openMeteoClient";
 import { createSiteForecastCache } from "../core/forecast/siteForecastCache";
 import { DayOutOfRangeError, getRecommendations } from "../core/recommendation/recommendationService";
 import type { RecommendationResult } from "../core/recommendation/types";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import type { ModelName } from "../core/forecast/forecastModels";
 import type { SiteKind } from "../core/sites/site";
 import { appTileCatalog } from "./siteCatalog";
 import { containsSites, weatherLoadKey } from "../core/travel/inRange";

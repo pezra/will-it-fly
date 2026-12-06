@@ -6,8 +6,8 @@ import {
   surfaceRequestURL,
 } from "../../src/core/forecast/openMeteoClient";
 import type { ForecastDates, ForecastRaw, ModelRaw } from "../../src/core/forecast/openMeteoClient";
-import { MODEL_NAMES } from "../../src/core/scoring/hourEvaluator";
-import type { ModelName } from "../../src/core/scoring/hourEvaluator";
+import { MODEL_NAMES } from "../../src/core/forecast/forecastModels";
+import type { ModelName } from "../../src/core/forecast/forecastModels";
 import { appSites } from "./catalog";
 import type { Launch, Site } from "../../src/core/sites/site";
 import { testLaunch, testSite } from "./builders";

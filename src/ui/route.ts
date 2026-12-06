@@ -1,5 +1,5 @@
-import { isModelName } from "../core/scoring/hourEvaluator";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import { isModelName } from "../core/forecast/forecastModels";
+import type { ModelName } from "../core/forecast/forecastModels";
 import type { SiteKind } from "../core/sites/site";
 import { parseDate } from "../core/time";
 import { sitePageMode } from "./siteLookup";

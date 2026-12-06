@@ -7,7 +7,7 @@ import type { SiteForecastCache } from "../../src/core/forecast/siteForecastCach
 import { firstLaunchCoordinate } from "../../src/core/recommendation/ranker";
 import { getRecommendations } from "../../src/core/recommendation/recommendationService";
 import type { RecommendationResult } from "../../src/core/recommendation/types";
-import type { ModelName } from "../../src/core/scoring/hourEvaluator";
+import type { ModelName } from "../../src/core/forecast/forecastModels";
 import type { Coordinate, Site, SiteKind } from "../../src/core/sites/site";
 import { applyTravel } from "../../src/core/travel/applyTravel";
 import type { TravelTimes } from "../../src/core/travel/applyTravel";

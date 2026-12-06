@@ -1,6 +1,6 @@
 import type { LaunchEvaluation } from "../core/recommendation/types";
-import { MODEL_LABEL } from "../core/scoring/hourEvaluator";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import { FORECAST_MODELS } from "../core/forecast/forecastModels";
+import type { ModelName } from "../core/forecast/forecastModels";
 import type { Site, SiteKind } from "../core/sites/site";
 import { BriefingSection } from "./BriefingSection";
 import { showsBriefing } from "./briefing";
@@ -167,7 +167,7 @@ export function SiteDetail({
           </>
         )}
         <dt>Forecast model</dt>
-        <dd>{MODEL_LABEL[siteModel(rec, state.result.model)]}</dd>
+        <dd>{FORECAST_MODELS[siteModel(rec, state.result.model)].label}</dd>
         {rec.driveTime !== undefined && (
           <>
             <dt>Drive time</dt>

@@ -6,9 +6,11 @@ import type { DriveTime } from "../core/travel/driveTime";
 import type { TravelStage } from "../core/travel/inRange";
 import type { Confidence } from "../core/scoring/modelAgreement";
 import type { RrfsFallback, SiteRecommendation } from "../core/recommendation/types";
-import type { HourCall, HourCondition, ModelName, Reason } from "../core/scoring/hourEvaluator";
+import type { HourCall, HourCondition, Reason } from "../core/scoring/hourEvaluator";
+import { FORECAST_MODELS } from "../core/forecast/forecastModels";
+import type { ModelName } from "../core/forecast/forecastModels";
 import { SCORING_DEFAULTS } from "../core/scoring/defaults";
-import { CHECK_MODEL, MODEL_LABEL, effectiveIdealArcs } from "../core/scoring/hourEvaluator";
+import { CHECK_MODEL, effectiveIdealArcs } from "../core/scoring/hourEvaluator";
 import type { Coordinate, DegreeArc, Launch, Site, SiteKind, SiteSource } from "../core/sites/site";
 import { effectiveLimits } from "../core/sites/site";
 import { formatDate, sameDay } from "../core/time";
@@ -247,7 +249,7 @@ export function confidenceLabel(confidence: Confidence, model: ModelName): strin
     case "low":
       return "low confidence";
     case "primaryOnly":
-      return `${MODEL_LABEL[model]} only`;
+      return `${FORECAST_MODELS[model].label} only`;
   }
 }
 
@@ -340,8 +342,8 @@ export interface HourlyColumn {
  * site has no cloud base or TI column.
  */
 export function hourlyColumns(model: ModelName, kind: SiteKind): readonly HourlyColumn[] {
-  const primary = MODEL_LABEL[model];
-  const check = MODEL_LABEL[CHECK_MODEL[model]];
+  const primary = FORECAST_MODELS[model].label;
+  const check = FORECAST_MODELS[CHECK_MODEL[model]].label;
   const columns: HourlyColumn[] = [
     { header: "Time", value: "time" },
     { header: primary, value: "call", side: "primary" },

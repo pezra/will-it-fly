@@ -3,7 +3,8 @@ import type { ModelRaw, Transport } from "../../../src/core/forecast/openMeteoCl
 import { createSiteForecastCache } from "../../../src/core/forecast/siteForecastCache";
 import { getRecommendations } from "../../../src/core/recommendation/recommendationService";
 import type { DaylightRow, RecommendationResult } from "../../../src/core/recommendation/types";
-import type { HourResult, ModelName } from "../../../src/core/scoring/hourEvaluator";
+import type { HourResult } from "../../../src/core/scoring/hourEvaluator";
+import type { ModelName } from "../../../src/core/forecast/forecastModels";
 import type { Site } from "../../../src/core/sites/site";
 import ecmwfLevelsURL from "../../fixtures/openmeteo-ecmwf-levels.url.txt?raw";
 import ecmwfNeighborsURL from "../../fixtures/openmeteo-ecmwf-neighbors.url.txt?raw";

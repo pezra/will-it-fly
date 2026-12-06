@@ -2,7 +2,8 @@ import type { DaylightDay, LaunchForecast, ModelHour, NeighborWind } from "../fo
 import { SCORING_DEFAULTS } from "../scoring/defaults";
 import type { ScoringDefaults } from "../scoring/defaults";
 import { CHECK_MODEL, applyStormLookahead, evaluateHour, hasCoreData } from "../scoring/hourEvaluator";
-import type { HourContext, HourResult, ModelName } from "../scoring/hourEvaluator";
+import type { HourContext, HourResult } from "../scoring/hourEvaluator";
+import type { ModelName } from "../forecast/forecastModels";
 import { daylightDayFor, daylightHours, findBestWindow } from "../scoring/windowFinder";
 import { elevationM } from "../sites/site";
 import type { Launch, Site } from "../sites/site";

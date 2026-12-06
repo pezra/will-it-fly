@@ -13,8 +13,8 @@ import type { TransportResponse } from "../../../src/core/forecast/openMeteoClie
 import { rateLimitScope } from "../../../src/core/forecast/fetchFailure";
 import type { ForecastRaw, ModelRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
 import type { LaunchForecast } from "../../../src/core/forecast/models";
-import { MODEL_NAMES } from "../../../src/core/scoring/hourEvaluator";
-import type { ModelName } from "../../../src/core/scoring/hourEvaluator";
+import { MODEL_NAMES } from "../../../src/core/forecast/forecastModels";
+import type { ModelName } from "../../../src/core/forecast/forecastModels";
 import type { Launch } from "../../../src/core/sites/site";
 import { DENVER } from "../../../src/core/time";
 import { testLaunch } from "../../support/builders";

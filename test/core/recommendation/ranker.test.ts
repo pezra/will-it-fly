@@ -13,7 +13,8 @@ import type {
   SiteRecommendation,
 } from "../../../src/core/recommendation/types";
 import { REASON_KIND_ORDER, REASON_SEVERITY } from "../../../src/core/scoring/hourEvaluator";
-import type { HourResult, ModelName, ReasonKind } from "../../../src/core/scoring/hourEvaluator";
+import type { HourResult, ReasonKind } from "../../../src/core/scoring/hourEvaluator";
+import type { ModelName } from "../../../src/core/forecast/forecastModels";
 import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import { distanceM } from "../../../src/core/sites/coordinate";

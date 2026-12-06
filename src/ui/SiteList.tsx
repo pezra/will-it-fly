@@ -3,7 +3,7 @@ import type { FetchFailureKind } from "../core/forecast/fetchFailure";
 import type { Recommendations } from "./useRecommendations";
 import { EXAMPLE_PLACE, offersExample } from "./useTravel";
 import type { Travel } from "./useTravel";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import type { ModelName } from "../core/forecast/forecastModels";
 import { missingSiteIds } from "../core/travel/inRange";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";

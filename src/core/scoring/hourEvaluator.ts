@@ -1,3 +1,5 @@
+import { FORECAST_MODELS } from "../forecast/forecastModels";
+import type { ModelName } from "../forecast/forecastModels";
 import type { ModelHour, NeighborWind } from "../forecast/models";
 import { NEIGHBOR_DISTANCE_M } from "../forecast/openMeteoClient";
 import { angularDifference, arcsContain, degreesOutsideArcs } from "../sites/degreeArc";
@@ -16,14 +18,6 @@ import {
   topOfLiftM,
 } from "./derived";
 import type { Wind } from "./derived";
-
-/** The forecast models, the single definition: the route, the saved default and the UI read it. */
-export const MODEL_NAMES = ["ecmwf", "rrfs"] as const;
-export type ModelName = (typeof MODEL_NAMES)[number];
-
-export function isModelName(value: unknown): value is ModelName {
-  return (MODEL_NAMES as readonly unknown[]).includes(value);
-}
 
 export type HourCall = "good" | "flyable" | "noGo" | "noData";
 
@@ -206,8 +200,6 @@ export interface HourContext {
   site: Site;
 }
 
-/** The model's name as shown to the pilot. */
-export const MODEL_LABEL: Readonly<Record<ModelName, string>> = { ecmwf: "ECMWF", rrfs: "RRFS" };
 /** The model that cross-checks each primary model. */
 export const CHECK_MODEL: Readonly<Record<ModelName, ModelName>> = { ecmwf: "rrfs", rrfs: "ecmwf" };
 /** The reason a primary model's hour gets when its check model has a precipitation no-go. */
@@ -350,7 +342,7 @@ function neighborReason(winds: NeighborModelWinds | undefined, defaults: Scoring
   if (worst === undefined) return undefined;
   return reason(
     worst.kind,
-    `inconsistent wind nearby: ${NEIGHBOR_MILES} mi ${compass(worst.bearingDeg)}: ${windText(worst.wind)} (${MODEL_LABEL[model]})`,
+    `inconsistent wind nearby: ${NEIGHBOR_MILES} mi ${compass(worst.bearingDeg)}: ${windText(worst.wind)} (${FORECAST_MODELS[model].label})`,
   );
 }
 
@@ -475,7 +467,7 @@ function surfaceReasons(
   // The other model sees storms (primary model evaluation only).
   if (ctx.other?.hour !== undefined) {
     if (precipNoGoMm(ctx.other.hour, ctx.other.next, defaults) !== undefined) {
-      reasons.push(reason(SEES_STORMS[ctx.model], `${MODEL_LABEL[CHECK_MODEL[ctx.model]]} sees storms`));
+      reasons.push(reason(SEES_STORMS[ctx.model], `${FORECAST_MODELS[CHECK_MODEL[ctx.model]].label} sees storms`));
     }
   }
 

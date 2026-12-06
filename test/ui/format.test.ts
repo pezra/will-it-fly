@@ -3,7 +3,8 @@ import { testLaunch, testSite } from "../support/builders";
 import { date, instant, zdt } from "../support/time";
 import { parseDate } from "../../src/core/time";
 import type { LaunchEvaluation, RrfsFallback, SiteRecommendation } from "../../src/core/recommendation/types";
-import type { ModelName, Reason } from "../../src/core/scoring/hourEvaluator";
+import type { Reason } from "../../src/core/scoring/hourEvaluator";
+import type { ModelName } from "../../src/core/forecast/forecastModels";
 import { OpenMeteoError } from "../../src/core/forecast/openMeteoClient";
 import type { SiteKind } from "../../src/core/sites/site";
 import {

@@ -11,7 +11,7 @@ import type {
 } from "../forecast/siteForecastCache";
 import { SCORING_DEFAULTS } from "../scoring/defaults";
 import type { ScoringDefaults } from "../scoring/defaults";
-import type { ModelName } from "../scoring/hourEvaluator";
+import type { ModelName } from "../forecast/forecastModels";
 import { daylightDayFor, targetDay } from "../scoring/windowFinder";
 import type { SiteProvider } from "../sites/siteProvider";
 import type { Launch, Site } from "../sites/site";

@@ -3,12 +3,11 @@ import { tryParseJSON } from "../json";
 import { offset } from "../sites/coordinate";
 import { elevationM } from "../sites/site";
 import type { Coordinate, Launch } from "../sites/site";
-import { MODEL_NAMES } from "../scoring/hourEvaluator";
-import type { ModelName } from "../scoring/hourEvaluator";
 import { isTimeZone } from "../time";
 import type { TimeZone } from "../time";
 import { PRESSURE_LEVELS } from "./models";
-import { inRrfsArea } from "./rrfsArea";
+import { FORECAST_MODELS, MODEL_NAMES } from "./forecastModels";
+import type { ModelName, RequestKind } from "./forecastModels";
 import { sitePoints } from "./sitePoints";
 import type {
   DaylightDay,
@@ -85,36 +84,6 @@ export const NEIGHBOR_BEARINGS: readonly number[] = [0, 90, 180, 270];
 /** Center point plus N, E, S, W. */
 export const NEIGHBOR_POINTS_PER_SITE = 1 + NEIGHBOR_BEARINGS.length;
 
-export type RequestKind = keyof ModelRaw;
-
-/** How a model is requested from Open-Meteo. */
-interface OpenMeteoModel {
-  /** The Open-Meteo model id each request asks for. */
-  ids: Readonly<Record<RequestKind, string>>;
-  /** Whether its surface request also asks for sunrise and sunset. Exactly one model must, and every site has it. */
-  daylight: boolean;
-  /** Whether Open-Meteo may answer "No data is available" for a location outside its grid. */
-  mayLackData: boolean;
-}
-
-/**
- * Per-model request configuration. In `MODEL_NAMES` order, which is the order a load sends models'
- * requests in and the order their failures rank in. ECMWF's surface values come from `ecmwf_ifs` and
- * its pressure levels from `ecmwf_ifs025`.
- */
-const OPEN_METEO_MODELS: Readonly<Record<ModelName, OpenMeteoModel>> = {
-  ecmwf: {
-    ids: { surface: "ecmwf_ifs", levels: "ecmwf_ifs025", neighbors: "ecmwf_ifs" },
-    daylight: true,
-    mayLackData: false,
-  },
-  rrfs: {
-    ids: { surface: "ncep_rrfs_conus", levels: "ncep_rrfs_conus", neighbors: "ncep_rrfs_conus" },
-    daylight: false,
-    mayLackData: true,
-  },
-};
-
 const SURFACE_VARIABLES = [
   "temperature_2m",
   "dew_point_2m",
@@ -148,14 +117,18 @@ interface Point {
   elevation: string;
 }
 
+/** Whether `model` covers every point the site sends: its forecast points and its neighbor ring. */
+export function coversSite(model: ModelName, launches: readonly Launch[]): boolean {
+  const points = [...sitePoints(launches).points.map((p) => p.coordinate), ...ringPoints(launches)];
+  return points.every(FORECAST_MODELS[model].covers);
+}
+
 /**
- * The models a site is fetched with: ECMWF everywhere, and RRFS too when every point the site sends
- * (its forecast points and its neighbor ring) is in RRFS's area, so a site never has RRFS for some
- * launches and not others.
+ * The models a site is fetched with: each model that covers every point the site sends (its forecast
+ * points and its neighbor ring), so a site never has RRFS for some launches and not others.
  */
 export function siteModels(launches: readonly Launch[]): ModelName[] {
-  const points = [...sitePoints(launches).points.map((p) => p.coordinate), ...ringPoints(launches)];
-  return points.every(inRrfsArea) ? ["ecmwf", "rrfs"] : ["ecmwf"];
+  return MODEL_NAMES.filter((model) => coversSite(model, launches));
 }
 
 /**
@@ -168,7 +141,7 @@ export function surfaceRequestURL(
   dates: ForecastDates,
   baseURL = DEFAULT_BASE_URL,
 ): string {
-  const config = OPEN_METEO_MODELS[model];
+  const config = FORECAST_MODELS[model];
   return makeURL(baseURL, forecastPoints(sites), SURFACE_VARIABLES, config.ids.surface, config.daylight, dates);
 }
 
@@ -179,7 +152,7 @@ export function levelsRequestURL(
   dates: ForecastDates,
   baseURL = DEFAULT_BASE_URL,
 ): string {
-  const { levels } = OPEN_METEO_MODELS[model].ids;
+  const { levels } = FORECAST_MODELS[model].ids;
   return makeURL(baseURL, forecastPoints(sites), LEVEL_HOURLY_VARIABLES, levels, false, dates);
 }
 
@@ -193,7 +166,7 @@ function forecastPoints(sites: readonly (readonly Launch[])[]): Point[] {
 }
 
 /** The site's neighbor ring: its highest launch (the "center"), then N, E, S, W. */
-function ringPoints(launches: readonly Launch[]): Coordinate[] {
+export function ringPoints(launches: readonly Launch[]): Coordinate[] {
   const center = sitePoints(launches).points[0].coordinate;
   return [center, ...NEIGHBOR_BEARINGS.map((bearing) => offset(center, bearing, NEIGHBOR_DISTANCE_M))];
 }
@@ -214,7 +187,7 @@ export function neighborRequestURL(
   baseURL = DEFAULT_BASE_URL,
 ): string {
   const points = sites.flatMap((launches) => ringPoints(launches).map((coord) => ({ coord, elevation: "nan" })));
-  const { neighbors } = OPEN_METEO_MODELS[model].ids;
+  const { neighbors } = FORECAST_MODELS[model].ids;
   return makeURL(baseURL, points, ["wind_speed_10m", "wind_direction_10m"], neighbors, false, dates);
 }
 
@@ -298,7 +271,7 @@ export async function fetchForecasts(
     }),
   );
 
-  const dropped = units.filter((unit) => OPEN_METEO_MODELS[unit.model].mayLackData && isDroppable(unit));
+  const dropped = units.filter((unit) => FORECAST_MODELS[unit.model].mayLackData && isDroppable(unit));
   const kept = units.filter((unit) => !dropped.includes(unit));
   const reasons = kept.flatMap(rejections);
   if (reasons.length > 0) {

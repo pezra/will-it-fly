@@ -2,7 +2,7 @@ import { Fragment } from "preact";
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import type { SiteSource } from "../core/sites/site";
 import { wantedSiteIds } from "../core/travel/inRange";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import type { ModelName } from "../core/forecast/forecastModels";
 import type { DebugParams } from "./debugParams";
 import { footerSources, siteIdsOnScreen } from "./format";
 import { loadDefaultModel, switchModel } from "./modelSettings";

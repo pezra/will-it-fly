@@ -1,5 +1,5 @@
 import { MAX_DAYS_AHEAD } from "../core/recommendation/recommendationService";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import type { ModelName } from "../core/forecast/forecastModels";
 import type { SiteKind } from "../core/sites/site";
 import { parseDate, sameDay } from "../core/time";
 import { listHref } from "./route";

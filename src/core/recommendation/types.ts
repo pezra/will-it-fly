@@ -1,6 +1,7 @@
 import type { FetchFailureKind } from "../forecast/fetchFailure";
 import type { ModelHour } from "../forecast/models";
-import type { HourResult, ModelName, ReasonKind, Severity } from "../scoring/hourEvaluator";
+import type { HourResult, ReasonKind, Severity } from "../scoring/hourEvaluator";
+import type { ModelName } from "../forecast/forecastModels";
 import type { FlyingWindow } from "../scoring/windowFinder";
 import type { Launch, Site } from "../sites/site";
 import type { DriveTime } from "../travel/driveTime";

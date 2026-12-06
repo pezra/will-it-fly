@@ -1,6 +1,6 @@
 import type { KeyValueStore } from "../core/keyValueStore";
-import { isModelName } from "../core/scoring/hourEvaluator";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import { isModelName } from "../core/forecast/forecastModels";
+import type { ModelName } from "../core/forecast/forecastModels";
 import { routeHref } from "./route";
 import type { Route } from "./route";
 

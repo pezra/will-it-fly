@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
-import { MODEL_LABEL, MODEL_NAMES, isModelName } from "../core/scoring/hourEvaluator";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import { FORECAST_MODELS, MODEL_NAMES, isModelName } from "../core/forecast/forecastModels";
+import type { ModelName } from "../core/forecast/forecastModels";
 import { SITE_KINDS, isSiteKind } from "../core/sites/site";
 import type { SiteKind } from "../core/sites/site";
 import { radiusOptionLabel, startIdentity } from "./format";
@@ -94,7 +94,7 @@ export function TravelBar({
           }}
         >
           {MODEL_NAMES.map((choice) => (
-            <option key={choice} value={choice}>{MODEL_LABEL[choice]}</option>
+            <option key={choice} value={choice}>{FORECAST_MODELS[choice].label}</option>
           ))}
         </select>
       </div>

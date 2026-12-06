@@ -31,8 +31,9 @@ import type {
 } from "../../../src/core/recommendation/recommendationService";
 import type { SiteRecommendation } from "../../../src/core/recommendation/types";
 import { SCORING_DEFAULTS } from "../../../src/core/scoring/defaults";
-import { MODEL_NAMES } from "../../../src/core/scoring/hourEvaluator";
-import type { ModelName, ReasonKind } from "../../../src/core/scoring/hourEvaluator";
+import { MODEL_NAMES } from "../../../src/core/forecast/forecastModels";
+import type { ReasonKind } from "../../../src/core/scoring/hourEvaluator";
+import type { ModelName } from "../../../src/core/forecast/forecastModels";
 import { byTime, formatDate, hourKey } from "../../../src/core/time";
 import { windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
