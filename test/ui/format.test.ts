@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { testLaunch, testSite } from "../support/builders";
 import { date, instant, zdt } from "../support/time";
 import { parseDate } from "../../src/core/time";
-import type { LaunchEvaluation, RrfsFallback, SiteRecommendation } from "../../src/core/recommendation/types";
+import type { LaunchEvaluation, Fallback, SiteRecommendation } from "../../src/core/recommendation/types";
 import type { Reason } from "../../src/core/scoring/hourEvaluator";
 import type { ModelName } from "../../src/core/forecast/forecastModels";
 import { OpenMeteoError } from "../../src/core/forecast/openMeteoClient";
@@ -191,15 +191,16 @@ describe("driveLabel", () => {
 });
 
 describe("fallbackLine", () => {
-  const evaluation = (fellBack: RrfsFallback | undefined): LaunchEvaluation => ({
+  const evaluation = (fellBack: Fallback | undefined): LaunchEvaluation => ({
     launch: testLaunch(),
     model: fellBack === undefined ? "rrfs" : "ecmwf",
+    check: fellBack === undefined ? "ecmwf" : "rrfs",
     fellBack,
     daylight: [],
     window: undefined,
   });
   /** A site with one evaluation per entry, each with its fallback reason. Empty means closed. */
-  const site = (...launches: (RrfsFallback | undefined)[]): SiteRecommendation => ({
+  const site = (...launches: (Fallback | undefined)[]): SiteRecommendation => ({
     site: testSite(),
     call: launches.length === 0 ? "closed" : "noGo",
     launches: launches.map(evaluation),
@@ -267,9 +268,10 @@ describe("fallbackLine", () => {
 });
 
 describe("siteModel", () => {
-  const evaluation = (model: ModelName, fellBack: RrfsFallback | undefined): LaunchEvaluation => ({
+  const evaluation = (model: ModelName, fellBack: Fallback | undefined): LaunchEvaluation => ({
     launch: testLaunch(),
     model,
+    check: undefined,
     fellBack,
     daylight: [],
     window: undefined,
@@ -312,18 +314,19 @@ describe("siteModel", () => {
 
 describe("launchFallbackNote", () => {
   it("says RRFS doesn't cover the day here for range", () => {
-    expect(launchFallbackNote("range")).toBe("RRFS doesn't cover this day here, so this launch uses ECMWF.");
+    expect(launchFallbackNote("range", "rrfs", "ecmwf")).toBe("RRFS doesn't cover this day here, so this launch uses ECMWF.");
   });
   it("says RRFS doesn't cover the area for area", () => {
-    expect(launchFallbackNote("area")).toBe("RRFS doesn't cover this area, so this launch uses ECMWF.");
+    expect(launchFallbackNote("area", "rrfs", "ecmwf")).toBe("RRFS doesn't cover this area, so this launch uses ECMWF.");
   });
 });
 
 describe("hourlyColumns", () => {
+  const other = (model: ModelName): ModelName => (model === "ecmwf" ? "rrfs" : "ecmwf");
   const headers = (model: ModelName, kind: SiteKind): string[] =>
-    hourlyColumns(model, kind).map((c) => c.header);
+    hourlyColumns(model, other(model), kind).map((c) => c.header);
   const reads = (model: ModelName, kind: SiteKind): string[] =>
-    hourlyColumns(model, kind).map((c) => `${c.side ?? "-"}:${c.value}`);
+    hourlyColumns(model, other(model), kind).map((c) => `${c.side ?? "-"}:${c.value}`);
 
   it("puts the primary model first when it is ECMWF", () => {
     expect(headers("ecmwf", "flying")).toEqual([
@@ -381,8 +384,22 @@ describe("hourlyColumns", () => {
     expect(reads("ecmwf", "flying")).toEqual(expected);
     expect(reads("rrfs", "flying")).toEqual(expected);
   });
+  it("heads the check columns generically when there is no check model, reading the check side", () => {
+    const columns = hourlyColumns("ecmwf", undefined, "flying");
+    expect(columns.map((c) => c.header)).toEqual([
+      "Time",
+      "ECMWF",
+      "Wind / gust / dir",
+      "Check",
+      "Check wind / dir",
+      "CAPE J/kg",
+      "Cloud base",
+      "TI °C",
+    ]);
+    expect(columns.filter((c) => c.side === "check").map((c) => c.value)).toEqual(["call", "wind"]);
+  });
   it("shows the gust only on the primary wind column", () => {
-    const withGust = hourlyColumns("rrfs", "flying").filter((c) => c.value === "wind" && c.withGust);
+    const withGust = hourlyColumns("rrfs", "ecmwf", "flying").filter((c) => c.value === "wind" && c.withGust);
     expect(withGust.map((c) => c.side)).toEqual(["primary"]);
   });
 });

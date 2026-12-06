@@ -1344,8 +1344,8 @@ describe("getRecommendations with RRFS primary", () => {
         expect(l.fellBack).toBeUndefined();
         const f = forecasts.find((x) => x.launchID === l.launch.id) ?? never();
         const evaluated = evaluateForecast(s, l.launch, f, "rrfs");
-        const rrfs = byTime(evaluated.rrfs);
-        const ecmwf = byTime(evaluated.ecmwf);
+        const rrfs = byTime(evaluated.rrfs ?? []);
+        const ecmwf = byTime(evaluated.ecmwf ?? []);
         expect(l.daylight.length).toBeGreaterThan(0);
         expect(l.daylight.map((row) => row.primary.result)).toEqual(l.daylight.map((row) => rrfs.get(hourKey(row.time))));
         expect(l.daylight.map((row) => row.check?.result)).toEqual(l.daylight.map((row) => ecmwf.get(hourKey(row.time))));

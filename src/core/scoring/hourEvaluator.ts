@@ -204,8 +204,6 @@ export interface HourContext {
   site: Site;
 }
 
-/** The model that cross-checks each primary model. */
-export const CHECK_MODEL: Readonly<Record<ModelName, ModelName>> = { ecmwf: "rrfs", rrfs: "ecmwf" };
 /** The reason a primary model's hour gets when this check model has a precipitation no-go. */
 const SEES_STORMS: Readonly<Record<ModelName, ReasonKind>> = {
   ecmwf: "ecmwfSeesStorms",

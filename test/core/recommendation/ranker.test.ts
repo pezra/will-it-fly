@@ -183,6 +183,7 @@ function evaluation(
   return {
     launch: launch(id),
     model,
+    check: undefined,
     fellBack: undefined,
     daylight: daylight.map((result) => ({ time: result.time, primary: modelRow(result) })),
     window: windowScore === undefined ? undefined : window(windowScore, windowHours),
@@ -308,6 +309,7 @@ describe("mainReason", () => {
       const e: LaunchEvaluation = {
         launch: launch("a"),
         model,
+        check: model === "ecmwf" ? "rrfs" : "ecmwf",
         fellBack: undefined,
         daylight: rows,
         window: undefined,

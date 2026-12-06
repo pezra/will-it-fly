@@ -34,7 +34,10 @@ export interface RecommendationRequest {
    * today's sunset. Today and tomorrow come from the main forecast; a later day is fetched on its own.
    */
   day?: Temporal.PlainDate | undefined;
-  /** The primary model. With RRFS, a launch falls back to ECMWF where RRFS doesn't cover the site or the day. */
+  /**
+   * The chosen model, first in the priority order (`modelOrder`). A launch uses the next model in the
+   * order where it doesn't cover the site or the day.
+   */
   model: ModelName;
   /**
    * Fetch nothing, as during a rate-limit hold: a site with no fresh entry uses its stale one, or is

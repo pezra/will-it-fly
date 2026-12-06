@@ -16,7 +16,18 @@ import type { TimeZone } from "../core/time";
 import { windowText } from "./timeZone";
 import type { Recommendations, RecommendationsState } from "./useRecommendations";
 
-function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluation: LaunchEvaluation; deviceZone: TimeZone }) {
+function LaunchSection({
+  site,
+  evaluation,
+  chosen,
+  deviceZone,
+}: {
+  site: Site;
+  evaluation: LaunchEvaluation;
+  /** The model the result was asked for. */
+  chosen: ModelName;
+  deviceZone: TimeZone;
+}) {
   const { launch, window } = evaluation;
   const kind = launchKindLabel(site, launch);
   return (
@@ -44,7 +55,7 @@ function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluatio
             : `${windowText(window, deviceZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
         </dd>
       </dl>
-      {evaluation.fellBack !== undefined && <p class="note">{launchFallbackNote(evaluation.fellBack)}</p>}
+      {evaluation.fellBack !== undefined && <p class="note">{launchFallbackNote(evaluation.fellBack, chosen, evaluation.model)}</p>}
       <HourlyTable evaluation={evaluation} kind={site.kind} deviceZone={deviceZone} />
     </section>
   );
@@ -230,7 +241,13 @@ export function SiteDetail({
         </p>
       )}
       {rec.launches.map((evaluation) => (
-        <LaunchSection key={evaluation.launch.id} site={site} evaluation={evaluation} deviceZone={recs.timeZone} />
+        <LaunchSection
+          key={evaluation.launch.id}
+          site={site}
+          evaluation={evaluation}
+          chosen={state.result.model}
+          deviceZone={recs.timeZone}
+        />
       ))}
       {closedReason !== undefined && site.launches.length > 0 && (
         <section class="launch">

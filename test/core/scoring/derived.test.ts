@@ -582,7 +582,7 @@ describe("SCORING_DEFAULTS", () => {
       mediumConfidenceMinShare: 0.4,
       checkMinCoverageShare: 0.5,
       // Web-only: RRFS can be the primary model (approved 2026-11-09). Not in Swift.
-      rrfsPrimaryMinDaylightShare: 0.75,
+      primaryMinDaylightShare: 0.75,
       oneHourRunWeight: 0.6,
       twoHourRunWeight: 0.8,
       longRunWeight: 1,
