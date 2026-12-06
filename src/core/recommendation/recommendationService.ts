@@ -3,7 +3,7 @@ import { fetchFailureKind, LoadAbortedError, RateLimitHoldError } from "../forec
 import type { FetchFailureKind } from "../forecast/fetchFailure";
 import { fetchForecasts, OpenMeteoError, parseSiteForecasts, siteModels } from "../forecast/openMeteoClient";
 import type { ForecastDates, ForecastRaw, Transport } from "../forecast/openMeteoClient";
-import { dayKey, mainKey } from "../forecast/siteForecastCache";
+import { dayKey, mainKey, youngerThan } from "../forecast/siteForecastCache";
 import type {
   CachedModel,
   CachedModels,
@@ -67,7 +67,7 @@ export interface RecommendationDeps {
 /** Sites fetched in one batch: three requests per model. */
 export const FETCH_BATCH_SITES = 10;
 
-/** How many days after today can be asked for. ECMWF runs about 15 days out. */
+/** How many days after today can be asked for. The global models run about 15 days out. */
 export const MAX_DAYS_AHEAD = 14;
 
 /** Thrown for a requested day before today or more than `MAX_DAYS_AHEAD` days after it. */
@@ -153,8 +153,6 @@ interface SiteLoad {
   key: string;
   /** The models the site is evaluated with (see `siteModels`). */
   needed: ModelName[];
-  /** The needed model whose neighbor ring the site uses (see `ringModel`). */
-  ring: ModelName | undefined;
   /** The site's cached models, whatever their age and days. */
   cached: CachedModels;
 }
@@ -179,10 +177,8 @@ function isFresh(
   dates: ForecastDates,
 ): boolean {
   if (cached === undefined) return false;
-  const age = now.since(cached.fetchedAt).total("milliseconds");
   return (
-    age >= 0 &&
-    age < maxAge &&
+    youngerThan(cached, now, maxAge) &&
     cached.start.equals(dates.start) &&
     cached.end.equals(dates.end) &&
     (!isRing || "noData" in cached || cached.raw.neighbors !== undefined)
@@ -278,11 +274,10 @@ async function fetchBatch(
   saves: SiteForecastSave[],
 ): Promise<void> {
   // The ring shares its model's fetch time, so it is asked for only with that model.
-  const requests = batch.map(({ site, missing, ring }) => ({
-    launches: site.launches,
-    models: missing,
-    ring: ring !== undefined && missing.includes(ring) ? ring : undefined,
-  }));
+  const requests = batch.map(({ site, missing, needed }) => {
+    const ring = ringModel(needed);
+    return { launches: site.launches, models: missing, ring: ring !== undefined && missing.includes(ring) ? ring : undefined };
+  });
   const fetched = await fetchForecasts(requests, {
     transport: deps.transport,
     baseURL: deps.baseURL,
@@ -344,7 +339,7 @@ async function loadForecasts(
     const key = source.keyFor(site.id);
     const needed = siteModels(site.launches, request.model, source.dates.end, today);
     const ring = ringModel(needed);
-    const load: SiteLoad = { site, key, needed, ring, cached: snapshot.get(key, site.launches)?.models ?? {} };
+    const load: SiteLoad = { site, key, needed, cached: snapshot.get(key, site.launches)?.models ?? {} };
     const missing = needed.filter(
       (model) => !isFresh(load.cached[model], model === ring, now, maxAge, source.dates),
     );

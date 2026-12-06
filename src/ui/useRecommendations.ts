@@ -404,7 +404,7 @@ export function resumeAction(
  * (loading until something has loaded for this day, model and mode). A new set of ids reloads with
  * the previous result still shown (`refreshing`), unless that result already has every one of them
  * for this day, model and mode. Another day, model or mode shows loading until it arrives (from the
- * cache, for a model switch: both models are in every cached response).
+ * cache, for a model switch: the cache holds each model a site needs).
  *
  * `mode` is the route's, never the one a site page gets from the site's kind: that one changes
  * when the site's lookup finds it, which would restart the page's load.

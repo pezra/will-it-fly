@@ -68,6 +68,14 @@ export const FORECAST_MODELS: Readonly<Record<ModelName, ForecastModel>> = {
   },
 };
 
+/** The entries `map` has, as `[model, value]` pairs in `MODEL_NAMES` order. */
+export function presentModels<T>(map: Partial<Record<ModelName, T>>): [ModelName, T][] {
+  return MODEL_NAMES.flatMap((model): [ModelName, T][] => {
+    const value = map[model];
+    return value === undefined ? [] : [[model, value]];
+  });
+}
+
 /** The models in priority order when `chosen` is the pilot's choice: it first, the rest in `MODEL_NAMES` order. */
 export function modelOrder(chosen: ModelName): ModelName[] {
   return [chosen, ...MODEL_NAMES.filter((name) => name !== chosen)];

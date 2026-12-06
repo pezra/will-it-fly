@@ -1,7 +1,7 @@
 import { isRecord } from "../isRecord";
 import type { RemovableStore } from "../keyValueStore";
 import { parseDate } from "../time";
-import { MODEL_NAMES } from "./forecastModels";
+import { MODEL_NAMES, presentModels } from "./forecastModels";
 import type { ModelName } from "./forecastModels";
 import type { ModelRaw } from "./openMeteoClient";
 import { sitePoints } from "./sitePoints";
@@ -117,9 +117,7 @@ function storedDate(value: unknown): Temporal.PlainDate | undefined {
 /** An entry as stored, with times as epoch milliseconds and dates as text, as `parseEntry` reads it. */
 function storedEntry({ usedAt, launchesKey, models }: Entry) {
   const stored: Record<string, unknown> = {};
-  for (const model of MODEL_NAMES) {
-    const cached = models[model];
-    if (cached === undefined) continue;
+  for (const [model, cached] of presentModels(models)) {
     const { fetchedAt, start, end } = cached;
     const fetch = { fetchedAt: fetchedAt.epochMilliseconds, start: start.toString(), end: end.toString() };
     stored[model] = "noData" in cached ? { ...fetch, noData: true } : { ...fetch, raw: cached.raw };
@@ -183,7 +181,7 @@ function parseModelRaw(value: unknown): ModelRaw | undefined {
 }
 
 /** Whether `cached` is under `maxAge` milliseconds old at `now`. */
-function youngerThan(cached: CachedModel, now: Temporal.Instant, maxAge: number): boolean {
+export function youngerThan(cached: { fetchedAt: Temporal.Instant }, now: Temporal.Instant, maxAge: number): boolean {
   const age = now.since(cached.fetchedAt).total("milliseconds");
   return age >= 0 && age < maxAge;
 }

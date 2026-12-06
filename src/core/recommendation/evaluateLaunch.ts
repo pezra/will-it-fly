@@ -3,7 +3,7 @@ import { SCORING_DEFAULTS } from "../scoring/defaults";
 import type { ScoringDefaults } from "../scoring/defaults";
 import { applyStormLookahead, evaluateHour, hasCoreData } from "../scoring/hourEvaluator";
 import type { HourContext, HourResult } from "../scoring/hourEvaluator";
-import { MODEL_NAMES, modelOrder } from "../forecast/forecastModels";
+import { MODEL_NAMES, modelOrder, presentModels } from "../forecast/forecastModels";
 import type { ModelName } from "../forecast/forecastModels";
 import { coversSite } from "../forecast/openMeteoClient";
 import { daylightDayFor, daylightHours, findBestWindow } from "../scoring/windowFinder";
@@ -67,15 +67,12 @@ function evaluateForecastIndexed(
   defaults: ScoringDefaults,
 ): Evaluated {
   const hours: Partial<Record<ModelName, Map<number, ModelHour>>> = {};
-  for (const model of MODEL_NAMES) {
-    const series = forecast.series[model];
-    if (series !== undefined) hours[model] = byTime(series);
-  }
+  for (const [model, series] of presentModels(forecast.series)) hours[model] = byTime(series);
   const ring = ringByTime(forecast.ring);
   const pointAboveLaunchM = elevationM({ elevationFt: forecast.pointElevationFt }) - elevationM(launch);
-  const checkHours = checkModel === undefined ? undefined : hours[checkModel];
+  const checkSource = checkModel === undefined ? undefined : { model: checkModel, hours: hours[checkModel] };
 
-  // Both models' hours share their times, so each next hour is stepped to once.
+  // The models' hours share their times, so each next hour is stepped to once.
   const nextKeys = new Map<number, number>();
   function nextKey(time: Temporal.ZonedDateTime, key: number): number {
     let next = nextKeys.get(key);
@@ -94,8 +91,8 @@ function evaluateForecastIndexed(
       hour,
       next: hours[model]?.get(next),
       check:
-        model === primary && checkModel !== undefined && checkHours !== undefined
-          ? { model: checkModel, hour: checkHours.get(t), next: checkHours.get(next) }
+        model === primary && checkSource?.hours !== undefined
+          ? { model: checkSource.model, hour: checkSource.hours.get(t), next: checkSource.hours.get(next) }
           : undefined,
       ring:
         ring === undefined
@@ -122,14 +119,15 @@ function evaluateForecastIndexed(
   return { results, hours };
 }
 
+/** A site's ring with each point's winds by `hourKey`. */
+interface RingByTime {
+  model: ModelName;
+  center: Map<number, NeighborWind>;
+  neighbors: { bearingDeg: number; winds: Map<number, NeighborWind> }[];
+}
+
 /** The ring's winds by `hourKey`. */
-function ringByTime(ring: SiteRing | undefined):
-  | {
-      model: ModelName;
-      center: Map<number, NeighborWind>;
-      neighbors: { bearingDeg: number; winds: Map<number, NeighborWind> }[];
-    }
-  | undefined {
+function ringByTime(ring: SiteRing | undefined): RingByTime | undefined {
   if (ring === undefined) return undefined;
   return {
     model: ring.model,
@@ -179,8 +177,9 @@ export function chooseRoles(
   const withSeries = order.filter((model) => forecast.series[model] !== undefined);
   const covering =
     day === undefined ? undefined : withSeries.find((model) => coversDay(model, launch, forecast, day, now, defaults));
-  // A forecast always has a daylight model's series; the order's first model stands in if not.
-  const primary = covering ?? withSeries[0] ?? (order[0] as ModelName);
+  const primary = covering ?? withSeries[0];
+  // A forecast always has a daylight model's series.
+  if (primary === undefined) throw new Error("a launch's forecast has no series");
   return { primary, check: checkFor(order, primary, forecast) };
 }
 
@@ -203,14 +202,16 @@ function launchEvaluation(
   now: Temporal.Instant,
   defaults: ScoringDefaults,
 ): LaunchEvaluation {
+  const checkResults = check === undefined ? [] : (results[check] ?? []);
   const primaryResults = daylightHours(results[primary] ?? [], day, now);
-  const checkByTime = byTime(check === undefined ? [] : (results[check] ?? []));
+  const checkByTime = byTime(checkResults);
+  const checkHours = check === undefined ? undefined : hours[check];
   const daylight = primaryResults.flatMap((result): DaylightRow[] => {
     const key = hourKey(result.time);
     const hour = hours[primary]?.get(key);
     if (hour === undefined) return [];
     const checkResult = checkByTime.get(key);
-    const checkHour = check === undefined ? undefined : hours[check]?.get(key);
+    const checkHour = checkHours?.get(key);
     return [
       {
         time: result.time,
