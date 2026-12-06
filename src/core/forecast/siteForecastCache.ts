@@ -1,5 +1,6 @@
 import { isRecord } from "../isRecord";
 import type { RemovableStore } from "../keyValueStore";
+import { FORECAST_MODELS, MODEL_NAMES } from "./forecastModels";
 import type { ForecastRaw, ModelRaw } from "./openMeteoClient";
 import { sitePoints } from "./sitePoints";
 import type { SitePoints } from "./sitePoints";
@@ -110,20 +111,33 @@ function parseEntry(value: unknown): Entry | undefined {
   if (fetchedAt === undefined || usedAt === undefined || typeof launchesKey !== "string" || !isRecord(raw)) {
     return undefined;
   }
-  const ecmwf = parseModelRaw(raw["ecmwf"]);
-  const rrfs = raw["rrfs"] === undefined ? undefined : parseModelRaw(raw["rrfs"]);
-  if (ecmwf === undefined || (raw["rrfs"] !== undefined && rrfs === undefined)) return undefined;
-  return { fetchedAt, usedAt, launchesKey, raw: rrfs === undefined ? { ecmwf } : { ecmwf, rrfs } };
+  const models = parseForecastRaw(raw);
+  if (models === undefined) return undefined;
+  return { fetchedAt, usedAt, launchesKey, raw: models };
 }
 
-/** One model's three bodies, or undefined unless each is a string. */
+/**
+ * Each stored model's bodies, or undefined when any is malformed or none has `daylight`, which a
+ * site's forecast needs (see `parseSiteForecasts`).
+ */
+function parseForecastRaw(raw: Record<string, unknown>): ForecastRaw | undefined {
+  const result: ForecastRaw = {};
+  for (const model of MODEL_NAMES) {
+    if (raw[model] === undefined) continue;
+    const bodies = parseModelRaw(raw[model]);
+    if (bodies === undefined) return undefined;
+    result[model] = bodies;
+  }
+  return MODEL_NAMES.some((model) => result[model] !== undefined && FORECAST_MODELS[model].daylight) ? result : undefined;
+}
+
+/** One model's bodies, or undefined unless each is a string (`neighbors` may be absent). */
 function parseModelRaw(value: unknown): ModelRaw | undefined {
   if (!isRecord(value)) return undefined;
   const { surface, levels, neighbors } = value;
-  if (typeof surface !== "string" || typeof levels !== "string" || typeof neighbors !== "string") {
-    return undefined;
-  }
-  return { surface, levels, neighbors };
+  if (typeof surface !== "string" || typeof levels !== "string") return undefined;
+  if (neighbors === undefined) return { surface, levels };
+  return typeof neighbors === "string" ? { surface, levels, neighbors } : undefined;
 }
 
 /** The stored entries. A corrupt blob reads as empty and a malformed entry is left out. */

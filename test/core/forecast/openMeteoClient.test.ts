@@ -12,7 +12,7 @@ import {
 import type { TransportResponse } from "../../../src/core/forecast/openMeteoClient";
 import { rateLimitScope } from "../../../src/core/forecast/fetchFailure";
 import type { ForecastRaw, ModelRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
-import type { LaunchForecast } from "../../../src/core/forecast/models";
+import type { LaunchForecast, ModelHour } from "../../../src/core/forecast/models";
 import { MODEL_NAMES } from "../../../src/core/forecast/forecastModels";
 import type { ModelName } from "../../../src/core/forecast/forecastModels";
 import type { Launch } from "../../../src/core/sites/site";
@@ -56,13 +56,18 @@ const recordedSites: Launch[][] = launches.map((l) => [l]);
 const recordedIds = [GLENWOOD, BUTTE, BOULDER];
 
 /** The recorded URLs, per model and kind. */
-const recordedURLs: Record<ModelName, ModelRaw> = {
+const recordedURLs: Record<ModelName, Required<ModelRaw>> = {
   ecmwf: { surface: ecmwfSurfaceURL.trim(), levels: ecmwfLevelsURL.trim(), neighbors: ecmwfNeighborsURL.trim() },
   rrfs: { surface: rrfsSurfaceURL.trim(), levels: rrfsLevelsURL.trim(), neighbors: rrfsNeighborsURL.trim() },
 };
 const KINDS = ["surface", "levels", "neighbors"] as const;
-/** The six recorded URLs, in the order a load sends them. */
-const allRecordedURLs = MODEL_NAMES.flatMap((model) => KINDS.map((kind) => recordedURLs[model][kind]));
+/**
+ * The recorded URLs a load of the recorded sites sends, in order: each model's surface and levels, and
+ * neighbors for RRFS only, the sites' ring model.
+ */
+const loadURLs = MODEL_NAMES.flatMap((model) =>
+  KINDS.filter((kind) => kind !== "neighbors" || model === "rrfs").map((kind) => recordedURLs[model][kind]),
+);
 
 /** Los Tanques' one launch, outside RRFS's area. */
 const outside = (): Launch[] => outsideSite().launches;
@@ -81,6 +86,25 @@ function oneModel(surface: string): ModelRaw {
 /** Each recorded site's forecasts, from its slice. */
 function parsed(): LaunchForecast[] {
   return recordedSites.flatMap((site, i) => parseSiteForecasts(fixtureSlice(recordedIds[i] ?? ""), site));
+}
+
+/** `f`'s series for `model`, which the test expects it to have. */
+function seriesOf(f: LaunchForecast | undefined, model: ModelName): ModelHour[] {
+  const series = f?.series[model];
+  if (series === undefined) throw new Error(`no ${model} series`);
+  return series;
+}
+
+/** Glenwood's slice with ECMWF's recorded ring too, as a raw holding several models' rings might. */
+function glenwoodWithBothRings(): ForecastRaw {
+  const slice = fixtureSlice(GLENWOOD);
+  const ring = (JSON.parse(RECORDED.ecmwf.neighbors) as unknown[]).slice(0, NEIGHBOR_POINTS_PER_SITE);
+  return { ...slice, ecmwf: { ...slice.ecmwf!, neighbors: JSON.stringify(ring) } };
+}
+
+/** Glenwood's ECMWF bodies alone, with ECMWF's ring: a site ECMWF is the ring model of. */
+function glenwoodECMWFOnly(): ForecastRaw {
+  return { ecmwf: glenwoodWithBothRings().ecmwf! };
 }
 
 function queryParam(url: string, name: string): string | undefined {
@@ -279,28 +303,27 @@ describe("OpenMeteoClient", () => {
     const forecasts = parsed();
     expect(forecasts.map((f) => f.launchID)).toEqual(launches.map((l) => l.id));
     for (const f of forecasts) {
-      expect(f.inRrfsArea).toBe(true);
-      expect(f.ecmwf).toHaveLength(48);
-      expect(f.rrfs).toHaveLength(48);
-      expect(f.neighbors).toHaveLength(4);
-      expect(f.neighborCenter.ecmwf).toHaveLength(48);
-      expect(f.neighborCenter.rrfs).toHaveLength(48);
-      expect(f.neighbors.map((n) => n.bearingDeg)).toEqual([0, 90, 180, 270]);
-      expect(f.neighbors.every((n) => n.ecmwf.length === 48 && n.rrfs.length === 48)).toBe(true);
+      expect(seriesOf(f, "ecmwf")).toHaveLength(48);
+      expect(seriesOf(f, "rrfs")).toHaveLength(48);
+      // The ring is RRFS's, the finer grid; ECMWF's isn't fetched.
+      expect(f.ring?.model).toBe("rrfs");
+      expect(f.ring?.center).toHaveLength(48);
+      expect(f.ring?.neighbors.map((n) => n.bearingDeg)).toEqual([0, 90, 180, 270]);
+      expect(f.ring?.neighbors.every((n) => n.winds.length === 48)).toBe(true);
       expect(f.days).toHaveLength(2);
       // ecmwf_ifs BLH and the ecmwf_ifs025 700 hPa fields are present at every hour.
-      expect(f.ecmwf.every((h) => h.blhM !== undefined)).toBe(true);
+      expect(seriesOf(f, "ecmwf").every((h) => h.blhM !== undefined)).toBe(true);
       expect(
-        f.ecmwf.every((h) => h.levels[700]?.windMph !== undefined && h.levels[700]?.heightM !== undefined),
+        seriesOf(f, "ecmwf").every((h) => h.levels[700]?.windMph !== undefined && h.levels[700]?.heightM !== undefined),
       ).toBe(true);
-      expect(f.ecmwf.every((h) => h.windMph !== undefined && h.precipMm !== undefined)).toBe(true);
-      expect(f.ecmwf.every((h) => h.levels[500]?.tempC !== undefined)).toBe(true);
+      expect(seriesOf(f, "ecmwf").every((h) => h.windMph !== undefined && h.precipMm !== undefined)).toBe(true);
+      expect(seriesOf(f, "ecmwf").every((h) => h.levels[500]?.tempC !== undefined)).toBe(true);
     }
   });
 
   it("recordedResponsesHoldOnlyPlainKeys", () => {
     // RRFS is complete at all 48 hours. Each response is one model, so no key names a model.
-    const rrfs = parsed().flatMap((f) => f.rrfs);
+    const rrfs = parsed().flatMap((f) => seriesOf(f, "rrfs"));
     expect(
       rrfs.every(
         (h) => h.windMph !== undefined && h.blhM !== undefined && h.levels[500]?.heightM !== undefined,
@@ -329,10 +352,10 @@ describe("OpenMeteoClient", () => {
     const levels = `{"timezone":"America/Denver","hourly":{"time":[1794034800,1794038400],
       "wind_speed_700hPa":[null,25]}}`;
     const f = parseSiteForecasts({ ecmwf: { ...oneModel(surface), levels } }, [launches[0]!])[0]!;
-    expect(f.ecmwf.map((h) => h.windMph)).toEqual([10, undefined]);
-    expect(f.ecmwf.map((h) => h.levels[700]?.windMph)).toEqual([undefined, 25]);
+    expect(seriesOf(f, "ecmwf").map((h) => h.windMph)).toEqual([10, undefined]);
+    expect(seriesOf(f, "ecmwf").map((h) => h.levels[700]?.windMph)).toEqual([undefined, 25]);
     expect(f.days).toHaveLength(1); // single-object response accepted
-    expect(f.neighbors).toHaveLength(4);
+    expect(f.ring?.neighbors).toHaveLength(4);
   });
 
   it("missingAndShortSeriesGiveUndefined", () => {
@@ -340,8 +363,8 @@ describe("OpenMeteoClient", () => {
       "daily":{"sunrise":[1,2,3],"sunset":[4,5]}}]`;
     const levels = '[{"timezone":"America/Denver","hourly":{"time":[1794034800,1794038400]}}]';
     const f = parseSiteForecasts({ ecmwf: { ...oneModel(body), levels } }, [launches[0]!])[0]!;
-    expect(f.ecmwf.map((h) => h.windMph)).toEqual([5, undefined]);
-    expect(f.ecmwf.map((h) => h.gustMph)).toEqual([undefined, undefined]);
+    expect(seriesOf(f, "ecmwf").map((h) => h.windMph)).toEqual([5, undefined]);
+    expect(seriesOf(f, "ecmwf").map((h) => h.gustMph)).toEqual([undefined, undefined]);
     expect(f.days.map((d) => [d.sunrise.epochMilliseconds, d.sunset.epochMilliseconds])).toEqual([
       [1000, 4000],
       [2000, 5000],
@@ -408,11 +431,11 @@ describe("OpenMeteoClient", () => {
 
   it("datesDecodeToDenverLocalTime", () => {
     const f = parsed()[0]!;
-    const first = f.ecmwf[0]!.time;
+    const first = seriesOf(f, "ecmwf")[0]!.time;
     expect(first.toString()).toBe("2026-11-07T00:00:00-07:00[America/Denver]");
     expect(first.epochMilliseconds % 3_600_000).toBe(0);
-    expect(f.ecmwf[1]!.time.since(first).total("milliseconds")).toBe(3_600_000);
-    const last = f.ecmwf[47]!.time;
+    expect(seriesOf(f, "ecmwf")[1]!.time.since(first).total("milliseconds")).toBe(3_600_000);
+    const last = seriesOf(f, "ecmwf")[47]!.time;
     expect(last.toString()).toBe("2026-11-08T23:00:00-07:00[America/Denver]");
     // Sunrise before sunset, both on the right local day, in the plausible range for Nov in Colorado.
     const day0 = f.days[0]!;
@@ -427,7 +450,9 @@ describe("OpenMeteoClient", () => {
 
   it("eachForecastsTimesAreInItsLocationsZone", () => {
     for (const f of parsed()) {
-      const times = [...f.ecmwf, ...f.rrfs, ...f.neighborCenter.ecmwf, ...f.neighbors.flatMap((n) => n.rrfs)];
+      const ring = f.ring ?? { center: [], neighbors: [] };
+      const times = [...seriesOf(f, "ecmwf"), ...seriesOf(f, "rrfs"), ...ring.center, ...ring.neighbors.flatMap((n) => n.winds)];
+      expect(times.length).toBeGreaterThan(96);
       expect(new Set(times.map((h) => h.time.timeZoneId))).toEqual(new Set([DENVER]));
       expect(new Set(f.days.flatMap((d) => [d.sunrise.timeZoneId, d.sunset.timeZoneId]))).toEqual(new Set([DENVER]));
     }
@@ -436,27 +461,28 @@ describe("OpenMeteoClient", () => {
   it("aSitesSeriesShareOneSetOfTimes", () => {
     const [glenwood, butte] = parsed();
     const f = glenwood!;
-    expect(f.ecmwf).toHaveLength(48);
-    f.ecmwf.forEach((h, i) => {
-      expect(f.rrfs[i]!.time).toBe(h.time);
-      expect(f.neighborCenter.ecmwf[i]!.time).toBe(h.time);
-      expect(f.neighborCenter.rrfs[i]!.time).toBe(h.time);
-      for (const n of f.neighbors) {
-        expect(n.ecmwf[i]!.time).toBe(h.time);
-        expect(n.rrfs[i]!.time).toBe(h.time);
-      }
+    expect(seriesOf(f, "ecmwf")).toHaveLength(48);
+    seriesOf(f, "ecmwf").forEach((h, i) => {
+      expect(seriesOf(f, "rrfs")[i]!.time).toBe(h.time);
+      expect(f.ring?.center[i]!.time).toBe(h.time);
+      for (const n of f.ring?.neighbors ?? []) expect(n.winds[i]!.time).toBe(h.time);
     });
     // Another site has its own, equal times.
-    expect(butte!.ecmwf[0]!.time).not.toBe(f.ecmwf[0]!.time);
-    expect(butte!.ecmwf[0]!.time.equals(f.ecmwf[0]!.time)).toBe(true);
+    expect(seriesOf(butte!, "ecmwf")[0]!.time).not.toBe(seriesOf(f, "ecmwf")[0]!.time);
+    expect(seriesOf(butte!, "ecmwf")[0]!.time.equals(seriesOf(f, "ecmwf")[0]!.time)).toBe(true);
   });
 
-  /** Glenwood's slice with `edit` applied to the locations of one of its bodies. */
-  function editGlenwood(model: ModelName, kind: keyof ModelRaw, edit: (locs: Record<string, unknown>[]) => void): ForecastRaw {
-    const slice = fixtureSlice(GLENWOOD);
+  /** Glenwood's slice (or `slice`) with `edit` applied to the locations of one of its bodies. */
+  function editGlenwood(
+    model: ModelName,
+    kind: keyof ModelRaw,
+    edit: (locs: Record<string, unknown>[]) => void,
+    slice: ForecastRaw = fixtureSlice(GLENWOOD),
+  ): ForecastRaw {
     const bodies = slice[model];
-    if (bodies === undefined) throw new Error(`no ${model}`);
-    const locs = JSON.parse(bodies[kind]) as Record<string, unknown>[];
+    const body = bodies?.[kind];
+    if (bodies === undefined || body === undefined) throw new Error(`no ${model} ${kind}`);
+    const locs = JSON.parse(body) as Record<string, unknown>[];
     edit(locs);
     return { ...slice, [model]: { ...bodies, [kind]: JSON.stringify(locs) } };
   }
@@ -475,12 +501,15 @@ describe("OpenMeteoClient", () => {
     // Across a zone line, a ring point's dates start at another hour. Its winds keep their own
     // times, in the site's zone, and match the site's hours by instant.
     for (const model of MODEL_NAMES) {
-      const raw = editGlenwood(model, "neighbors", (locs) => moveTimes(locs[2], 3600));
+      // Each model as the ring model: RRFS with both models, ECMWF alone.
+      const base = model === "rrfs" ? fixtureSlice(GLENWOOD) : glenwoodECMWFOnly();
+      const raw = editGlenwood(model, "neighbors", (locs) => moveTimes(locs[2], 3600), base);
       const f = parseSiteForecasts(raw, recordedSites[0]!)[0]!;
-      const shifted = f.neighbors[1]![model];
-      expect(shifted[0]!.time).not.toBe(f.ecmwf[1]!.time);
-      expect(shifted[0]!.time.toString()).toBe(f.ecmwf[1]!.time.toString());
-      expect(f.neighbors[0]![model][0]!.time).toBe(f.ecmwf[0]!.time);
+      expect(f.ring?.model).toBe(model);
+      const shifted = f.ring?.neighbors[1]!.winds ?? [];
+      expect(shifted[0]!.time).not.toBe(seriesOf(f, "ecmwf")[1]!.time);
+      expect(shifted[0]!.time.toString()).toBe(seriesOf(f, "ecmwf")[1]!.time.toString());
+      expect(f.ring?.neighbors[0]!.winds[0]!.time).toBe(seriesOf(f, "ecmwf")[0]!.time);
     }
   });
 
@@ -500,14 +529,14 @@ describe("OpenMeteoClient", () => {
       const raw = { ...surfaceEdited, rrfs: { ...rrfs, levels: JSON.stringify(locs) } };
       const f = parseSiteForecasts(raw, recordedSites[0]!)[0]!;
       const whole = parsed()[0]!;
-      expect(f.ecmwf).toHaveLength(48);
-      expect(f.rrfs).toHaveLength(length);
-      expect(f.rrfs[0]!.time.toString()).toBe(f.ecmwf[firstECMWFHour]!.time.toString());
-      expect(f.rrfs[0]!.time.timeZoneId).toBe(DENVER);
+      expect(seriesOf(f, "ecmwf")).toHaveLength(48);
+      expect(seriesOf(f, "rrfs")).toHaveLength(length);
+      expect(seriesOf(f, "rrfs")[0]!.time.toString()).toBe(seriesOf(f, "ecmwf")[firstECMWFHour]!.time.toString());
+      expect(seriesOf(f, "rrfs")[0]!.time.timeZoneId).toBe(DENVER);
       // The values stay with their own hours.
-      expect(f.rrfs.map((h) => h.windMph)).toEqual(whole.rrfs.slice(0, length).map((h) => h.windMph));
+      expect(seriesOf(f, "rrfs").map((h) => h.windMph)).toEqual(seriesOf(whole, "rrfs").slice(0, length).map((h) => h.windMph));
       // Only identical hours share ECMWF's instances.
-      expect(f.rrfs[0]!.time).not.toBe(f.ecmwf[firstECMWFHour]!.time);
+      expect(seriesOf(f, "rrfs")[0]!.time).not.toBe(seriesOf(f, "ecmwf")[firstECMWFHour]!.time);
     }
   });
 
@@ -523,9 +552,9 @@ describe("OpenMeteoClient", () => {
     const otherZone = { ...surface, rrfs: { ...rrfs, levels: JSON.stringify(levels) } };
     const f = parseSiteForecasts(otherZone, recordedSites[0]!)[0]!;
     const whole = parsed()[0]!;
-    expect(f.rrfs).toHaveLength(whole.rrfs.length);
-    expect(new Set(f.rrfs.map((h) => h.time.timeZoneId))).toEqual(new Set([DENVER]));
-    expect(f.rrfs.map((h) => h.time.epochMilliseconds)).toEqual(whole.rrfs.map((h) => h.time.epochMilliseconds));
+    expect(seriesOf(f, "rrfs")).toHaveLength(seriesOf(whole, "rrfs").length);
+    expect(new Set(seriesOf(f, "rrfs").map((h) => h.time.timeZoneId))).toEqual(new Set([DENVER]));
+    expect(seriesOf(f, "rrfs").map((h) => h.time.epochMilliseconds)).toEqual(seriesOf(whole, "rrfs").map((h) => h.time.epochMilliseconds));
   });
 
   it("rrfsWithOtherLevelsHoursIsUnexpectedShape", () => {
@@ -564,7 +593,7 @@ describe("OpenMeteoClient", () => {
   it("apiErrorBodyThrowsApiError", () => {
     const body = '{"error":true,"reason":"Latitude must be in range of -90 to 90"}';
     const bodies = { surface: body, levels: body, neighbors: body };
-    for (const raw of [{ ecmwf: bodies }, { ecmwf: fixtureSlice(GLENWOOD).ecmwf, rrfs: bodies }]) {
+    for (const raw of [{ ecmwf: bodies }, { ecmwf: fixtureSlice(GLENWOOD).ecmwf!, rrfs: bodies }]) {
       try {
         parseSiteForecasts(raw, recordedSites[0]!);
         throw new Error("expected throw");
@@ -577,12 +606,17 @@ describe("OpenMeteoClient", () => {
   });
 
   it("wrongElementCountInAnyBodyIsUnexpectedShape", () => {
-    const glenwood = fixtureSlice(GLENWOOD);
+    // Both models carry a ring here, so each model's neighbor body is checked.
+    const glenwood = glenwoodWithBothRings();
     const site = recordedSites[0]!;
     const detail = (raw: ForecastRaw, own: Launch[] = site): string => shapeError(() => parseSiteForecasts(raw, own)).detail;
     // One site of all three launches: 3 points (they are far apart in elevation).
     expect(detail(glenwood, launches)).toBe(
       "expected 3 surface, 3 levels and 5 neighbor locations from ecmwf, got 1, 1 and 5",
+    );
+    // A model without a ring is held to no neighbor locations.
+    expect(detail(fixtureSlice(GLENWOOD), launches)).toBe(
+      "expected 3 surface, 3 levels and 0 neighbor locations from ecmwf, got 1, 1 and 0",
     );
     for (const model of MODEL_NAMES) {
       const bodies = glenwood[model]!;
@@ -633,34 +667,45 @@ describe("OpenMeteoClient", () => {
     const [upper, lower] = parseSiteForecasts({ ecmwf: model(0), rrfs: model(1000) }, site);
     const t0 = 1794034800_000;
     const t1 = 1794038400_000;
-    expect([upper!.ecmwf[0]!.time, upper!.ecmwf[1]!.time, upper!.rrfs[0]!.time, upper!.rrfs[1]!.time].map((t) => t.epochMilliseconds)).toEqual(
+    expect([seriesOf(upper!, "ecmwf")[0]!.time, seriesOf(upper!, "ecmwf")[1]!.time, seriesOf(upper!, "rrfs")[0]!.time, seriesOf(upper!, "rrfs")[1]!.time].map((t) => t.epochMilliseconds)).toEqual(
       [t0, t1, t0, t1],
     );
-    expect(upper!.ecmwf[0]).toMatchObject({ windMph: 1, tempC: 11, precipMm: 0.1, levels: { 700: { windMph: 51 } } });
-    expect(upper!.ecmwf[1]).toMatchObject({ windMph: 2, tempC: 12, precipMm: 0.2, levels: { 700: { windMph: 52 } } });
-    expect(upper!.rrfs[0]).toMatchObject({ windMph: 1001, tempC: 1011, precipMm: 1000.1, levels: { 700: { windMph: 1051 } } });
-    expect(upper!.rrfs[1]).toMatchObject({ windMph: 1002, tempC: 1012, precipMm: 1000.2, levels: { 700: { windMph: 1052 } } });
-    expect(lower!.ecmwf[1]).toMatchObject({ windMph: 102, tempC: 112, precipMm: 1.2, levels: { 700: { windMph: 152 } } });
-    expect(lower!.rrfs[0]).toMatchObject({ windMph: 1101, tempC: 1111, precipMm: 1001.1, levels: { 700: { windMph: 1151 } } });
-    expect(upper!.ecmwf[0]!.gustMph).toBeUndefined();
+    expect(seriesOf(upper!, "ecmwf")[0]).toMatchObject({ windMph: 1, tempC: 11, precipMm: 0.1, levels: { 700: { windMph: 51 } } });
+    expect(seriesOf(upper!, "ecmwf")[1]).toMatchObject({ windMph: 2, tempC: 12, precipMm: 0.2, levels: { 700: { windMph: 52 } } });
+    expect(seriesOf(upper!, "rrfs")[0]).toMatchObject({ windMph: 1001, tempC: 1011, precipMm: 1000.1, levels: { 700: { windMph: 1051 } } });
+    expect(seriesOf(upper!, "rrfs")[1]).toMatchObject({ windMph: 1002, tempC: 1012, precipMm: 1000.2, levels: { 700: { windMph: 1052 } } });
+    expect(seriesOf(lower!, "ecmwf")[1]).toMatchObject({ windMph: 102, tempC: 112, precipMm: 1.2, levels: { 700: { windMph: 152 } } });
+    expect(seriesOf(lower!, "rrfs")[0]).toMatchObject({ windMph: 1101, tempC: 1111, precipMm: 1001.1, levels: { 700: { windMph: 1151 } } });
+    expect(seriesOf(upper!, "ecmwf")[0]!.gustMph).toBeUndefined();
   });
 
-  it("aSiteWithNoRRFSHasEmptyRRFSSeriesAndIsNotInRRFSsArea", () => {
-    const { ecmwf } = fixtureSlice(GLENWOOD);
-    const [f] = parseSiteForecasts({ ecmwf }, recordedSites[0]!);
-    expect(f!.inRrfsArea).toBe(false);
-    expect(f!.ecmwf).toHaveLength(48);
-    expect(f!.rrfs).toEqual([]);
-    expect(f!.neighborCenter.ecmwf).toHaveLength(48);
-    expect(f!.neighborCenter.rrfs).toEqual([]);
-    expect(f!.neighbors.map((n) => [n.bearingDeg, n.ecmwf.length, n.rrfs.length])).toEqual([
-      [0, 48, 0],
-      [90, 48, 0],
-      [180, 48, 0],
-      [270, 48, 0],
+  it("aSiteWithNoRRFSHasNoRRFSSeriesAndECMWFsRing", () => {
+    const [f] = parseSiteForecasts(glenwoodECMWFOnly(), recordedSites[0]!);
+    expect(f!.series.rrfs).toBeUndefined();
+    expect(seriesOf(f!, "ecmwf")).toHaveLength(48);
+    expect(f!.ring?.model).toBe("ecmwf");
+    expect(f!.ring?.center).toHaveLength(48);
+    expect(f!.ring?.neighbors.map((n) => [n.bearingDeg, n.winds.length])).toEqual([
+      [0, 48],
+      [90, 48],
+      [180, 48],
+      [270, 48],
     ]);
     // ECMWF's series are as with RRFS.
-    expect(zeroSign(f!.ecmwf)).toEqual(zeroSign(parsed()[0]!.ecmwf));
+    expect(zeroSign(seriesOf(f!, "ecmwf"))).toEqual(zeroSign(seriesOf(parsed()[0], "ecmwf")));
+  });
+
+  it("aSiteWhoseRingModelHasNoRingHasNone", () => {
+    // RRFS had no data for a site it was the ring model of: ECMWF was fetched without a ring.
+    const [f] = parseSiteForecasts({ ecmwf: fixtureSlice(GLENWOOD).ecmwf! }, recordedSites[0]!);
+    expect(seriesOf(f, "ecmwf")).toHaveLength(48);
+    expect(f!.ring).toBeUndefined();
+  });
+
+  it("theRingIsTheRingModelsWhenSeveralModelsCarryOne", () => {
+    const [f] = parseSiteForecasts(glenwoodWithBothRings(), recordedSites[0]!);
+    expect(f!.ring?.model).toBe("rrfs");
+    expect(zeroSign(f!.ring)).toEqual(zeroSign(parsed()[0]!.ring));
   });
 
   it("aSingleObjectBodyIsOneLocation", () => {
@@ -669,21 +714,23 @@ describe("OpenMeteoClient", () => {
     expect(Array.isArray(JSON.parse(RECORDED_OUTSIDE.levels))).toBe(false);
     const [f] = parseSiteForecasts({ ecmwf: RECORDED_OUTSIDE }, outside());
     expect(f!.launchID).toBe(outside()[0]!.id);
-    expect(f!.inRrfsArea).toBe(false);
-    expect(f!.ecmwf).toHaveLength(48);
-    expect(f!.ecmwf.every((h) => h.windMph !== undefined && h.precipMm !== undefined)).toBe(true);
-    expect(f!.ecmwf.every((h) => h.levels[700]?.windMph !== undefined)).toBe(true);
-    expect(f!.ecmwf[0]!.time.timeZoneId).toBe("America/Bogota");
+    expect(f!.series.rrfs).toBeUndefined();
+    expect(seriesOf(f!, "ecmwf")).toHaveLength(48);
+    expect(seriesOf(f!, "ecmwf").every((h) => h.windMph !== undefined && h.precipMm !== undefined)).toBe(true);
+    expect(seriesOf(f!, "ecmwf").every((h) => h.levels[700]?.windMph !== undefined)).toBe(true);
+    expect(seriesOf(f!, "ecmwf")[0]!.time.timeZoneId).toBe("America/Bogota");
     expect(f!.days).toHaveLength(2);
-    expect(f!.neighborCenter.ecmwf).toHaveLength(48);
-    expect(f!.rrfs).toEqual([]);
+    expect(f!.ring?.model).toBe("ecmwf");
+    expect(f!.ring?.center).toHaveLength(48);
   });
 
   it("fetchRoundTripWithStubTransport", async () => {
     const requested: string[] = [];
     const transport = bodiesTransport(recordedBodies(), requested);
     const result = await fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport });
-    expect(requested).toEqual(allRecordedURLs);
+    expect(requested).toEqual(loadURLs);
+    // The sites are in RRFS's area, so only RRFS's ring is asked for.
+    expect(requested).not.toContain(recordedURLs.ecmwf.neighbors);
     expect(result.forecasts).toHaveLength(3);
     // One slice per site, each parsing as the whole load does.
     expect(result.raw).toEqual(recordedIds.map(fixtureSlice));
@@ -701,40 +748,52 @@ describe("OpenMeteoClient", () => {
     expect(requested).toEqual([...bodies.keys()]);
     expect(result.raw).toEqual([fixtureSlice(outsideSite().id)]);
     expect(result.raw[0]).not.toHaveProperty("rrfs");
-    expect(result.forecasts.map((f) => [f.inRrfsArea, f.ecmwf.length, f.rrfs.length])).toEqual([[false, 48, 0]]);
+    expect(result.forecasts.map((f) => [f.series.rrfs, seriesOf(f, "ecmwf").length, f.ring?.model])).toEqual([
+      [undefined, 48, "ecmwf"],
+    ]);
   });
 
-  it("aMixedBatchAsksRRFSForTheSitesInItsAreaOnly", async () => {
-    // Out, in, out: the RRFS requests hold only the middle site, and each slice lands on its site.
+  it("aMixedBatchAsksRRFSForTheSitesInItsAreaOnlyAndEachModelForItsRingSites", async () => {
+    // Out, in, out: the RRFS requests hold only the middle site, ECMWF's neighbor request only the
+    // outer two (its ring sites), and each slice lands on its site.
     const sites = [outside(), recordedSites[0]!, outside().map((l) => ({ ...l, id: `${l.id}-again` }))];
-    const outsideECMWF = fixtureSlice(outsideSite().id).ecmwf;
+    const outsideECMWF = fixtureSlice(outsideSite().id).ecmwf!;
     const glenwood = fixtureSlice(GLENWOOD);
-    const join = (kind: keyof ModelRaw, parts: readonly ModelRaw[]): string =>
-      JSON.stringify(parts.flatMap((p) => JSON.parse(p[kind]) as unknown[]));
-    const ecmwfParts = [outsideECMWF, glenwood.ecmwf, outsideECMWF];
-    const ecmwfURLs = requestURLs("ecmwf", sites, RECORDED_DATES);
+    const join = (parts: readonly (string | undefined)[]): string =>
+      JSON.stringify(parts.flatMap((p) => JSON.parse(p ?? "") as unknown[]));
+    const ecmwfParts = [outsideECMWF, glenwood.ecmwf!, outsideECMWF];
+    const ecmwfURLs = {
+      surface: surfaceRequestURL("ecmwf", sites, RECORDED_DATES),
+      levels: levelsRequestURL("ecmwf", sites, RECORDED_DATES),
+      neighbors: neighborRequestURL("ecmwf", [sites[0]!, sites[2]!], RECORDED_DATES),
+    };
     const rrfsURLs = requestURLs("rrfs", [recordedSites[0]!], RECORDED_DATES);
-    const bodies = new Map(
-      KINDS.flatMap((kind) => [
-        [ecmwfURLs[kind], join(kind, ecmwfParts)],
-        [rrfsURLs[kind], glenwood.rrfs![kind]],
-      ]),
-    );
+    const bodies = new Map([
+      [ecmwfURLs.surface, join(ecmwfParts.map((p) => p.surface))],
+      [ecmwfURLs.levels, join(ecmwfParts.map((p) => p.levels))],
+      [ecmwfURLs.neighbors, join([outsideECMWF.neighbors, outsideECMWF.neighbors])],
+      ...KINDS.map((kind) => [rrfsURLs[kind], glenwood.rrfs![kind]!] as const),
+    ]);
     const requested: string[] = [];
     const result = await fetchForecasts(sites, { dates: RECORDED_DATES, transport: bodiesTransport(bodies, requested) });
     expect(requested).toEqual([...KINDS.map((k) => ecmwfURLs[k]), ...KINDS.map((k) => rrfsURLs[k])]);
     expect(queryParam(rrfsURLs.surface, "latitude")).toBe("39.5428");
     expect((queryParam(rrfsURLs.neighbors, "latitude") ?? "").split(",")).toHaveLength(5);
     expect((queryParam(ecmwfURLs.surface, "latitude") ?? "").split(",")).toEqual(["4.4763", "39.5428", "4.4763"]);
+    const ecmwfRing = (queryParam(ecmwfURLs.neighbors, "latitude") ?? "").split(",");
+    expect(ecmwfRing).toHaveLength(10);
+    expect([ecmwfRing[0], ecmwfRing[5]]).toEqual(["4.4763", "4.4763"]);
 
     expect(result.raw).toEqual([{ ecmwf: outsideECMWF }, glenwood, { ecmwf: outsideECMWF }]);
-    expect(result.forecasts.map((f) => [f.launchID, f.inRrfsArea, f.rrfs.length])).toEqual([
-      [sites[0]![0]!.id, false, 0],
-      [sites[1]![0]!.id, true, 48],
-      [sites[2]![0]!.id, false, 0],
+    expect(result.forecasts.map((f) => [f.launchID, f.series.rrfs?.length, f.ring?.model])).toEqual([
+      [sites[0]![0]!.id, undefined, "ecmwf"],
+      [sites[1]![0]!.id, 48, "rrfs"],
+      [sites[2]![0]!.id, undefined, "ecmwf"],
     ]);
     expect(zeroSign(result.forecasts[1])).toEqual(zeroSign(parsed()[0]));
-    expect(result.forecasts[0]!.ecmwf[0]!.time.timeZoneId).toBe("America/Bogota");
+    const [outsideParsed] = parseSiteForecasts({ ecmwf: RECORDED_OUTSIDE }, outside());
+    expect(zeroSign(result.forecasts[2]!.ring)).toEqual(zeroSign(outsideParsed!.ring));
+    expect(seriesOf(result.forecasts[0]!, "ecmwf")[0]!.time.timeZoneId).toBe("America/Bogota");
   });
 
   it("anRRFSResponseForTheWrongNumberOfLocationsIsUnexpectedShape", async () => {
@@ -752,13 +811,13 @@ describe("OpenMeteoClient", () => {
       return Promise.resolve({ status: 500, body: "" });
     };
     await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport, baseURL: "http://localhost:9/" }));
-    expect(requested).toHaveLength(6);
+    expect(requested).toHaveLength(loadURLs.length);
     expect(requested.every((u) => u.startsWith("http://localhost:9/v1/forecast?"))).toBe(true);
   });
 
   it("anyOneRequestFailingFailsTheFetch", async () => {
     const bodies = recordedBodies();
-    for (const failing of bodies.keys()) {
+    for (const failing of loadURLs) {
       const transport: Transport = (url) =>
         Promise.resolve(
           url === failing ? { status: 503, body: "busy" } : { status: 200, body: bodies.get(url) ?? "" },
@@ -801,7 +860,12 @@ describe("OpenMeteoClient", () => {
       const result = await fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport });
       expect(result.raw.every((slice) => !("rrfs" in slice))).toBe(true);
       expect(result.forecasts).toHaveLength(3);
-      expect(result.forecasts.map((f) => [f.inRrfsArea, f.rrfs.length])).toEqual([[false, 0], [false, 0], [false, 0]]);
+      // RRFS was their ring model, so they have no ring: no ECMWF ring request follows.
+      expect(result.forecasts.map((f) => [f.series.rrfs, f.ring])).toEqual([
+        [undefined, undefined],
+        [undefined, undefined],
+        [undefined, undefined],
+      ]);
       expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("3"));
     });
 
@@ -809,7 +873,8 @@ describe("OpenMeteoClient", () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const result = await fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: failing(allRRFS, noData) });
       expect(result.raw.every((slice) => !("rrfs" in slice))).toBe(true);
-      expect(result.forecasts.every((f) => !f.inRrfsArea && f.ecmwf.length > 0)).toBe(true);
+      expect(result.forecasts.every((f) => f.series.rrfs === undefined && f.ring === undefined)).toBe(true);
+      expect(result.forecasts.every((f) => seriesOf(f, "ecmwf").length > 0)).toBe(true);
     });
 
     it("noDataPlusAnotherRRFSFailureFails", async () => {
@@ -847,7 +912,7 @@ describe("OpenMeteoClient", () => {
         Promise.resolve(
           url === recordedURLs.rrfs.surface
             ? { status: 400, body: NO_DATA }
-            : url === recordedURLs.ecmwf.neighbors
+            : url === recordedURLs.ecmwf.levels
               ? { status: 429, body: "{}" }
               : { status: 200, body: bodies.get(url) ?? "" },
         );
@@ -859,7 +924,7 @@ describe("OpenMeteoClient", () => {
   it("anECMWFFailureFailsTheFetchWhenRRFSSucceeds", async () => {
     const bodies = recordedBodies();
     const transport: Transport = (url) =>
-      Promise.resolve(url === recordedURLs.ecmwf.neighbors ? { status: 502, body: "" } : { status: 200, body: bodies.get(url) ?? "" });
+      Promise.resolve(url === recordedURLs.ecmwf.levels ? { status: 502, body: "" } : { status: 200, body: bodies.get(url) ?? "" });
     const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
     expect(err.status).toBe(502);
   });
@@ -925,7 +990,7 @@ describe("OpenMeteoClient", () => {
     expect(err.status).toBe(429);
   });
 
-  it("a429OnAnRRFSRequestWinsAmongSix", async () => {
+  it("a429OnAnRRFSRequestWinsAmongTheBatchsRequests", async () => {
     const bodies = recordedBodies();
     const transport: Transport = (url) => {
       if (url === recordedURLs.ecmwf.surface) return Promise.resolve({ status: 503, body: "busy" });
@@ -940,7 +1005,7 @@ describe("OpenMeteoClient", () => {
     const bodies = recordedBodies();
     const transport: Transport = (url) => {
       if (url === recordedURLs.ecmwf.surface) return Promise.reject(new DOMException("x", "TimeoutError"));
-      if (url === recordedURLs.ecmwf.neighbors) return Promise.resolve({ status: 429, body: "" });
+      if (url === recordedURLs.ecmwf.levels) return Promise.resolve({ status: 429, body: "" });
       return Promise.resolve({ status: 200, body: bodies.get(url) ?? "" });
     };
     const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
@@ -955,9 +1020,9 @@ describe("OpenMeteoClient", () => {
     };
     const order = async (failures: [string, number][]) =>
       (await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: failing(new Map(failures)) }))).status;
-    expect(await order([[recordedURLs.ecmwf.neighbors, 502], [recordedURLs.ecmwf.levels, 503]])).toBe(503);
+    expect(await order([[recordedURLs.ecmwf.levels, 502], [recordedURLs.ecmwf.surface, 503]])).toBe(503);
     // ECMWF's requests come before RRFS's.
-    expect(await order([[recordedURLs.rrfs.surface, 504], [recordedURLs.ecmwf.neighbors, 502]])).toBe(502);
+    expect(await order([[recordedURLs.rrfs.surface, 504], [recordedURLs.ecmwf.levels, 502]])).toBe(502);
     expect(await order([[recordedURLs.rrfs.neighbors, 502], [recordedURLs.rrfs.surface, 504]])).toBe(504);
   });
 
@@ -977,7 +1042,9 @@ describe("OpenMeteoClient", () => {
         // Re-serializing writes the recording's -0 as 0, which is the same number.
         expect(JSON.parse(bodies.surface)).toEqual(zeroSign([(JSON.parse(RECORDED[model].surface) as unknown[])[i]]));
         expect(JSON.parse(bodies.levels)).toHaveLength(1);
-        expect(JSON.parse(bodies.neighbors)).toHaveLength(NEIGHBOR_POINTS_PER_SITE);
+        // Only RRFS, the recorded sites' ring model, has the ring.
+        if (model === "rrfs") expect(JSON.parse(bodies.neighbors ?? "")).toHaveLength(NEIGHBOR_POINTS_PER_SITE);
+        else expect(bodies).not.toHaveProperty("neighbors");
       }
     }
   });
@@ -993,28 +1060,28 @@ describe("OpenMeteoClient", () => {
         const el = raw("ecmwf", "levels")[li];
         const rs = raw("rrfs", "surface")[li];
         const rl = raw("rrfs", "levels")[li];
-        expect(f.ecmwf[i]!.blhM).toBe(at(es, "boundary_layer_height", i));
-        expect(f.ecmwf[i]!.windMph).toBe(at(es, "wind_speed_10m", i));
-        expect(f.ecmwf[i]!.levels[700]?.heightM).toBe(at(el, "geopotential_height_700hPa", i));
-        expect(f.ecmwf[i]!.levels[500]?.windDir).toBe(at(el, "wind_direction_500hPa", i));
-        expect(f.rrfs[i]!.gustMph).toBe(at(rs, "wind_gusts_10m", i));
-        expect(f.rrfs[i]!.levels[600]?.tempC).toBe(at(rl, "temperature_600hPa", i));
-        const ec = raw("ecmwf", "neighbors")[li * 5];
+        expect(seriesOf(f, "ecmwf")[i]!.blhM).toBe(at(es, "boundary_layer_height", i));
+        expect(seriesOf(f, "ecmwf")[i]!.windMph).toBe(at(es, "wind_speed_10m", i));
+        expect(seriesOf(f, "ecmwf")[i]!.levels[700]?.heightM).toBe(at(el, "geopotential_height_700hPa", i));
+        expect(seriesOf(f, "ecmwf")[i]!.levels[500]?.windDir).toBe(at(el, "wind_direction_500hPa", i));
+        expect(seriesOf(f, "rrfs")[i]!.gustMph).toBe(at(rs, "wind_gusts_10m", i));
+        expect(seriesOf(f, "rrfs")[i]!.levels[600]?.tempC).toBe(at(rl, "temperature_600hPa", i));
         const rc = raw("rrfs", "neighbors")[li * 5];
-        expect(f.neighborCenter.ecmwf[i]!.windMph).toBe(at(ec, "wind_speed_10m", i));
-        expect(f.neighborCenter.rrfs[i]!.windDir).toBe(at(rc, "wind_direction_10m", i));
-        f.neighbors.forEach((n, b) => {
-          expect(n.ecmwf[i]!.windMph).toBe(at(raw("ecmwf", "neighbors")[li * 5 + 1 + b], "wind_speed_10m", i));
-          expect(n.rrfs[i]!.windDir).toBe(at(raw("rrfs", "neighbors")[li * 5 + 1 + b], "wind_direction_10m", i));
+        expect(f.ring?.center[i]!.windMph).toBe(at(rc, "wind_speed_10m", i));
+        expect(f.ring?.center[i]!.windDir).toBe(at(rc, "wind_direction_10m", i));
+        expect(f.ring?.neighbors).toHaveLength(4);
+        f.ring?.neighbors.forEach((n, b) => {
+          expect(n.winds[i]!.windMph).toBe(at(raw("rrfs", "neighbors")[li * 5 + 1 + b], "wind_speed_10m", i));
+          expect(n.winds[i]!.windDir).toBe(at(raw("rrfs", "neighbors")[li * 5 + 1 + b], "wind_direction_10m", i));
         });
       }
     });
     // Launches genuinely differ, so a wrong index mapping could not pass by coincidence.
-    expect(forecasts[0]!.ecmwf[14]!.levels[700]?.heightM).not.toBe(
-      forecasts[1]!.ecmwf[14]!.levels[700]?.heightM,
+    expect(seriesOf(forecasts[0]!, "ecmwf")[14]!.levels[700]?.heightM).not.toBe(
+      seriesOf(forecasts[1]!, "ecmwf")[14]!.levels[700]?.heightM,
     );
     // And so do the models.
-    expect(forecasts[0]!.ecmwf.map((h) => h.windMph)).not.toEqual(forecasts[0]!.rrfs.map((h) => h.windMph));
+    expect(seriesOf(forecasts[0]!, "ecmwf").map((h) => h.windMph)).not.toEqual(seriesOf(forecasts[0]!, "rrfs").map((h) => h.windMph));
   });
 
   describe("layout of several sites", () => {
@@ -1066,7 +1133,7 @@ describe("OpenMeteoClient", () => {
         MODEL_NAMES.flatMap((model) => {
           const urls = requestURLs(model, sites, RECORDED_DATES);
           const raw = edit(modelBodies(model));
-          return KINDS.map((kind) => [urls[kind], raw[kind]] as const);
+          return KINDS.map((kind) => [urls[kind], raw[kind] ?? ""] as const);
         }),
       );
       return fetchForecasts(sites, { dates: RECORDED_DATES, transport: bodiesTransport(bodies) });
@@ -1079,15 +1146,18 @@ describe("OpenMeteoClient", () => {
         const { point, ring } = expected[i]!;
         for (const model of MODEL_NAMES) {
           const own = series(point, model);
-          expect(f[model].map((h) => h.tempC)).toEqual(own);
-          expect(f[model].map((h) => h.windMph)).toEqual(own);
-          expect(f[model].map((h) => h.levels[700]?.tempC)).toEqual(own);
-          expect(f[model].map((h) => h.levels[700]?.windMph)).toEqual(own);
-          expect(f.neighborCenter[model].map((h) => h.windMph)).toEqual(series(ring, model));
-          f.neighbors.forEach((n, k) => {
-            expect(n[model].map((h) => h.windMph)).toEqual(series(ring + 1 + k, model));
-          });
+          expect(seriesOf(f, model).map((h) => h.tempC)).toEqual(own);
+          expect(seriesOf(f, model).map((h) => h.windMph)).toEqual(own);
+          expect(seriesOf(f, model).map((h) => h.levels[700]?.tempC)).toEqual(own);
+          expect(seriesOf(f, model).map((h) => h.levels[700]?.windMph)).toEqual(own);
         }
+        // The sites are in RRFS's area, so the ring is RRFS's.
+        expect(f.ring?.model).toBe("rrfs");
+        expect(f.ring?.center.map((h) => h.windMph)).toEqual(series(ring, "rrfs"));
+        expect(f.ring?.neighbors).toHaveLength(4);
+        f.ring?.neighbors.forEach((n, k) => {
+          expect(n.winds.map((h) => h.windMph)).toEqual(series(ring + 1 + k, "rrfs"));
+        });
         expect(f.days.map((d) => [d.sunrise.epochMilliseconds, d.sunset.epochMilliseconds])).toEqual([
           [(point * 1000 + 1) * 1000, (point * 1000 + 2) * 1000],
         ]);
@@ -1098,12 +1168,12 @@ describe("OpenMeteoClient", () => {
       const { forecasts } = await load();
       // b/low is B's second point and b/top its first; A's launches share one point.
       const [, low, top, , upper, lower] = forecasts;
-      low!.ecmwf.forEach((h, i) => expect(h.time).toBe(top!.ecmwf[i]!.time));
-      low!.rrfs.forEach((h, i) => expect(h.time).toBe(top!.ecmwf[i]!.time));
-      expect(low!.neighbors[0]!.rrfs[1]!.time).toBe(top!.rrfs[1]!.time);
-      expect(upper!.ecmwf).toBe(lower!.ecmwf);
-      expect(upper!.rrfs).toBe(lower!.rrfs);
-      expect(upper!.ecmwf[0]!.time).not.toBe(top!.ecmwf[0]!.time);
+      seriesOf(low!, "ecmwf").forEach((h, i) => expect(h.time).toBe(seriesOf(top!, "ecmwf")[i]!.time));
+      seriesOf(low!, "rrfs").forEach((h, i) => expect(h.time).toBe(seriesOf(top!, "ecmwf")[i]!.time));
+      expect(low!.ring?.neighbors[0]!.winds[1]!.time).toBe(seriesOf(top!, "rrfs")[1]!.time);
+      expect(seriesOf(upper!, "ecmwf")).toBe(seriesOf(lower!, "ecmwf"));
+      expect(seriesOf(upper!, "rrfs")).toBe(seriesOf(lower!, "rrfs"));
+      expect(seriesOf(upper!, "ecmwf")[0]!.time).not.toBe(seriesOf(top!, "ecmwf")[0]!.time);
     });
 
     it("aPointInAnotherZoneKeepsItsOwnTimes", async () => {
@@ -1117,10 +1187,10 @@ describe("OpenMeteoClient", () => {
       };
       const { forecasts } = await load((raw) => ({ ...raw, surface: shift(raw.surface), levels: shift(raw.levels) }));
       const [, low, top] = forecasts;
-      expect(low!.ecmwf[0]!.time.toString()).toBe("2026-11-07T00:00:00-08:00[America/Los_Angeles]");
-      expect(low!.rrfs[0]!.time.toString()).toBe("2026-11-07T00:00:00-08:00[America/Los_Angeles]");
-      expect(low!.rrfs[0]!.time).toBe(low!.ecmwf[0]!.time);
-      expect(top!.ecmwf[0]!.time.toString()).toBe("2026-11-07T00:00:00-07:00[America/Denver]");
+      expect(seriesOf(low!, "ecmwf")[0]!.time.toString()).toBe("2026-11-07T00:00:00-08:00[America/Los_Angeles]");
+      expect(seriesOf(low!, "rrfs")[0]!.time.toString()).toBe("2026-11-07T00:00:00-08:00[America/Los_Angeles]");
+      expect(seriesOf(low!, "rrfs")[0]!.time).toBe(seriesOf(low!, "ecmwf")[0]!.time);
+      expect(seriesOf(top!, "ecmwf")[0]!.time.toString()).toBe("2026-11-07T00:00:00-07:00[America/Denver]");
       expect(low!.days[0]!.sunrise.timeZoneId).toBe("America/Los_Angeles");
     });
 
@@ -1151,9 +1221,10 @@ describe("OpenMeteoClient", () => {
 
     it("eachSitesSliceParsesLikeTheWholeLoad", async () => {
       const { forecasts, raw } = await load();
-      expect(raw.map((s) => (JSON.parse(s.ecmwf.surface) as unknown[]).length)).toEqual([1, 2, 1]);
+      expect(raw.map((s) => (JSON.parse(s.ecmwf!.surface) as unknown[]).length)).toEqual([1, 2, 1]);
       expect(raw.map((s) => (JSON.parse(s.rrfs!.levels) as unknown[]).length)).toEqual([1, 2, 1]);
-      expect(raw.map((s) => (JSON.parse(s.rrfs!.neighbors) as unknown[]).length)).toEqual([5, 5, 5]);
+      expect(raw.map((s) => (JSON.parse(s.rrfs!.neighbors ?? "") as unknown[]).length)).toEqual([5, 5, 5]);
+      expect(raw.every((s) => s.ecmwf !== undefined && !("neighbors" in s.ecmwf))).toBe(true);
       let start = 0;
       raw.forEach((slice, i) => {
         const own = sites[i]!;

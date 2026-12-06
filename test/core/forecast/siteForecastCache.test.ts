@@ -202,7 +202,6 @@ describe("SiteForecastCache", () => {
     ["a string ecmwf", entryWith({ ecmwf: "s" })],
     ["no surface", ecmwfWith({ levels: "l", neighbors: "n" })],
     ["no levels", ecmwfWith({ surface: "s", neighbors: "n" })],
-    ["no neighbors", ecmwfWith({ surface: "s", levels: "l" })],
     ["a non-string surface", ecmwfWith({ ...bodies, surface: 1 })],
     ["an array levels", ecmwfWith({ ...bodies, levels: [] })],
     ["a null neighbors", ecmwfWith({ ...bodies, neighbors: null })],
@@ -222,6 +221,16 @@ describe("SiteForecastCache", () => {
     // The bad entry is dropped at the next write; it never breaks eviction.
     snapshot.commit({ saves: [save("main:new")], used: [], now: ms(1) });
     expect(storedKeys(map)).toEqual(["main:good", "main:new"]);
+  });
+
+  it("aModelStoredWithoutARingRoundTrips", () => {
+    // Only a site's ring model is fetched with neighbors, so the others have none.
+    const map = new Map<string, string>();
+    const cache = createSiteForecastCache(mapStore(map));
+    const raw = { ecmwf: { surface: "S", levels: "L" }, rrfs: { surface: "RS", levels: "RL", neighbors: "RN" } };
+    cache.open().commit({ saves: [{ ...save("main:a"), raw }], used: [], now: ms(0) });
+    expect(cache.open().get("main:a", launches)?.raw).toEqual(raw);
+    expect(cache.open().get("main:a", launches)?.raw.ecmwf).not.toHaveProperty("neighbors");
   });
 
   it("aStoreWhoseGetThrowsReadsAsEmpty", () => {

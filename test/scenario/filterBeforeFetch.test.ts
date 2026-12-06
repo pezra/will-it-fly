@@ -163,8 +163,11 @@ function countingWeather(sites: readonly Site[]): { transport: Transport; fetche
   return { transport, fetched, urls };
 }
 
-/** The requests one batch of sites in RRFS's area sends: a surface, a levels and a neighbor request per model. */
-const BATCH_REQUESTS = 6;
+/**
+ * The requests one batch of sites in RRFS's area sends: a surface and a levels request per model, and
+ * a neighbor request for RRFS, their ring model.
+ */
+const BATCH_REQUESTS = 5;
 
 /** The `latitude=` values an Open-Meteo request asked for. */
 function latitudes(url: string): number[] {

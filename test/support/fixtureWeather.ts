@@ -6,7 +6,7 @@ import {
   surfaceRequestURL,
 } from "../../src/core/forecast/openMeteoClient";
 import type { ForecastDates, ForecastRaw, ModelRaw } from "../../src/core/forecast/openMeteoClient";
-import { MODEL_NAMES } from "../../src/core/forecast/forecastModels";
+import { MODEL_NAMES, ringModel } from "../../src/core/forecast/forecastModels";
 import type { ModelName } from "../../src/core/forecast/forecastModels";
 import { appSites } from "./catalog";
 import type { Launch, Site } from "../../src/core/sites/site";
@@ -33,7 +33,7 @@ export const LOS_TANQUES = "appi/roldanillo-los-tanques";
 export const RECORDED_DATES: ForecastDates = { start: date("2026-11-07"), end: date("2026-11-08") };
 
 /** Each model's recorded bodies for Glenwood, Crested Butte and Boulder, in that order. */
-export const RECORDED: Readonly<Record<ModelName, ModelRaw>> = {
+export const RECORDED: Readonly<Record<ModelName, Required<ModelRaw>>> = {
   ecmwf: { surface: ecmwfSurfaceJSON, levels: ecmwfLevelsJSON, neighbors: ecmwfNeighborsJSON },
   rrfs: { surface: rrfsSurfaceJSON, levels: rrfsLevelsJSON, neighbors: rrfsNeighborsJSON },
 };
@@ -42,14 +42,18 @@ export const RECORDED: Readonly<Record<ModelName, ModelRaw>> = {
  * ECMWF's recorded bodies for Los Tanques alone. Its surface and levels bodies are single objects, as
  * Open-Meteo answers a request for one location.
  */
-export const RECORDED_OUTSIDE: ModelRaw = {
+export const RECORDED_OUTSIDE: Required<ModelRaw> = {
   surface: outsideSurfaceJSON,
   levels: outsideLevelsJSON,
   neighbors: outsideNeighborsJSON,
 };
 
 /** A model's three request URLs for these sites. */
-export function requestURLs(model: ModelName, sites: readonly (readonly Launch[])[], dates: ForecastDates): ModelRaw {
+export function requestURLs(
+  model: ModelName,
+  sites: readonly (readonly Launch[])[],
+  dates: ForecastDates,
+): Required<ModelRaw> {
   return {
     surface: surfaceRequestURL(model, sites, dates),
     levels: levelsRequestURL(model, sites, dates),
@@ -121,26 +125,42 @@ function locationsOf(body: string): unknown[] {
   return Array.isArray(value) ? value : [value];
 }
 
-/** Site `i`'s slice of a recording's bodies. Every recorded site is one launch: one point and one ring. */
-function sliceOf(raw: ModelRaw, i: number): ModelRaw {
+/**
+ * Site `i`'s slice of a recording's bodies. Every recorded site is one launch: one point and one ring.
+ * The ring is kept only when `withRing`, as a load fetches it only for the site's ring model.
+ */
+function sliceOf(raw: ModelRaw, i: number, withRing: boolean): ModelRaw {
   const ring = 1 + 4;
-  return {
+  const slice: ModelRaw = {
     surface: JSON.stringify(locationsOf(raw.surface).slice(i, i + 1)),
     levels: JSON.stringify(locationsOf(raw.levels).slice(i, i + 1)),
-    neighbors: JSON.stringify(locationsOf(raw.neighbors).slice(i * ring, (i + 1) * ring)),
   };
+  if (withRing) {
+    if (raw.neighbors === undefined) throw new Error("a recording has no neighbor body");
+    slice.neighbors = JSON.stringify(locationsOf(raw.neighbors).slice(i * ring, (i + 1) * ring));
+  }
+  return slice;
 }
 
 const slices = new Map<string, ForecastRaw>(
-  RECORDINGS.flatMap(({ ids, bodies: { ecmwf, rrfs } }) =>
-    ids.map((id, i): [string, ForecastRaw] => {
-      if (ecmwf === undefined) throw new Error("a recording has no ECMWF bodies");
-      return [id, rrfs === undefined ? { ecmwf: sliceOf(ecmwf, i) } : { ecmwf: sliceOf(ecmwf, i), rrfs: sliceOf(rrfs, i) }];
-    }),
-  ),
+  RECORDINGS.flatMap(({ ids, bodies }) => {
+    const models = MODEL_NAMES.filter((model) => bodies[model] !== undefined);
+    const ring = ringModel(models);
+    return ids.map((id, i): [string, ForecastRaw] => {
+      const slice: ForecastRaw = {};
+      for (const model of models) {
+        const raw = bodies[model];
+        if (raw !== undefined) slice[model] = sliceOf(raw, i, model === ring);
+      }
+      return [id, slice];
+    });
+  }),
 );
 
-/** A fixture site's slice of the recorded responses: an open US site's, or Los Tanques'. */
+/**
+ * A fixture site's slice of the recorded responses, as a load returns it: an open US site's, or Los
+ * Tanques'. Only the site's ring model (see `ringModel`) has neighbors.
+ */
 export function fixtureSlice(id: string): ForecastRaw {
   const slice = slices.get(id);
   if (slice === undefined) throw new Error(`no recorded slice for ${id}`);
@@ -149,34 +169,44 @@ export function fixtureSlice(id: string): ForecastRaw {
 
 /**
  * Each model's recorded bodies for exactly these fixture sites, in this order: the sites' slices
- * joined, so any order of the same sites reads the same. A model none of the sites has is left out.
+ * joined, so any order of the same sites reads the same. The neighbor body joins only the rings of
+ * the sites whose ring model it is, and is absent when there are none. A model none of the sites has
+ * is left out.
  */
 export function fixtureBodies(ids: readonly string[]): Partial<Record<ModelName, ModelRaw>> {
   const result: Partial<Record<ModelName, ModelRaw>> = {};
   for (const model of MODEL_NAMES) {
     const modelSlices = ids.flatMap((id) => fixtureSlice(id)[model] ?? []);
     if (modelSlices.length === 0) continue;
-    const join = (kind: keyof ModelRaw): string =>
-      JSON.stringify(modelSlices.flatMap((slice) => locationsOf(slice[kind])));
-    result[model] = { surface: join("surface"), levels: join("levels"), neighbors: join("neighbors") };
+    const join = (bodies: readonly string[]): string => JSON.stringify(bodies.flatMap(locationsOf));
+    const bodies: ModelRaw = {
+      surface: join(modelSlices.map((slice) => slice.surface)),
+      levels: join(modelSlices.map((slice) => slice.levels)),
+    };
+    const rings = modelSlices.flatMap((slice) => slice.neighbors ?? []);
+    if (rings.length > 0) bodies.neighbors = join(rings);
+    result[model] = bodies;
   }
   return result;
 }
 
 /**
  * Serves the recorded bodies for the requests of exactly these sites (in this order), for any dates,
- * and returns undefined for any other URL: each model's three requests for the sites it is fetched
- * for (see `siteModels`). The bodies are served as recorded, so a request for other days gets the
- * recorded days.
+ * and returns undefined for any other URL: each model's surface and levels requests for the sites it
+ * is fetched for (see `siteModels`), and its neighbor request for the sites whose ring model it is
+ * (see `ringModel`). The bodies are served as recorded, so a request for other days gets the recorded
+ * days.
  */
 export function fixtureResponse(sites: readonly Site[], ids: readonly string[], url: string): string | undefined {
-  const launches = ids.map((id) => sites.find((s) => s.id === id)?.launches ?? []);
+  const launches = ids.map((id) => sites.find((s) => s.id === id)?.launches ?? []).filter((l) => l.length > 0);
   const request = withoutDates(url);
   for (const model of MODEL_NAMES) {
-    const modelSites = launches.filter((l) => l.length > 0 && siteModels(l).includes(model));
-    if (modelSites.length === 0) continue;
+    const modelSites = launches.filter((l) => siteModels(l).includes(model));
+    const ringSites = launches.filter((l) => ringModel(siteModels(l)) === model);
     for (const [kind, build] of REQUEST_URLS) {
-      if (request === withoutDates(build(model, modelSites, RECORDED_DATES))) return fixtureBodies(ids)[model]?.[kind];
+      const forSites = kind === "neighbors" ? ringSites : modelSites;
+      if (forSites.length === 0) continue;
+      if (request === withoutDates(build(model, forSites, RECORDED_DATES))) return fixtureBodies(ids)[model]?.[kind];
     }
   }
   return undefined;

@@ -62,3 +62,15 @@ export const FORECAST_MODELS: Readonly<Record<ModelName, ForecastModel>> = {
 export function modelOrder(chosen: ModelName): ModelName[] {
   return [chosen, ...MODEL_NAMES.filter((name) => name !== chosen)];
 }
+
+/**
+ * The model whose neighbor ring a site with `models` uses: the one with the finest grid, since the
+ * ring resolves winds 5 miles out. The first of equals wins. Undefined for no models.
+ */
+export function ringModel(models: readonly ModelName[]): ModelName | undefined {
+  let finest: ModelName | undefined;
+  for (const model of models) {
+    if (finest === undefined || FORECAST_MODELS[model].gridKm < FORECAST_MODELS[finest].gridKm) finest = model;
+  }
+  return finest;
+}

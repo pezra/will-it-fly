@@ -46,12 +46,9 @@ function forecast(parts: Partial<LaunchForecast>): LaunchForecast {
   return {
     launchID: launch.id,
     pointElevationFt: launch.elevationFt,
-    ecmwf: [],
-    rrfs: [],
-    neighborCenter: { ecmwf: [], rrfs: [] },
-    neighbors: [],
+    series: { ecmwf: [], rrfs: [] },
+    ring: undefined,
     days: [],
-    inRrfsArea: true,
     ...parts,
   };
 }
@@ -59,9 +56,9 @@ function forecast(parts: Partial<LaunchForecast>): LaunchForecast {
 describe("evaluateForecast", () => {
   it("measuresCloudBaseFromTheForecastPoint", () => {
     // The perfect hour's spread gives (20 - 5) * 125 = 1875 m. A point 300 m above the launch adds 300.
-    const own = evaluateForecast(site, launch, forecast({ ecmwf: [hour(0)] }), "ecmwf");
+    const own = evaluateForecast(site, launch, forecast({ series: { ecmwf: [hour(0)], rrfs: [] } }), "ecmwf");
     expect(own.ecmwf[0]?.cloudBaseM).toBeCloseTo(1875, 9);
-    const higher = forecast({ ecmwf: [hour(0)], pointElevationFt: launch.elevationFt + 300 / METERS_PER_FOOT });
+    const higher = forecast({ series: { ecmwf: [hour(0)], rrfs: [] }, pointElevationFt: launch.elevationFt + 300 / METERS_PER_FOOT });
     const shared = evaluateForecast(site, launch, higher, "ecmwf");
     expect(shared.ecmwf[0]?.cloudBaseM).toBeCloseTo(2175, 9);
   });
@@ -70,8 +67,7 @@ describe("evaluateForecast", () => {
     // RRFS has no hour 1, and storms at hour 2. By index, RRFS[1] (hour 2) would pair with ECMWF
     // hour 1, and ECMWF hour 0 would see hour 2's rain as its "next".
     const f = forecast({
-      ecmwf: [0, 1, 2, 3].map(hour),
-      rrfs: [hour(0), stormHour(2), hour(3)],
+      series: { ecmwf: [0, 1, 2, 3].map(hour), rrfs: [hour(0), stormHour(2), hour(3)] },
     });
     const { ecmwf, rrfs } = evaluateForecast(site, launch, f, "ecmwf");
     expect(iso(ecmwf.map((r) => r.time))).toEqual(iso([t(0), t(1), t(2), t(3)]));
@@ -81,7 +77,7 @@ describe("evaluateForecast", () => {
 
   it("runsTheStormLookaheadByTimeAcrossAGap", () => {
     // RRFS has no hour 1. The storm at hour 2 is two hours after hour 0, so hour 0 is warned.
-    const f = forecast({ rrfs: [hour(0), stormHour(2), hour(3)] });
+    const f = forecast({ series: { ecmwf: [], rrfs: [hour(0), stormHour(2), hour(3)] } });
     const { rrfs } = evaluateForecast(site, launch, f, "ecmwf");
     expect(iso(rrfs.map((r) => r.time))).toEqual(iso([t(0), t(2), t(3)]));
     expect(rrfs.map((r) => r.call)).toEqual(["flyable", "noGo", "good"]);
@@ -92,13 +88,13 @@ describe("evaluateForecast", () => {
 
   it("aGapDoesNotMakeADistantStormLookAdjacent", () => {
     // The storm is three hours after hour 0 (look-ahead is two), though it is the next result.
-    const f = forecast({ rrfs: [hour(0), stormHour(3)] });
+    const f = forecast({ series: { ecmwf: [], rrfs: [hour(0), stormHour(3)] } });
     const { rrfs } = evaluateForecast(site, launch, f, "ecmwf");
     expect(rrfs.map((r) => r.call)).toEqual(["good", "noGo"]);
   });
 
   it("appliesTheStormLookaheadWithinAStretch", () => {
-    const f = forecast({ ecmwf: [hour(0), hour(1), stormHour(2)] });
+    const f = forecast({ series: { ecmwf: [hour(0), hour(1), stormHour(2)], rrfs: [] } });
     const { ecmwf } = evaluateForecast(site, launch, f, "ecmwf");
     // Hour 1 is already a no-go (precipitation is the max of the hour and the next), hour 2 is the storm.
     expect(ecmwf.map((r) => r.call)).toEqual(["flyable", "noGo", "noGo"]);
@@ -109,19 +105,22 @@ describe("evaluateForecast", () => {
     // The east neighbor disagrees violently at hour 2 only, and its series is in reverse order.
     const east = [3, 2, 1, 0].map((k) => (k === 2 ? wind(k, 15, 90) : wind(k, 10, 270)));
     const f = forecast({
-      ecmwf: [0, 1, 2, 3].map(hour),
-      neighborCenter: { ecmwf: calm([0, 1, 2, 3]), rrfs: [] },
-      neighbors: [
-        { bearingDeg: 0, ecmwf: calm([0, 1, 2, 3]), rrfs: [] },
-        { bearingDeg: 90, ecmwf: east, rrfs: [] },
-      ],
+      series: { ecmwf: [0, 1, 2, 3].map(hour), rrfs: [] },
+      ring: {
+        model: "ecmwf",
+        center: calm([0, 1, 2, 3]),
+        neighbors: [
+          { bearingDeg: 0, winds: calm([0, 1, 2, 3]) },
+          { bearingDeg: 90, winds: east },
+        ],
+      },
     });
     const { ecmwf } = evaluateForecast(site, launch, f, "ecmwf");
     expect(ecmwf.map((r) => kinds(r).includes("neighborWindStrong"))).toEqual([false, false, true, false]);
   });
 
   it("sortsUnorderedInputAndEvaluatesEveryHour", () => {
-    const f = forecast({ ecmwf: [hour(2), hour(0), hour(1)] });
+    const f = forecast({ series: { ecmwf: [hour(2), hour(0), hour(1)], rrfs: [] } });
     const { ecmwf, rrfs } = evaluateForecast(site, launch, f, "ecmwf");
     expect(iso(ecmwf.map((r) => r.time))).toEqual(iso([t(0), t(1), t(2)]));
     expect(rrfs).toEqual([]);
@@ -132,22 +131,22 @@ describe("evaluateLaunch", () => {
   const day = { sunrise: t(0).subtract({ minutes: 30 }), sunset: t(4) };
 
   it("joinsEachDaylightHourWithBothModelsByTime", () => {
-    const f = forecast({ ecmwf: [0, 1, 2, 3, 4].map(hour), rrfs: [0, 2, 3, 4].map(hour), days: [day] });
+    const f = forecast({ series: { ecmwf: [0, 1, 2, 3, 4].map(hour), rrfs: [0, 2, 3, 4].map(hour) }, days: [day] });
     const e = evaluateLaunch(site, launch, f, t(0).toPlainDate(), t(0).toInstant(), "ecmwf");
     const { ecmwf, rrfs } = evaluateForecast(site, launch, f, "ecmwf");
     expect(e.model).toBe("ecmwf");
     expect(e.fellBack).toBeUndefined();
     expect(iso(e.daylight.map((row) => row.time))).toEqual(iso([t(0), t(1), t(2), t(3)]));
     expect(e.daylight.map((row) => row.primary.result)).toEqual(ecmwf.slice(0, 4));
-    expect(e.daylight.map((row) => row.primary.hour)).toEqual(f.ecmwf.slice(0, 4));
+    expect(e.daylight.map((row) => row.primary.hour)).toEqual(f.series.ecmwf?.slice(0, 4));
     expect(iso(e.daylight.map((row) => row.check?.result.time))).toEqual(iso([t(0), undefined, t(2), t(3)]));
-    expect(e.daylight.map((row) => row.check?.hour)).toEqual([f.rrfs[0], undefined, f.rrfs[1], f.rrfs[2]]);
+    expect(e.daylight.map((row) => row.check?.hour)).toEqual([f.series.rrfs?.[0], undefined, f.series.rrfs?.[1], f.series.rrfs?.[2]]);
     expect(e.window).toBeDefined();
     expectSameWindow(e.window, findBestWindow(ecmwf.slice(0, 4), byTime(rrfs)));
   });
 
   it("hasNoDaylightOrWindowWhenTheDayIsNotCovered", () => {
-    const f = forecast({ ecmwf: [0, 1].map(hour), days: [] });
+    const f = forecast({ series: { ecmwf: [0, 1].map(hour), rrfs: [] }, days: [] });
     for (const model of ["ecmwf", "rrfs"] as const) {
       const e = evaluateLaunch(site, launch, f, t(0).toPlainDate(), t(0).toInstant(), model);
       expect(e.model).toBe(model);
@@ -163,7 +162,7 @@ describe("evaluateLaunch", () => {
     const sunrise = zdt("2026-01-15T07:30Z", LA);
     const winterHour = (k: number): ModelHour => perfectHour(zdt("2026-01-15T08:00Z", LA).add({ hours: k })).build();
     const laForecast = forecast({
-      ecmwf: [0, 1, 2, 3].map(winterHour),
+      series: { ecmwf: [0, 1, 2, 3].map(winterHour), rrfs: [] },
       days: [{ sunrise, sunset: zdt("2026-01-15T17:00Z", LA) }],
     });
 
@@ -185,7 +184,7 @@ describe("evaluateLaunch", () => {
       const storm = perfectHour(zdt("2026-01-15T11:00Z", LA))
         .with((h) => ((h.precipMm = 2), (h.capeJkg = 500)))
         .build();
-      const f = { ...laForecast, ecmwf: [0, 1, 2].map(winterHour).concat([storm]) };
+      const f = { ...laForecast, series: { ...laForecast.series, ecmwf: [0, 1, 2].map(winterHour).concat([storm]) } };
       const { ecmwf } = evaluateForecast(site, launch, f, "ecmwf");
       // The precipitation at 11:00Z also makes 10:00Z convective. That's 02:00 in Los Angeles and
       // 03:00 in Denver. Hour 1 (09:00Z) looks ahead to it.
@@ -215,7 +214,7 @@ describe("evaluateLaunch with RRFS primary", () => {
 
   it("usesRRFSForTheCallsAndTheWindowWithECMWFAsTheCheck", () => {
     // ECMWF is stronger, so its hours score differently, but within the agreement limit.
-    const f = forecast({ ecmwf: range(0, 3).map((k) => windy(k, 14)), rrfs: range(0, 3).map(hour), days: [day] });
+    const f = forecast({ series: { ecmwf: range(0, 3).map((k) => windy(k, 14)), rrfs: range(0, 3).map(hour) }, days: [day] });
     const e = evaluateLaunch(site, launch, f, key, t(0).toInstant(), "rrfs");
     const { ecmwf, rrfs } = evaluateForecast(site, launch, f, "rrfs");
     expect(rrfs[0]?.score).not.toBe(ecmwf[0]?.score);
@@ -223,9 +222,9 @@ describe("evaluateLaunch with RRFS primary", () => {
     expect(e.fellBack).toBeUndefined();
     expect(iso(e.daylight.map((row) => row.time))).toEqual(iso(rrfs.map((r) => r.time)));
     expect(e.daylight.map((row) => row.primary.result)).toEqual(rrfs);
-    expect(e.daylight.map((row) => row.primary.hour)).toEqual(f.rrfs);
+    expect(e.daylight.map((row) => row.primary.hour)).toEqual(f.series.rrfs);
     expect(e.daylight.map((row) => row.check?.result)).toEqual(ecmwf);
-    expect(e.daylight.map((row) => row.check?.hour)).toEqual(f.ecmwf);
+    expect(e.daylight.map((row) => row.check?.hour)).toEqual(f.series.ecmwf);
     expect(e.window?.hours).toEqual(rrfs);
     expectSameWindow(e.window, findBestWindow(rrfs, byTime(ecmwf)));
   });
@@ -234,12 +233,12 @@ describe("evaluateLaunch with RRFS primary", () => {
     // ECMWF is 6 mph stronger at hours 0 and 1 (over the 5 mph limit): 2 of 4 agree, medium.
     // Checking RRFS against itself would give high.
     const rrfs = range(0, 3).map(hour);
-    const disagreeing = forecast({ ecmwf: [windy(0, 16), windy(1, 16), hour(2), hour(3)], rrfs, days: [day] });
+    const disagreeing = forecast({ series: { ecmwf: [windy(0, 16), windy(1, 16), hour(2), hour(3)], rrfs }, days: [day] });
     const e = evaluateLaunch(site, launch, disagreeing, key, t(0).toInstant(), "rrfs");
     expect(e.window?.hours).toEqual(evaluateForecast(site, launch, disagreeing, "rrfs").rrfs);
     expect(e.window?.confidence).toBe("medium");
 
-    const agreeing = forecast({ ecmwf: range(0, 3).map(hour), rrfs, days: [day] });
+    const agreeing = forecast({ series: { ecmwf: range(0, 3).map(hour), rrfs }, days: [day] });
     expect(evaluateLaunch(site, launch, agreeing, key, t(0).toInstant(), "rrfs").window?.confidence).toBe("high");
   });
 
@@ -249,7 +248,7 @@ describe("evaluateLaunch with RRFS primary", () => {
       if (k < covered) return [k === 2 ? stormHour(k) : hour(k)];
       return uncovered === "absent" ? [] : [noDataHour(k)];
     });
-    return forecast({ ecmwf: range(0, 11).map(hour), rrfs, days: [longDay] });
+    return forecast({ series: { ecmwf: range(0, 11).map(hour), rrfs }, days: [longDay] });
   }
 
   for (const uncovered of ["absent", "noData"] as const) {
@@ -274,7 +273,7 @@ describe("evaluateLaunch with RRFS primary", () => {
   }
 
   it("fallsBackWithNoRRFS", () => {
-    const f = forecast({ ecmwf: range(0, 11).map(hour), rrfs: [], days: [longDay] });
+    const f = forecast({ series: { ecmwf: range(0, 11).map(hour), rrfs: [] }, days: [longDay] });
     const e = evaluateLaunch(site, launch, f, key, t(0).toInstant(), "rrfs");
     expect(e.model).toBe("ecmwf");
     expect(e.fellBack).toBe("range");
@@ -284,7 +283,7 @@ describe("evaluateLaunch with RRFS primary", () => {
     // A November day: sunrise 06:45, sunset 16:52, so the window hours are 07:00 to 16:00 (10).
     // RRFS runs out after 11:00: 5 of 10, under three quarters. t(0) is noon.
     const november = { sunrise: t(-5).subtract({ minutes: 15 }), sunset: t(4).add({ minutes: 52 }) };
-    const f = forecast({ ecmwf: range(-6, 5).map(hour), rrfs: range(-6, -1).map(hour), days: [november] });
+    const f = forecast({ series: { ecmwf: range(-6, 5).map(hour), rrfs: range(-6, -1).map(hour) }, days: [november] });
     const e = evaluateLaunch(site, launch, f, key, t(-6).toInstant(), "rrfs");
     expect(iso(e.daylight.map((row) => row.time))).toEqual(iso(range(-5, 4).map(t)));
     expect([formatHour(t(-5)), formatHour(t(-1)), formatHour(t(4))]).toEqual([
@@ -298,21 +297,21 @@ describe("evaluateLaunch with RRFS primary", () => {
 
   it("todayCountsOnlyTheHoursFromNow", () => {
     // RRFS has only hours 9 to 11, 3 of the day's 12 but all of the 3 left from now.
-    const f = forecast({ ecmwf: range(0, 11).map(hour), rrfs: range(9, 11).map(hour), days: [longDay] });
+    const f = forecast({ series: { ecmwf: range(0, 11).map(hour), rrfs: range(9, 11).map(hour) }, days: [longDay] });
     const e = evaluateLaunch(site, launch, f, key, t(9).add({ minutes: 30 }).toInstant(), "rrfs");
     expect(e.model).toBe("rrfs");
     expect(e.fellBack).toBeUndefined();
     expect(iso(e.daylight.map((row) => row.time))).toEqual(iso([t(9), t(10), t(11)]));
 
     // A morning that's over doesn't count for RRFS either: 0 of the 3 hours left.
-    const morning = forecast({ ecmwf: range(0, 11).map(hour), rrfs: range(0, 2).map(hour), days: [longDay] });
+    const morning = forecast({ series: { ecmwf: range(0, 11).map(hour), rrfs: range(0, 2).map(hour) }, days: [longDay] });
     const m = evaluateLaunch(site, launch, morning, key, t(9).add({ minutes: 30 }).toInstant(), "rrfs");
     expect(m.model).toBe("ecmwf");
     expect(m.fellBack).toBe("range");
   });
 
   it("keepsRRFSWithNoWindowHoursLeft", () => {
-    const f = forecast({ ecmwf: range(0, 11).map(hour), rrfs: [], days: [longDay] });
+    const f = forecast({ series: { ecmwf: range(0, 11).map(hour), rrfs: [] }, days: [longDay] });
     const e = evaluateLaunch(site, launch, f, key, t(12).add({ minutes: 1 }).toInstant(), "rrfs");
     expect(e.model).toBe("rrfs");
     expect(e.fellBack).toBeUndefined();
@@ -321,7 +320,7 @@ describe("evaluateLaunch with RRFS primary", () => {
   });
 
   describe("outside RRFS's area", () => {
-    const outside = () => forecast({ ecmwf: range(0, 11).map(hour), rrfs: [], days: [longDay], inRrfsArea: false });
+    const outside = () => forecast({ series: { ecmwf: range(0, 11).map(hour) }, days: [longDay] });
 
     it("fallsBackToECMWFForTheAreaWhenRRFSIsAskedFor", () => {
       const f = outside();
@@ -340,7 +339,7 @@ describe("evaluateLaunch with RRFS primary", () => {
     });
 
     it("saysAreaEvenWhenTheForecastHasNoDayForTheRequestedDate", () => {
-      const noDays = forecast({ ecmwf: range(0, 11).map(hour), rrfs: [], days: [], inRrfsArea: false });
+      const noDays = forecast({ series: { ecmwf: range(0, 11).map(hour) }, days: [] });
       const e = evaluateLaunch(site, launch, noDays, key, t(0).toInstant(), "rrfs");
       expect(e.model).toBe("ecmwf");
       expect(e.fellBack).toBe("area");
@@ -357,8 +356,10 @@ describe("evaluateLaunch with RRFS primary", () => {
 describe("the other model sees storms", () => {
   // ECMWF rains at hour 1 and RRFS at hour 4.
   const f = forecast({
-    ecmwf: [hour(0), stormHour(1), hour(2), hour(3), hour(4), hour(5)],
-    rrfs: [hour(0), hour(1), hour(2), hour(3), stormHour(4), hour(5)],
+    series: {
+      ecmwf: [hour(0), stormHour(1), hour(2), hour(3), hour(4), hour(5)],
+      rrfs: [hour(0), hour(1), hour(2), hour(3), stormHour(4), hour(5)],
+    },
   });
   const has = (results: HourResult[], kind: ReasonKind): boolean => results.some((r) => kinds(r).includes(kind));
 

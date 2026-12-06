@@ -14,9 +14,8 @@ import type {
   HourCall,
   HourContext,
   HourResult,
-  NeighborPointSample,
-  NeighborSample,
   ReasonKind,
+  RingSample,
 } from "../../../src/core/scoring/hourEvaluator";
 import { daylightHours, findBestWindow, windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
@@ -69,15 +68,13 @@ function nw(windMph: number | undefined, windDir: number | undefined): NeighborW
   return { time: REFERENCE_TIME, windMph, windDir };
 }
 
-/** The center and all four neighbors at 10 mph from `dirDeg` (270 by default), for both models. */
-function calmNeighbors(dirDeg = 270): { center: NeighborSample; points: NeighborPointSample[] } {
+type RingPoint = RingSample["neighbors"][number];
+
+/** The center and all four neighbors at 10 mph from `dirDeg` (270 by default). */
+function calmNeighbors(dirDeg = 270): { center: NeighborWind; points: RingPoint[] } {
   return {
-    center: { ecmwf: nw(10, dirDeg), rrfs: nw(10, dirDeg) },
-    points: [0, 90, 180, 270].map((bearingDeg) => ({
-      bearingDeg,
-      ecmwf: nw(10, dirDeg),
-      rrfs: nw(10, dirDeg),
-    })),
+    center: nw(10, dirDeg),
+    points: [0, 90, 180, 270].map((bearingDeg) => ({ bearingDeg, wind: nw(10, dirDeg) })),
   };
 }
 
@@ -93,9 +90,14 @@ interface CtxOptions {
   next?: HourBuilder | ModelHour | undefined;
   /** The last hour: no next hour at all. */
   last?: boolean;
-  other?: HourContext["other"];
-  neighborCenter?: NeighborSample;
-  neighbors?: NeighborPointSample[];
+  check?: HourContext["check"];
+  /** The ring's model, RRFS by default. */
+  ringModel?: "ecmwf" | "rrfs";
+  /** The ring's center wind; calm from 270 when not given. */
+  neighborCenter?: NeighborWind | undefined;
+  neighbors?: RingPoint[];
+  /** The site has no ring at all. */
+  noRing?: boolean;
   launch?: Launch;
   /** The forecast point's height above the launch, 0 when the launch is its own point. */
   pointAboveLaunchM?: number;
@@ -116,9 +118,15 @@ function ctx(o: CtxOptions = {}): HourContext {
     model: o.model ?? "ecmwf",
     hour,
     next: o.last === true ? undefined : built(o.next ?? perfectHour(hour.time.add({ hours: 1 }))),
-    other: o.other,
-    neighborCenter: o.neighborCenter ?? nb.center,
-    neighbors: o.neighbors ?? nb.points,
+    check: o.check,
+    ring:
+      o.noRing === true
+        ? undefined
+        : {
+            model: o.ringModel ?? "rrfs",
+            center: "neighborCenter" in o ? o.neighborCenter : nb.center,
+            neighbors: o.neighbors ?? nb.points,
+          },
     launch,
     pointAboveLaunchM: o.pointAboveLaunchM ?? 0,
     site: makeSite(launch, o.siteLimits, o.site),
@@ -138,26 +146,18 @@ function nextWith(change: (h: ModelHour) => void): HourBuilder {
   return perfectHour(REFERENCE_TIME.add({ hours: 1 })).with(change);
 }
 
-/** Neighbors all calm except `model`'s at the bearings given (a bearing given with an undefined wind has none). */
-function neighborsWith(
-  model: "ecmwf" | "rrfs",
-  winds: Record<number, NeighborWind | undefined>,
-): NeighborPointSample[] {
-  return calmNeighbors().points.map((p) => (p.bearingDeg in winds ? { ...p, [model]: winds[p.bearingDeg] } : p));
+/** Neighbors all calm except at the bearings given (a bearing given with an undefined wind has none). */
+function neighborsWith(winds: Record<number, NeighborWind | undefined>): RingPoint[] {
+  return calmNeighbors().points.map((p) => (p.bearingDeg in winds ? { ...p, wind: winds[p.bearingDeg] } : p));
 }
 
-/** RRFS neighbors all calm except the one at `bearing`. */
-function rrfsNeighborAt(bearing: number, wind: NeighborWind | undefined): NeighborPointSample[] {
-  return neighborsWith("rrfs", { [bearing]: wind });
+/** Neighbors all calm except the one at `bearing`. */
+function neighborAt(bearing: number, wind: NeighborWind | undefined): RingPoint[] {
+  return neighborsWith({ [bearing]: wind });
 }
 
-/** ECMWF neighbors all calm except the one at `bearing`. */
-function ecmwfNeighborAt(bearing: number, wind: NeighborWind | undefined): NeighborPointSample[] {
-  return neighborsWith("ecmwf", { [bearing]: wind });
-}
-
-/** A 3 mph center on both models, under the inconsistency rule's minimum, so only the off-direction rule applies. */
-const QUIET_CENTER: NeighborSample = { ecmwf: nw(3, 270), rrfs: nw(3, 270) };
+/** A 3 mph center, under the inconsistency rule's minimum, so only the off-direction rule applies. */
+const QUIET_CENTER = nw(3, 270);
 
 const PERFECT = evaluateHour(ctx());
 
@@ -234,12 +234,12 @@ describe("no-go rules", () => {
     ["strong aloft", { hour: perfectHour().level(700, (l) => (l.windMph = 40)) }, "strongAloft"],
     [
       "neighbor strong",
-      { launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(12, 0)) },
+      { launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(12, 0)) },
       "neighborWindStrong",
     ],
     [
       "neighbor off direction strong",
-      { neighborCenter: QUIET_CENTER, neighbors: rrfsNeighborAt(180, nw(12, 0)) },
+      { neighborCenter: QUIET_CENTER, neighbors: neighborAt(180, nw(12, 0)) },
       "neighborOffDirectionStrong",
     ],
   ];
@@ -264,22 +264,22 @@ describe("caution rules", () => {
     ["low cloud cover", { hour: hourWith((h) => (h.lowCloudPct = 80)) }, "lowCloud"],
     [
       "neighbor",
-      { launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(8, 350)) },
+      { launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(8, 350)) },
       "neighborWind",
     ],
     [
       "neighbor off direction",
-      { neighborCenter: QUIET_CENTER, neighbors: rrfsNeighborAt(180, nw(8, 320)) },
+      { neighborCenter: QUIET_CENTER, neighbors: neighborAt(180, nw(8, 320)) },
       "neighborOffDirection",
     ],
     [
       "RRFS sees storms",
-      { other: { hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
+      { check: { model: "rrfs", hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
       "rrfsSeesStorms",
     ],
     [
       "ECMWF sees storms",
-      { model: "rrfs", other: { hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
+      { model: "rrfs", check: { model: "ecmwf", hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
       "ecmwfSeesStorms",
     ],
   ];
@@ -606,41 +606,41 @@ describe("boundaries", () => {
   // direction and the off-direction rule never fires.
 
   it("neighbor 60 / 61 degrees (neighbor < 10 mph)", () => {
-    expect(evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(9.9, 330)) }).call).toBe("good");
-    const r = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(9.9, 331)) });
+    expect(evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(9.9, 330)) }).call).toBe("good");
+    const r = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(9.9, 331)) });
     expect(r.call).toBe("flyable");
     expect(kinds(r)).toContain("neighborWind");
   });
 
   it("neighbor 90 / 91 degrees (neighbor < 10 mph)", () => {
-    const at90 = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(9.9, 0)) });
+    const at90 = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(9.9, 0)) });
     expect(at90.call).toBe("flyable");
     expect(kinds(at90)).toContain("neighborWind");
-    const at91 = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(9.9, 1)) });
+    const at91 = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(9.9, 1)) });
     expect(at91.call).toBe("noGo");
     expect(kinds(at91)).toContain("neighborWindStrong");
     expect(kinds(at91)).not.toContain("neighborWind");
   });
 
   it("neighbor 9.9 / 10 mph at 61 degrees", () => {
-    expect(kinds(evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(9.9, 331)) }))).toContain(
+    expect(kinds(evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(9.9, 331)) }))).toContain(
       "neighborWind",
     );
-    const r = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(10, 331)) });
+    const r = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(10, 331)) });
     expect(r.call).toBe("noGo");
     expect(kinds(r)).toContain("neighborWindStrong");
   });
 
   it("neighbor 4.9 / 5 mph minimum, on both sides", () => {
-    expect(evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(4.9, 90)) }).call).toBe("good");
-    expect(evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(5, 90)) }).call).toBe("noGo");
-    const weakCenter: NeighborSample = { ecmwf: nw(10, 270), rrfs: nw(4.9, 270) };
+    expect(evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(4.9, 90)) }).call).toBe("good");
+    expect(evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(5, 90)) }).call).toBe("noGo");
+    const weakCenter = nw(4.9, 270);
     expect(
-      evalWith({ launch: ANY_DIRECTION_LAUNCH, neighborCenter: weakCenter, neighbors: rrfsNeighborAt(180, nw(12, 90)) }).call,
+      evalWith({ launch: ANY_DIRECTION_LAUNCH, neighborCenter: weakCenter, neighbors: neighborAt(180, nw(12, 90)) }).call,
     ).toBe("good");
-    const minCenter: NeighborSample = { ecmwf: nw(10, 270), rrfs: nw(5, 270) };
+    const minCenter = nw(5, 270);
     expect(
-      evalWith({ launch: ANY_DIRECTION_LAUNCH, neighborCenter: minCenter, neighbors: rrfsNeighborAt(180, nw(12, 90)) }).call,
+      evalWith({ launch: ANY_DIRECTION_LAUNCH, neighborCenter: minCenter, neighbors: neighborAt(180, nw(12, 90)) }).call,
     ).toBe("noGo");
   });
 
@@ -957,71 +957,53 @@ describe("high gusts warning", () => {
 });
 
 describe("neighbor check, mixed cases", () => {
-  it("uses RRFS when its center and a neighbor are present", () => {
-    const neighbors = calmNeighbors().points.map((p) =>
-      p.bearingDeg === 180 ? { ...p, rrfs: nw(12, 0), ecmwf: nw(10, 270) } : p,
-    );
-    const r = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors });
+  it("reads the site's ring and names its model", () => {
+    const r = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(12, 0)) });
     expect(r.call).toBe("noGo");
     const reason = r.reasons.find((x) => x.kind === "neighborWindStrong");
     expect(reason?.text).toContain("5 mi S: N 12 mph (RRFS)");
+    const ecmwf = evalWith({ launch: ANY_DIRECTION_LAUNCH, ringModel: "ecmwf", neighbors: neighborAt(180, nw(12, 0)) });
+    expect(ecmwf.reasons.find((x) => x.kind === "neighborWindStrong")?.text).toContain("5 mi S: N 12 mph (ECMWF)");
   });
 
-  it("uses RRFS even when ECMWF disagrees and RRFS is calm", () => {
-    const neighbors = calmNeighbors().points.map((p) =>
-      p.bearingDeg === 180 ? { ...p, ecmwf: nw(12, 0) } : p,
-    );
-    expect(evalWith({ neighbors }).call).toBe("good");
+  it("is n/a when the ring's center wind is undefined", () => {
+    const r = evalWith({ neighborCenter: nw(undefined, 270), neighbors: neighborAt(90, nw(12, 0)) });
+    expect(kinds(r)).toContain("neighborUnavailable");
+    expect(kinds(r)).not.toContain("neighborWindStrong");
+    expect(r.call).toBe("good");
   });
 
-  it("falls back to ECMWF when the RRFS center wind is undefined", () => {
-    const neighbors = calmNeighbors().points.map((p) =>
-      p.bearingDeg === 90 ? { ...p, ecmwf: nw(12, 0), rrfs: nw(12, 180) } : p,
-    );
-    const center: NeighborSample = { ecmwf: nw(10, 270), rrfs: nw(undefined, 270) };
-    const r = evalWith({ neighborCenter: center, neighbors });
-    const reason = r.reasons.find((x) => x.kind === "neighborWindStrong");
-    expect(reason?.text).toContain("5 mi E: N 12 mph (ECMWF)");
-  });
-
-  it("falls back to ECMWF when every RRFS neighbor is undefined", () => {
-    const neighbors = calmNeighbors().points.map((p) => ({
-      ...p,
-      rrfs: undefined,
-      ecmwf: p.bearingDeg === 0 ? nw(8, 350) : p.ecmwf,
-    }));
+  it("is n/a when every neighbor is undefined", () => {
+    const neighbors = calmNeighbors().points.map((p) => ({ ...p, wind: undefined }));
     const r = evalWith({ neighbors });
-    expect(r.reasons.find((x) => x.kind === "neighborWind")?.text).toContain("(ECMWF)");
+    expect(kinds(r)).toContain("neighborUnavailable");
+    expect(r.call).toBe("good");
+  });
+
+  it("is n/a when the site has no ring", () => {
+    const r = evalWith({ noRing: true });
+    expect(kinds(r)).toContain("neighborUnavailable");
+    expect(r.call).toBe("good");
   });
 
   it("skips undefined RRFS neighbors and still checks the others", () => {
-    const neighbors = calmNeighbors().points.map((p) => {
-      if (p.bearingDeg === 0) return { ...p, rrfs: undefined };
-      if (p.bearingDeg === 90) return { ...p, rrfs: nw(10, undefined) };
-      if (p.bearingDeg === 270) return { ...p, rrfs: nw(15, 90) };
-      return p;
-    });
+    const neighbors = neighborsWith({ 0: undefined, 90: nw(10, undefined), 270: nw(15, 90) });
     const r = evalWith({ launch: ANY_DIRECTION_LAUNCH, neighbors });
     expect(r.call).toBe("noGo");
     expect(r.reasons.find((x) => x.kind === "neighborWindStrong")?.text).toContain("5 mi W: E 15 mph (RRFS)");
   });
 
   it("names the worst neighbor", () => {
-    const neighbors = calmNeighbors().points.map((p) => {
-      if (p.bearingDeg === 0) return { ...p, rrfs: nw(8, 340) };
-      if (p.bearingDeg === 180) return { ...p, rrfs: nw(8, 355) };
-      return p;
-    });
+    const neighbors = neighborsWith({ 0: nw(8, 340), 180: nw(8, 355) });
     const r = evalWith({ neighbors });
     expect(r.reasons.filter((x) => x.kind === "neighborWind")).toHaveLength(1);
     expect(r.reasons.find((x) => x.kind === "neighborWind")?.text).toContain("5 mi S: N 8 mph");
   });
 
   it("all undefined gives n/a", () => {
-    const empty: NeighborSample = { ecmwf: undefined, rrfs: undefined };
     const r = evalWith({
-      neighborCenter: empty,
-      neighbors: calmNeighbors().points.map((p) => ({ bearingDeg: p.bearingDeg })),
+      neighborCenter: undefined,
+      neighbors: calmNeighbors().points.map((p) => ({ bearingDeg: p.bearingDeg, wind: undefined })),
     });
     expect(kinds(r)).toContain("neighborUnavailable");
     expect(r.call).toBe("good");
@@ -1041,12 +1023,8 @@ describe("neighbor check, mixed cases", () => {
     const lw = launchWind(hour, elevationM(launch));
     expect(lw?.speedMph).toBeCloseTo(20, 6);
     expect(lw?.dirDeg).toBeCloseTo(270, 6);
-    const center: NeighborSample = { ecmwf: nw(8, 90), rrfs: nw(8, 90) };
-    const neighbors = [0, 90, 180, 270].map((bearingDeg) => ({
-      bearingDeg,
-      ecmwf: nw(8, 95),
-      rrfs: nw(8, 85),
-    }));
+    const center = nw(8, 90);
+    const neighbors = [0, 90, 180, 270].map((bearingDeg) => ({ bearingDeg, wind: nw(8, 85) }));
     const r = evalWith({ launch, hour, neighborCenter: center, neighbors });
     expect(kinds(r)).not.toContain("neighborWind");
     expect(kinds(r)).not.toContain("neighborWindStrong");
@@ -1054,7 +1032,7 @@ describe("neighbor check, mixed cases", () => {
   });
 
   it("applies to RRFS's own evaluation too", () => {
-    expect(kinds(evalWith({ model: "rrfs", neighbors: rrfsNeighborAt(180, nw(12, 0)) }))).toContain(
+    expect(kinds(evalWith({ model: "rrfs", neighbors: neighborAt(180, nw(12, 0)) }))).toContain(
       "neighborWindStrong",
     );
   });
@@ -1064,7 +1042,7 @@ describe("off-direction wind nearby", () => {
   // The launch's ok is 225-315. With the quiet center the inconsistency rule skips every neighbor,
   // so the call and score come from the off-direction rule alone.
   const off = (wind: NeighborWind, o: CtxOptions = {}): HourResult =>
-    evalWith({ neighborCenter: QUIET_CENTER, neighbors: rrfsNeighborAt(180, wind), ...o });
+    evalWith({ neighborCenter: QUIET_CENTER, neighbors: neighborAt(180, wind), ...o });
   const offReasons = (r: HourResult) =>
     r.reasons.filter((x) => x.kind === "neighborOffDirection" || x.kind === "neighborOffDirectionStrong");
 
@@ -1125,11 +1103,11 @@ describe("off-direction wind nearby", () => {
 
   it("ignores the center's speed and direction", () => {
     for (const center of [nw(0, 0), nw(4.9, 0), nw(8, 90)]) {
-      const r = off(nw(12, 0), { neighborCenter: { ecmwf: center, rrfs: center } });
+      const r = off(nw(12, 0), { neighborCenter: center });
       expect(kinds(r), `center ${center.windMph} mph from ${center.windDir}`).toContain("neighborOffDirectionStrong");
     }
     // A center opposite the neighbor trips the inconsistency rule too. Both reasons show.
-    const opposite = off(nw(12, 0), { neighborCenter: { ecmwf: nw(10, 180), rrfs: nw(10, 180) } });
+    const opposite = off(nw(12, 0), { neighborCenter: nw(10, 180) });
     expect(kinds(opposite)).toContain("neighborWindStrong");
     expect(offReasons(opposite).map((x) => x.text)).toEqual(["off-direction wind 5 mi S: N 12 mph"]);
   });
@@ -1153,32 +1131,22 @@ describe("off-direction wind nearby", () => {
     expect(offReasons(r)).toEqual([]);
   });
 
-  describe("model choice, the same as the inconsistency rule", () => {
-    const center: NeighborSample = { ecmwf: nw(3, 270), rrfs: nw(undefined, undefined) };
-
-    it("uses RRFS when its center and a neighbor are present, even when only ECMWF is off", () => {
-      const r = evalWith({ neighborCenter: QUIET_CENTER, neighbors: ecmwfNeighborAt(180, nw(12, 0)) });
-      expect(r.call).toBe("good");
-      expect(offReasons(r)).toEqual([]);
-    });
-
-    it("falls back to ECMWF when the RRFS center is missing, ignoring an off RRFS neighbor", () => {
-      const r = evalWith({ neighborCenter: center, neighbors: rrfsNeighborAt(180, nw(12, 0)) });
-      expect(r.call).toBe("good");
-      expect(offReasons(r)).toEqual([]);
-    });
-
-    it("falls back to ECMWF when the RRFS center is missing, flagging an off ECMWF neighbor", () => {
-      const r = evalWith({ neighborCenter: center, neighbors: ecmwfNeighborAt(180, nw(12, 0)) });
+  describe("the ring, the same as the inconsistency rule", () => {
+    it("flags an off neighbor of an ECMWF ring", () => {
+      const r = evalWith({ ringModel: "ecmwf", neighborCenter: QUIET_CENTER, neighbors: neighborAt(180, nw(12, 0)) });
       expect(r.call).toBe("noGo");
       expect(offReasons(r).map((x) => x.text)).toEqual(["off-direction wind 5 mi S: N 12 mph"]);
     });
 
-    it("gives no reason with no center on either model", () => {
-      const neighbors = calmNeighbors().points.map((p) =>
-        p.bearingDeg === 180 ? { ...p, ecmwf: nw(12, 0), rrfs: nw(12, 0) } : p,
-      );
-      const r = evalWith({ neighborCenter: { ecmwf: undefined, rrfs: undefined }, neighbors });
+    it("gives no reason with no center, ignoring an off neighbor", () => {
+      const r = evalWith({ neighborCenter: nw(undefined, undefined), neighbors: neighborAt(180, nw(12, 0)) });
+      expect(r.call).toBe("good");
+      expect(offReasons(r)).toEqual([]);
+      expect(kinds(r)).toContain("neighborUnavailable");
+    });
+
+    it("gives no reason with no ring", () => {
+      const r = evalWith({ noRing: true });
       expect(r.call).toBe("good");
       expect(offReasons(r)).toEqual([]);
       expect(kinds(r)).toContain("neighborUnavailable");
@@ -1189,7 +1157,7 @@ describe("off-direction wind nearby", () => {
     // The caution neighbor is much farther outside (135 degrees) than the no-go one (31).
     const noGoFirst = evalWith({
       neighborCenter: QUIET_CENTER,
-      neighbors: neighborsWith("rrfs", { 0: nw(9, 90), 90: nw(12, 346) }),
+      neighbors: neighborsWith({ 0: nw(9, 90), 90: nw(12, 346) }),
     });
     expect(noGoFirst.call).toBe("noGo");
     expect(offReasons(noGoFirst)).toEqual([
@@ -1197,7 +1165,7 @@ describe("off-direction wind nearby", () => {
     ]);
     const farthest = evalWith({
       neighborCenter: QUIET_CENTER,
-      neighbors: neighborsWith("rrfs", { 0: nw(8, 320), 180: nw(8, 0) }),
+      neighbors: neighborsWith({ 0: nw(8, 320), 180: nw(8, 0) }),
     });
     expect(offReasons(farthest)).toEqual([
       { kind: "neighborOffDirection", severity: "caution", text: "off-direction wind 5 mi S: N 8 mph" },
@@ -1206,7 +1174,7 @@ describe("off-direction wind nearby", () => {
 
   describe("shared penalty with inconsistent wind nearby", () => {
     // 8 mph from 340 is 70 degrees off the default 270 center and 25 degrees outside ok.
-    const both = rrfsNeighborAt(180, nw(8, 340));
+    const both = neighborAt(180, nw(8, 340));
 
     it("both cautions together cost one penalty, and both show", () => {
       const r = evalWith({ neighbors: both });
@@ -1258,31 +1226,31 @@ describe("the other model sees storms", () => {
   const stormy = hourWith((h) => (h.precipMm = 1)).build();
 
   it("caps the ECMWF hour at flyable, not no-go", () => {
-    const r = evalWith({ other: { hour: stormy, next: undefined } });
+    const r = evalWith({ check: { model: "rrfs", hour: stormy, next: undefined } });
     expect(r.call).toBe("flyable");
     expect(kinds(r)).toContain("rrfsSeesStorms");
   });
 
   it("uses RRFS's h+1 too", () => {
     const next = nextWith((h) => (h.precipMm = 0.25)).build();
-    const r = evalWith({ other: { hour: perfectHour().build(), next } });
+    const r = evalWith({ check: { model: "rrfs", hour: perfectHour().build(), next } });
     expect(kinds(r)).toContain("rrfsSeesStorms");
   });
 
   it("is raised on precipitation only, not on RRFS gusts", () => {
     const gusty = hourWith((h) => (h.gustMph = 45)).build();
-    const r = evalWith({ other: { hour: gusty, next: undefined } });
+    const r = evalWith({ check: { model: "rrfs", hour: gusty, next: undefined } });
     expect(kinds(r)).not.toContain("rrfsSeesStorms");
     expect(r.call).toBe("good");
   });
 
   it("is not raised when RRFS is calm or missing", () => {
-    expect(evalWith({ other: { hour: perfectHour().build(), next: undefined } }).call).toBe("good");
-    expect(evalWith({ other: { hour: undefined, next: undefined } }).call).toBe("good");
+    expect(evalWith({ check: { model: "rrfs", hour: perfectHour().build(), next: undefined } }).call).toBe("good");
+    expect(evalWith({ check: { model: "rrfs", hour: undefined, next: undefined } }).call).toBe("good");
   });
 
   it("is ECMWF sees storms when RRFS is evaluated against ECMWF", () => {
-    const r = evalWith({ model: "rrfs", other: { hour: stormy, next: undefined } });
+    const r = evalWith({ model: "rrfs", check: { model: "ecmwf", hour: stormy, next: undefined } });
     expect(kinds(r)).not.toContain("rrfsSeesStorms");
     expect(kinds(r)).toContain("ecmwfSeesStorms");
     expect(r.reasons.find((x) => x.kind === "ecmwfSeesStorms")?.text).toBe("ECMWF sees storms");
@@ -1290,7 +1258,7 @@ describe("the other model sees storms", () => {
   });
 
   it("is never ECMWF sees storms when evaluating ECMWF", () => {
-    const r = evalWith({ other: { hour: stormy, next: undefined } });
+    const r = evalWith({ check: { model: "rrfs", hour: stormy, next: undefined } });
     expect(kinds(r)).not.toContain("ecmwfSeesStorms");
     expect(r.reasons.find((x) => x.kind === "rrfsSeesStorms")?.text).toBe("RRFS sees storms");
   });
@@ -1712,22 +1680,22 @@ describe("kiting sites", () => {
       ["dewpoint 1 °C under the temperature (base 125 m)", { hour: hourWith((h) => (h.dewpointC = 19)) }, ["lowCloud"]],
       [
         "a 12 mph neighbor 90° off",
-        { launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(12, 0)) },
+        { launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(12, 0)) },
         ["neighborWindStrong"],
       ],
       [
         "an 8 mph neighbor 80° off",
-        { launch: ANY_DIRECTION_LAUNCH, neighbors: rrfsNeighborAt(180, nw(8, 350)) },
+        { launch: ANY_DIRECTION_LAUNCH, neighbors: neighborAt(180, nw(8, 350)) },
         ["neighborWind"],
       ],
       [
         "a 12 mph neighbor 45° outside ok",
-        { neighborCenter: QUIET_CENTER, neighbors: rrfsNeighborAt(180, nw(12, 0)) },
+        { neighborCenter: QUIET_CENTER, neighbors: neighborAt(180, nw(12, 0)) },
         ["neighborOffDirectionStrong"],
       ],
       [
         "an 8 mph neighbor 5° outside ok",
-        { neighborCenter: QUIET_CENTER, neighbors: rrfsNeighborAt(180, nw(8, 320)) },
+        { neighborCenter: QUIET_CENTER, neighbors: neighborAt(180, nw(8, 320)) },
         ["neighborOffDirection"],
       ],
       // TI = -1.5 - (20 - 0.0098 x 2400) = +2.02 °C.
@@ -1855,7 +1823,7 @@ describe("kiting sites", () => {
       ["CAPE 600", { hour: hourWith((h) => (h.capeJkg = 600)) }, "overdevelopment", "flyable"],
       [
         "RRFS sees storms",
-        { other: { hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
+        { check: { model: "rrfs", hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
         "rrfsSeesStorms",
         "flyable",
       ],
@@ -1969,9 +1937,8 @@ describe("Nov 7 2026 at Golden North (gusts not scored)", () => {
         model: "ecmwf",
         hour,
         next: hours[i + 1],
-        other: undefined,
-        neighborCenter: { ecmwf: wind },
-        neighbors: [0, 90, 180, 270].map((bearingDeg) => ({ bearingDeg, ecmwf: wind })),
+        check: undefined,
+        ring: { model: "ecmwf", center: wind, neighbors: [0, 90, 180, 270].map((bearingDeg) => ({ bearingDeg, wind })) },
         launch: north,
         pointAboveLaunchM: 0,
         site: golden,

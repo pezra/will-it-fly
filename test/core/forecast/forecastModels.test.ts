@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FORECAST_MODELS, MODEL_NAMES, modelOrder } from "../../../src/core/forecast/forecastModels";
+import { FORECAST_MODELS, MODEL_NAMES, modelOrder, ringModel } from "../../../src/core/forecast/forecastModels";
 import { coversSite } from "../../../src/core/forecast/openMeteoClient";
 import { inRrfsArea } from "../../../src/core/forecast/rrfsArea";
 import { testLaunch } from "../../support/builders";
@@ -13,6 +13,16 @@ describe("modelOrder", () => {
       expect(order[0]).toBe(chosen);
       expect(order.slice(1)).toEqual(MODEL_NAMES.filter((name) => name !== chosen));
     }
+  });
+});
+
+describe("ringModel", () => {
+  it("isTheFinestGridAmongTheModelsInAnyOrder", () => {
+    expect(ringModel(["ecmwf", "rrfs"])).toBe("rrfs");
+    expect(ringModel(["rrfs", "ecmwf"])).toBe("rrfs");
+    expect(ringModel(["ecmwf"])).toBe("ecmwf");
+    expect(ringModel(["rrfs"])).toBe("rrfs");
+    expect(ringModel([])).toBeUndefined();
   });
 });
 

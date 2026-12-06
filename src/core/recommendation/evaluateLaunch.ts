@@ -1,8 +1,9 @@
-import type { DaylightDay, LaunchForecast, ModelHour, NeighborWind } from "../forecast/models";
+import type { DaylightDay, LaunchForecast, ModelHour, NeighborWind, SiteRing } from "../forecast/models";
 import { SCORING_DEFAULTS } from "../scoring/defaults";
 import type { ScoringDefaults } from "../scoring/defaults";
 import { CHECK_MODEL, applyStormLookahead, evaluateHour, hasCoreData } from "../scoring/hourEvaluator";
 import type { HourContext, HourResult } from "../scoring/hourEvaluator";
+import { MODEL_NAMES } from "../forecast/forecastModels";
 import type { ModelName } from "../forecast/forecastModels";
 import { daylightDayFor, daylightHours, findBestWindow } from "../scoring/windowFinder";
 import { elevationM } from "../sites/site";
@@ -21,10 +22,10 @@ function evaluateSeries(
 }
 
 /**
- * Evaluates every hour of both models for one launch. Every series is aligned by `time`, never by
- * index, so a gap in one model leaves the other's hour h paired with the hour that has the same
- * time (or none). Only the primary model sees the other model's hours. The storm look-ahead runs
- * per model, by time.
+ * Evaluates every hour of both models for one launch (a model the forecast has no series for gets no
+ * results). Every series is aligned by `time`, never by index, so a gap in one model leaves the
+ * other's hour h paired with the hour that has the same time (or none). Only the primary model sees
+ * its check model's hours. Both read the site's one ring. The storm look-ahead runs per model, by time.
  */
 export function evaluateForecast(
   site: Site,
@@ -38,8 +39,8 @@ export function evaluateForecast(
 
 interface Evaluated {
   results: Record<ModelName, HourResult[]>;
-  /** Both models' input hours by `hourKey`, for the caller to reuse. */
-  hours: Record<ModelName, Map<number, ModelHour>>;
+  /** The input hours by `hourKey` of each model the forecast has, for the caller to reuse. */
+  hours: Partial<Record<ModelName, Map<number, ModelHour>>>;
 }
 
 /** `evaluateForecast` plus the by-time maps of both models' input hours. */
@@ -50,20 +51,15 @@ function evaluateForecastIndexed(
   primary: ModelName,
   defaults: ScoringDefaults,
 ): Evaluated {
-  const hours: Record<ModelName, Map<number, ModelHour>> = {
-    ecmwf: byTime(forecast.ecmwf),
-    rrfs: byTime(forecast.rrfs),
-  };
-  const centers: Record<ModelName, Map<number, NeighborWind>> = {
-    ecmwf: byTime(forecast.neighborCenter.ecmwf),
-    rrfs: byTime(forecast.neighborCenter.rrfs),
-  };
+  const hours: Partial<Record<ModelName, Map<number, ModelHour>>> = {};
+  for (const model of MODEL_NAMES) {
+    const series = forecast.series[model];
+    if (series !== undefined) hours[model] = byTime(series);
+  }
+  const ring = ringByTime(forecast.ring);
   const pointAboveLaunchM = elevationM({ elevationFt: forecast.pointElevationFt }) - elevationM(launch);
-  const neighbors = forecast.neighbors.map((n) => ({
-    bearingDeg: n.bearingDeg,
-    ecmwf: byTime(n.ecmwf),
-    rrfs: byTime(n.rrfs),
-  }));
+  const checkModel = CHECK_MODEL[primary];
+  const checkHours = hours[checkModel];
 
   // Both models' hours share their times, so each next hour is stepped to once.
   const nextKeys = new Map<number, number>();
@@ -79,18 +75,22 @@ function evaluateForecastIndexed(
   function context(model: ModelName, hour: ModelHour): HourContext {
     const t = hourKey(hour.time);
     const next = nextKey(hour.time, t);
-    const other = hours[CHECK_MODEL[model]];
     return {
       model,
       hour,
-      next: hours[model].get(next),
-      other: model === primary ? { hour: other.get(t), next: other.get(next) } : undefined,
-      neighborCenter: { ecmwf: centers.ecmwf.get(t), rrfs: centers.rrfs.get(t) },
-      neighbors: neighbors.map((n) => ({
-        bearingDeg: n.bearingDeg,
-        ecmwf: n.ecmwf.get(t),
-        rrfs: n.rrfs.get(t),
-      })),
+      next: hours[model]?.get(next),
+      check:
+        model === primary && checkHours !== undefined
+          ? { model: checkModel, hour: checkHours.get(t), next: checkHours.get(next) }
+          : undefined,
+      ring:
+        ring === undefined
+          ? undefined
+          : {
+              model: ring.model,
+              center: ring.center.get(t),
+              neighbors: ring.neighbors.map((n) => ({ bearingDeg: n.bearingDeg, wind: n.winds.get(t) })),
+            },
       launch,
       pointAboveLaunchM,
       site,
@@ -101,7 +101,26 @@ function evaluateForecastIndexed(
     return evaluateSeries(series, (h) => evaluateHour(context(model, h), defaults), defaults);
   }
 
-  return { results: { ecmwf: run("ecmwf", forecast.ecmwf), rrfs: run("rrfs", forecast.rrfs) }, hours };
+  return {
+    results: { ecmwf: run("ecmwf", forecast.series.ecmwf ?? []), rrfs: run("rrfs", forecast.series.rrfs ?? []) },
+    hours,
+  };
+}
+
+/** The ring's winds by `hourKey`. */
+function ringByTime(ring: SiteRing | undefined):
+  | {
+      model: ModelName;
+      center: Map<number, NeighborWind>;
+      neighbors: { bearingDeg: number; winds: Map<number, NeighborWind> }[];
+    }
+  | undefined {
+  if (ring === undefined) return undefined;
+  return {
+    model: ring.model,
+    center: byTime(ring.center),
+    neighbors: ring.neighbors.map((n) => ({ bearingDeg: n.bearingDeg, winds: byTime(n.winds) })),
+  };
 }
 
 /**
@@ -118,9 +137,10 @@ function rrfsCoversDay(
 ): boolean {
   const times = (hours: readonly ModelHour[]) =>
     new Set(daylightHours(hours, day, now).map((h) => hourKey(h.time)));
-  const windowHours = times([...forecast.ecmwf, ...forecast.rrfs]);
+  const rrfs = forecast.series.rrfs ?? [];
+  const windowHours = times([...(forecast.series.ecmwf ?? []), ...rrfs]);
   if (windowHours.size === 0) return true;
-  const covered = times(forecast.rrfs.filter((h) => hasCoreData(h, launch)));
+  const covered = times(rrfs.filter((h) => hasCoreData(h, launch)));
   return covered.size / windowHours.size >= defaults.rrfsPrimaryMinDaylightShare;
 }
 
@@ -134,7 +154,7 @@ function rrfsFallback(
   defaults: ScoringDefaults,
 ): RrfsFallback | undefined {
   if (model !== "rrfs") return undefined;
-  if (!forecast.inRrfsArea) return "area";
+  if (forecast.series.rrfs === undefined) return "area";
   return rrfsCoversDay(launch, forecast, day, now, defaults) ? undefined : "range";
 }
 
@@ -153,10 +173,10 @@ function launchEvaluation(
   const checkByTime = byTime(results[check]);
   const daylight = primaryResults.flatMap((result): DaylightRow[] => {
     const key = hourKey(result.time);
-    const hour = hours[primary].get(key);
+    const hour = hours[primary]?.get(key);
     if (hour === undefined) return [];
     const checkResult = checkByTime.get(key);
-    const checkHour = hours[check].get(key);
+    const checkHour = hours[check]?.get(key);
     return [
       {
         time: result.time,
@@ -194,7 +214,7 @@ export function evaluateLaunch(
 ): LaunchEvaluation {
   const daylightDay = daylightDayFor(forecast.days, day);
   if (daylightDay === undefined) {
-    const outOfArea = model === "rrfs" && !forecast.inRrfsArea;
+    const outOfArea = model === "rrfs" && forecast.series.rrfs === undefined;
     return {
       launch,
       model: outOfArea ? "ecmwf" : model,

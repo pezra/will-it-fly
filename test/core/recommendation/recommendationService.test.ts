@@ -3,6 +3,7 @@ import {
   OpenMeteoError,
   REQUEST_URLS,
   fetchForecasts,
+  neighborRequestURL,
   parseSiteForecasts,
   surfaceRequestURL,
 } from "../../../src/core/forecast/openMeteoClient";
@@ -65,8 +66,11 @@ const MIN_MS = 60_000;
 /** The Instant `n` epoch milliseconds in. */
 const ms = (n: number): Temporal.Instant => Temporal.Instant.fromEpochMilliseconds(n);
 
-/** The requests a batch of sites in RRFS's area sends: a surface, a levels and a neighbor request per model. */
-const BATCH_REQUESTS = 6;
+/**
+ * The requests a batch of sites in RRFS's area sends: a surface and a levels request per model, and a
+ * neighbor request for RRFS, their ring model.
+ */
+const BATCH_REQUESTS = 5;
 const KINDS = REQUEST_URLS.map(([kind]) => kind);
 
 function never(): never {
@@ -94,9 +98,15 @@ const openSites = (): Site[] => sites.filter((s) => s.status.state === "open");
 /** The open sites' launch lists, as a load requests them. */
 const openSiteLaunches = (): Launch[][] => openSites().map((s) => s.launches);
 const allIds = (): string[] => sites.map((s) => s.id);
-/** The six recorded request URLs, in the order a load sends them. */
+/**
+ * The recorded request URLs, in the order a load sends them: each model's surface and levels, and
+ * RRFS's neighbors, the open sites' ring model.
+ */
 const recordedURLs = (): string[] =>
-  MODEL_NAMES.flatMap((model) => Object.values(requestURLs(model, openSiteLaunches(), RECORDED_DATES)));
+  MODEL_NAMES.flatMap((model) => {
+    const { surface, levels, neighbors } = requestURLs(model, openSiteLaunches(), RECORDED_DATES);
+    return model === "rrfs" ? [surface, levels, neighbors] : [surface, levels];
+  });
 /** The open sites' forecasts from the recorded bodies, as a load parses them. */
 async function recordedForecasts(): Promise<LaunchForecast[]> {
   const { forecasts } = await fetchForecasts(openSiteLaunches(), {
@@ -384,8 +394,17 @@ describe("getRecommendations", () => {
       const entry = cache.open().get(mainKey(id), launches);
       expect(entry).toBeDefined();
       expect(entry?.raw).not.toHaveProperty("rrfs");
-      expect(parseSiteForecasts(entry?.raw ?? never(), launches).every((f) => !f.inRrfsArea)).toBe(true);
+      // RRFS was the ring model, so the site has no ring, and no ECMWF ring request follows.
+      expect(entry?.raw.ecmwf).not.toHaveProperty("neighbors");
+      const forecasts = parseSiteForecasts(entry?.raw ?? never(), launches);
+      expect(forecasts.every((f) => f.series.rrfs === undefined && f.ring === undefined)).toBe(true);
     }
+    // ECMWF's surface and levels only (the stub sees just the non-RRFS requests).
+    expect(fixture.urls).toHaveLength(2);
+    expect(fixture.urls.some((u) => u.includes("elevation=nan"))).toBe(false);
+    const rows = result.sites.flatMap((rec) => rec.launches.flatMap((l) => l.daylight));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => kinds(row.primary.result).includes("neighborUnavailable"))).toBe(true);
   });
 
   it("aFreshCacheMeansNoFetch", async () => {
@@ -726,8 +745,9 @@ function countingStore(): RemovableStore & { gets: number; sets: number } {
 /** The site's recorded slice with its sunrise and sunset removed: it parses but covers no day. */
 function noDaysSlice(id: string): ForecastRaw {
   const slice = fixtureSlice(id);
-  const locs = JSON.parse(slice.ecmwf.surface) as Record<string, unknown>[];
-  return { ...slice, ecmwf: { ...slice.ecmwf, surface: JSON.stringify(locs.map(({ daily: _, ...rest }) => rest)) } };
+  const ecmwf = slice.ecmwf ?? never();
+  const locs = JSON.parse(ecmwf.surface) as Record<string, unknown>[];
+  return { ...slice, ecmwf: { ...ecmwf, surface: JSON.stringify(locs.map(({ daily: _, ...rest }) => rest)) } };
 }
 
 describe("getRecommendations per site", () => {
@@ -1253,7 +1273,7 @@ describe("getRecommendations for a site with several launches", () => {
       for (const model of MODEL_NAMES) {
         const modelURLs = requestURLs(model, [twoLaunch.launches], RECORDED_DATES);
         const bodies = slice[model] ?? never();
-        for (const kind of KINDS) if (url === modelURLs[kind]) return { status: 200, body: bodies[kind] };
+        for (const kind of KINDS) if (url === modelURLs[kind]) return { status: 200, body: bodies[kind] ?? never() };
       }
       throw new Error(`unexpected request: ${url}`);
     };
@@ -1280,13 +1300,17 @@ describe("getRecommendations for a site with several launches", () => {
       const bodies = cached.raw[model] ?? never();
       expect(JSON.parse(bodies.surface)).toHaveLength(1);
       expect(JSON.parse(bodies.levels)).toHaveLength(1);
-      expect(JSON.parse(bodies.neighbors)).toHaveLength(5);
     }
+    // Only RRFS, the ring model, has the ring.
+    expect(JSON.parse(cached.raw.rrfs?.neighbors ?? never())).toHaveLength(5);
+    expect(cached.raw.ecmwf).not.toHaveProperty("neighbors");
     const [a, b] = parseSiteForecasts(cached.raw, twoLaunch.launches);
-    expect(a?.ecmwf).toEqual(b?.ecmwf);
-    expect(a?.rrfs).toEqual(b?.rrfs);
-    expect(a?.ecmwf.length).toBeGreaterThan(0);
-    expect(a?.rrfs.length).toBeGreaterThan(0);
+    expect(a?.series.ecmwf).toEqual(b?.series.ecmwf);
+    expect(a?.series.rrfs).toEqual(b?.series.rrfs);
+    expect(a?.ring).toBe(b?.ring);
+    expect(a?.ring?.model).toBe("rrfs");
+    expect(a?.series.ecmwf?.length).toBeGreaterThan(0);
+    expect(a?.series.rrfs?.length).toBeGreaterThan(0);
   });
 });
 
@@ -1395,7 +1419,7 @@ describe("getRecommendations outside RRFS's area", () => {
         urls.push(url);
         const kind = KINDS.find((k) => url === recorded[k]);
         if (kind === undefined) throw new Error(`unexpected request: ${url}`);
-        return { status: 200, body: RECORDED_OUTSIDE[kind] };
+        return { status: 200, body: RECORDED_OUTSIDE[kind] ?? never() };
       };
       const cache = newCache();
       const result = await getRecommendations(request({ siteIds: [LOS_TANQUES], model }), {
@@ -1422,8 +1446,8 @@ describe("getRecommendations outside RRFS's area", () => {
       const cached = cache.open().get(mainKey(LOS_TANQUES), losTanques.launches) ?? never();
       expect(cached.raw).not.toHaveProperty("rrfs");
       const [forecast] = parseSiteForecasts(cached.raw, losTanques.launches);
-      expect(forecast?.inRrfsArea).toBe(false);
-      expect(forecast?.rrfs).toEqual([]);
+      expect(forecast?.series.rrfs).toBeUndefined();
+      expect(forecast?.ring?.model).toBe("ecmwf");
     }
   });
 
@@ -1438,13 +1462,29 @@ describe("getRecommendations outside RRFS's area", () => {
       if (body === undefined) throw new Error(`unexpected request: ${url}`);
       return { status: 200, body };
     };
+    const cache = newCache();
     const result = await getRecommendations(request({ siteIds: ids, model: "rrfs" }), {
-      ...deps({ transport, urls }, newCache()),
+      ...deps({ transport, urls }, cache),
       siteProvider: catalogProvider(catalog),
     });
-    expect(urls).toHaveLength(BATCH_REQUESTS);
+    // Each model's surface and levels, RRFS's ring for the US sites and ECMWF's for Los Tanques.
+    expect(urls).toHaveLength(6);
     const rrfsSurface = urls.find((u) => new URL(u).searchParams.get("models") === "ncep_rrfs_conus") ?? never();
     expect(latitudes(rrfsSurface)).toEqual(["40.0562", "39.5428"]);
+    const launchesOf = (id: string) => catalog.find((s) => s.id === id)?.launches ?? never();
+    const neighborURL = (model: ModelName, siteIds: string[]) =>
+      withoutDates(neighborRequestURL(model, siteIds.map(launchesOf), RECORDED_DATES));
+    const sent = urls.map(withoutDates);
+    expect(sent).toContain(neighborURL("ecmwf", [LOS_TANQUES]));
+    expect(sent).toContain(neighborURL("rrfs", [BOULDER, GLENWOOD]));
+    // Each site's ring is its ring model's, sliced by its place among that model's ring sites.
+    for (const [id, model] of [[BOULDER, "rrfs"], [LOS_TANQUES, "ecmwf"], [GLENWOOD, "rrfs"]] as const) {
+      const cached = cache.open().get(mainKey(id), launchesOf(id)) ?? never();
+      const [forecast] = parseSiteForecasts(cached.raw, launchesOf(id));
+      const [recorded] = parseSiteForecasts(fixtureSlice(id), launchesOf(id));
+      expect(forecast?.ring?.model).toBe(model);
+      expect(forecast?.ring).toEqual(recorded?.ring);
+    }
     const launchOf = (id: string) => result.sites.find((r) => r.site.id === id)?.launches[0] ?? never();
     for (const id of [BOULDER, GLENWOOD]) {
       expect(launchOf(id).model).toBe("rrfs");
@@ -1498,9 +1538,14 @@ function editLocations(raw: ForecastRaw, edit: (loc: Location) => Location): For
   const model = ({ surface, levels, neighbors }: ModelRaw): ModelRaw => ({
     surface: each(surface),
     levels: each(levels),
-    neighbors: each(neighbors),
+    ...(neighbors === undefined ? {} : { neighbors: each(neighbors) }),
   });
-  return raw.rrfs === undefined ? { ecmwf: model(raw.ecmwf) } : { ecmwf: model(raw.ecmwf), rrfs: model(raw.rrfs) };
+  const result: ForecastRaw = {};
+  for (const name of MODEL_NAMES) {
+    const bodies = raw[name];
+    if (bodies !== undefined) result[name] = model(bodies);
+  }
+  return result;
 }
 
 /** The series with the times of each one `moved` picks moved by `seconds`. */
@@ -1558,7 +1603,7 @@ function slicesTransport(ids: readonly string[], slice: (id: string, start: stri
       for (const [kind, build] of REQUEST_URLS) {
         if (withoutDates(url) !== withoutDates(build(model, launches, RECORDED_DATES))) continue;
         const body = JSON.stringify(
-          ids.flatMap((id) => JSON.parse((slice(id, start)[model] ?? never())[kind]) as unknown[]),
+          ids.flatMap((id) => JSON.parse((slice(id, start)[model] ?? never())[kind] ?? never()) as unknown[]),
         );
         return { status: 200, body };
       }

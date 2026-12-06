@@ -166,14 +166,20 @@ type HourFields = Pick<
   "time" | "launchWind" | "unpenalizedScore" | "cloudBaseM" | "thermalIndexC" | "conditions"
 >;
 
-/** One point's 10 m wind at the evaluated hour, for each model. */
-export interface NeighborSample {
-  ecmwf?: NeighborWind | undefined;
-  rrfs?: NeighborWind | undefined;
+/** The check model's hour and its next hour, for the primary model's evaluation. */
+export interface CheckSample {
+  model: ModelName;
+  hour: ModelHour | undefined;
+  next: ModelHour | undefined;
 }
 
-export interface NeighborPointSample extends NeighborSample {
-  bearingDeg: number;
+/** The site's ring at the evaluated hour, from one model (see `SiteRing`). */
+export interface RingSample {
+  model: ModelName;
+  /** The neighbor request's center 10 m wind at h (not the surface request's wind). */
+  center: NeighborWind | undefined;
+  /** Each neighbor's 10 m wind at h. */
+  neighbors: readonly { bearingDeg: number; wind: NeighborWind | undefined }[];
 }
 
 /**
@@ -185,12 +191,10 @@ export interface HourContext {
   hour: ModelHour;
   /** The following hour of the same model. Undefined at the last hour: hour h is used alone. */
   next?: ModelHour | undefined;
-  /** The other model's hour and its next hour, for the primary model's evaluation only. */
-  other?: { hour: ModelHour | undefined; next: ModelHour | undefined } | undefined;
-  /** The neighbor request's center 10 m wind at h, per model (not the surface request's wind). */
-  neighborCenter: NeighborSample;
-  /** Each neighbor's 10 m wind at h, per model. */
-  neighbors: readonly NeighborPointSample[];
+  /** The check model's hours, for the primary model's evaluation only. */
+  check?: CheckSample | undefined;
+  /** The site's ring at h. Undefined when the site has none: the neighbor checks are n/a. */
+  ring: RingSample | undefined;
   launch: Launch;
   /**
    * How far the forecast point is above the launch, in m: 0 for a launch at its own point. Cloud
@@ -202,10 +206,10 @@ export interface HourContext {
 
 /** The model that cross-checks each primary model. */
 export const CHECK_MODEL: Readonly<Record<ModelName, ModelName>> = { ecmwf: "rrfs", rrfs: "ecmwf" };
-/** The reason a primary model's hour gets when its check model has a precipitation no-go. */
+/** The reason a primary model's hour gets when this check model has a precipitation no-go. */
 const SEES_STORMS: Readonly<Record<ModelName, ReasonKind>> = {
-  ecmwf: "rrfsSeesStorms",
-  rrfs: "ecmwfSeesStorms",
+  ecmwf: "ecmwfSeesStorms",
+  rrfs: "rrfsSeesStorms",
 };
 
 function windText(w: Wind): string {
@@ -299,20 +303,19 @@ interface NeighborModelWinds {
 }
 
 /**
- * The model both neighbor checks read: RRFS when its center and at least one neighbor have wind,
- * else ECMWF on the same test, else undefined. Its center and the neighbors that have wind.
+ * What both neighbor checks read: the site's ring, when its center and at least one neighbor have
+ * wind, else undefined. Its center and the neighbors that have wind. No other model's ring stands in.
  */
 function neighborModelWinds(ctx: HourContext): NeighborModelWinds | undefined {
-  for (const model of ["rrfs", "ecmwf"] as const) {
-    const center = toWind(ctx.neighborCenter[model]);
-    if (center === undefined) continue;
-    const points = ctx.neighbors.flatMap((p) => {
-      const wind = toWind(p[model]);
-      return wind === undefined ? [] : [{ bearingDeg: p.bearingDeg, wind }];
-    });
-    if (points.length > 0) return { model, center, points };
-  }
-  return undefined;
+  const ring = ctx.ring;
+  if (ring === undefined) return undefined;
+  const center = toWind(ring.center);
+  if (center === undefined) return undefined;
+  const points = ring.neighbors.flatMap((p) => {
+    const wind = toWind(p.wind);
+    return wind === undefined ? [] : [{ bearingDeg: p.bearingDeg, wind }];
+  });
+  return points.length > 0 ? { model: ring.model, center, points } : undefined;
 }
 
 /**
@@ -412,7 +415,7 @@ export function hasCoreData(hour: ModelHour, launch: Launch): boolean {
 
 /**
  * The rules on the launch's own wind and on storms, with nothing aloft, no cloud and no wind
- * nearby: precipitation, launch wind speed and direction, CAPE, and the other model seeing storms.
+ * nearby: precipitation, launch wind speed and direction, CAPE, and the check model seeing storms.
  * `inIdeal` is true when the launch is curated and the wind is from an ideal arc. `curated` is
  * whether the launch has any `ok` directions.
  */
@@ -464,10 +467,11 @@ function surfaceReasons(
     reasons.push(reason("overdevelopment", `overdevelopment risk (CAPE ${Math.round(hour.capeJkg)} J/kg)`));
   }
 
-  // The other model sees storms (primary model evaluation only).
-  if (ctx.other?.hour !== undefined) {
-    if (precipNoGoMm(ctx.other.hour, ctx.other.next, defaults) !== undefined) {
-      reasons.push(reason(SEES_STORMS[ctx.model], `${FORECAST_MODELS[CHECK_MODEL[ctx.model]].label} sees storms`));
+  // The check model sees storms (primary model evaluation only).
+  const check = ctx.check;
+  if (check?.hour !== undefined) {
+    if (precipNoGoMm(check.hour, check.next, defaults) !== undefined) {
+      reasons.push(reason(SEES_STORMS[check.model], `${FORECAST_MODELS[check.model].label} sees storms`));
     }
   }
 
