@@ -1,0 +1,1 @@
+https://api.open-meteo.com/v1/forecast?latitude=4.4763,4.5487,4.4763,4.4039,4.4763&longitude=-76.1535,-76.1535,-76.0809,-76.1535,-76.2261&elevation=nan,nan,nan,nan,nan&hourly=wind_speed_10m,wind_direction_10m&models=ecmwf_ifs&wind_speed_unit=mph&timezone=auto&start_date=2026-11-07&end_date=2026-11-08&timeformat=unixtime

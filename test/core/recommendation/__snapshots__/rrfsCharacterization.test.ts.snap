@@ -1,0 +1,1104 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`RRFS-primary characterization > pins the recorded forecast for 2026-11-07 1`] = `
+[
+  {
+    "best": "rmhpa/boulder-wonderland/upper",
+    "call": "good",
+    "id": "rmhpa/boulder-wonderland",
+    "launches": [
+      {
+        "hours": [
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [],
+              "score": 75,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 71.75,
+            },
+            "time": 1794074400000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 74.75,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [],
+              "score": 76.75,
+            },
+            "time": 1794078000000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [],
+              "score": 79.5,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [],
+              "score": 77.75,
+            },
+            "time": 1794081600000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [],
+              "score": 78.25,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [],
+              "score": 76.75,
+            },
+            "time": 1794085200000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [],
+              "score": 75.75,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [],
+              "score": 73.5,
+            },
+            "time": 1794088800000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 62.75,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [],
+              "score": 70.5,
+            },
+            "time": 1794092400000,
+          },
+        ],
+        "id": "rmhpa/boulder-wonderland/upper",
+        "window": {
+          "cautions": [],
+          "confidence": "high",
+          "end": 1794096000000,
+          "score": 74.5,
+          "start": 1794074400000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": "rmhpa/glenwood-lookout-mtn/north",
+    "call": "flyable",
+    "id": "rmhpa/glenwood-lookout-mtn",
+    "launches": [
+      {
+        "hours": [
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794074400000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794078000000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794081600000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794085200000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborWind",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "flyable",
+              "kinds": [
+                "neighborWind",
+                "neighborOffDirection",
+                "directionNotIdeal",
+              ],
+              "score": 56.25,
+            },
+            "time": 1794088800000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborWind",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "flyable",
+              "kinds": [
+                "neighborWind",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 61.75,
+            },
+            "time": 1794092400000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 56.5,
+            },
+            "rrfs": {
+              "call": "flyable",
+              "kinds": [
+                "lowCloud",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 53.5,
+            },
+            "time": 1794096000000,
+          },
+        ],
+        "id": "rmhpa/glenwood-lookout-mtn/north",
+        "window": {
+          "cautions": [
+            "lowCloud",
+            "neighborWind",
+            "neighborOffDirection",
+            "directionNotIdeal",
+          ],
+          "confidence": "low",
+          "end": 1794099600000,
+          "score": 40.016666666666666,
+          "start": 1794088800000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": null,
+    "call": "noGo",
+    "id": "rmhpa/crested-butte",
+    "launches": [
+      {
+        "hours": [
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794074400000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794078000000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794081600000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794085200000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794088800000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794092400000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794096000000,
+          },
+        ],
+        "id": "rmhpa/crested-butte/browns",
+        "window": null,
+      },
+    ],
+    "mainReason": {
+      "kind": "wrongDirection",
+      "text": "wind from NNE, outside launch directions",
+    },
+  },
+  {
+    "best": null,
+    "call": "closed",
+    "id": "rmhpa/copper-mountain",
+    "launches": [],
+    "mainReason": null,
+  },
+]
+`;
+
+exports[`RRFS-primary characterization > pins the recorded forecast for 2026-11-08 1`] = `
+[
+  {
+    "best": "rmhpa/boulder-wonderland/upper",
+    "call": "good",
+    "id": "rmhpa/boulder-wonderland",
+    "launches": [
+      {
+        "hours": [
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794146400000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794150000000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 65.75,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 64.5,
+            },
+            "time": 1794153600000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 70.5,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 70,
+            },
+            "time": 1794157200000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 66.75,
+            },
+            "rrfs": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 66.75,
+            },
+            "time": 1794160800000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 71.5,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.5,
+            },
+            "time": 1794164400000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 72.25,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 71.75,
+            },
+            "time": 1794168000000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 72,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.5,
+            },
+            "time": 1794171600000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 71,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.5,
+            },
+            "time": 1794175200000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 65,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 64.5,
+            },
+            "time": 1794178800000,
+          },
+        ],
+        "id": "rmhpa/boulder-wonderland/upper",
+        "window": {
+          "cautions": [
+            "neighborOffDirection",
+          ],
+          "confidence": "high",
+          "end": 1794182400000,
+          "score": 68.25,
+          "start": 1794153600000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": "rmhpa/crested-butte/browns",
+    "call": "good",
+    "id": "rmhpa/crested-butte",
+    "launches": [
+      {
+        "hours": [
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794146400000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794150000000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "flyable",
+              "kinds": [
+                "directionNotIdeal",
+                "sledder",
+              ],
+              "score": 50.33043658603014,
+            },
+            "time": 1794153600000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "directionNotIdeal",
+                "sledder",
+              ],
+              "score": 51.88331640396865,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794157200000,
+          },
+          {
+            "ecmwf": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 68.81573686772703,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.3377130565184,
+            },
+            "time": 1794160800000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "directionNotIdeal",
+              ],
+              "score": 60.02250893014178,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [],
+              "score": 76.45215741275271,
+            },
+            "time": 1794164400000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "directionNotIdeal",
+              ],
+              "score": 61.39519533503179,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [],
+              "score": 80.91313422796384,
+            },
+            "time": 1794168000000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "directionNotIdeal",
+              ],
+              "score": 56.84491270795357,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794171600000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "directionNotIdeal",
+              ],
+              "score": 56.123806632792935,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794175200000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "directionNotIdeal",
+                "sledder",
+              ],
+              "score": 49.71445294326986,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794178800000,
+          },
+        ],
+        "id": "rmhpa/crested-butte/browns",
+        "window": {
+          "cautions": [],
+          "confidence": "medium",
+          "end": 1794171600000,
+          "score": 64.2325179975499,
+          "start": 1794160800000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": "rmhpa/glenwood-lookout-mtn/north",
+    "call": "flyable",
+    "id": "rmhpa/glenwood-lookout-mtn",
+    "launches": [
+      {
+        "hours": [
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794146400000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794150000000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794153600000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794157200000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794160800000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 63.75,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794164400000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "neighborWindStrong",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborWindStrong",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794168000000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+              ],
+              "score": 71.5,
+            },
+            "rrfs": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "directionNotIdeal",
+                "sledder",
+              ],
+              "score": 59,
+            },
+            "time": 1794171600000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 66.5,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794175200000,
+          },
+          {
+            "ecmwf": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 62,
+            },
+            "rrfs": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794178800000,
+          },
+          {
+            "ecmwf": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "rrfs": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 65.75,
+            },
+            "time": 1794182400000,
+          },
+        ],
+        "id": "rmhpa/glenwood-lookout-mtn/north",
+        "window": {
+          "cautions": [
+            "neighborOffDirection",
+            "directionNotIdeal",
+          ],
+          "confidence": "high",
+          "end": 1794175200000,
+          "score": 35.4,
+          "start": 1794171600000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": null,
+    "call": "closed",
+    "id": "rmhpa/copper-mountain",
+    "launches": [],
+    "mainReason": null,
+  },
+]
+`;
