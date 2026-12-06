@@ -33,13 +33,19 @@ export interface DaylightRow {
   check?: ModelRow | undefined;
 }
 
+/** Why RRFS was replaced by ECMWF: outside RRFS's area, or past the end of its forecast range. */
+export type RrfsFallback = "range" | "area";
+
 /** One launch's forecast, evaluated for the detail view. */
 export interface LaunchEvaluation {
   launch: Launch;
   /** The primary model this launch was evaluated with. */
   model: ModelName;
-  /** True when RRFS was asked for but doesn't cover the day, so the launch uses ECMWF. */
-  fellBack: boolean;
+  /**
+   * Why a launch asked for RRFS uses ECMWF instead: `"area"` when RRFS doesn't cover the site's
+   * location, `"range"` when it covers too little of the day. Undefined when it didn't fall back.
+   */
+  fellBack: RrfsFallback | undefined;
   /** The primary model's hours inside the day's daylight (and not yet over), in time order. */
   daylight: DaylightRow[];
   /** The launch's best window for the day. */

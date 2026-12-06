@@ -1,7 +1,7 @@
 import type { LaunchForecast } from "../forecast/models";
 import { fetchFailureKind, LoadAbortedError, RateLimitHoldError } from "../forecast/fetchFailure";
 import type { FetchFailureKind } from "../forecast/fetchFailure";
-import { fetchForecasts, OpenMeteoError, parseForecasts, splitRaw } from "../forecast/openMeteoClient";
+import { fetchForecasts, OpenMeteoError, parseSiteForecasts } from "../forecast/openMeteoClient";
 import type { ForecastDates, Transport } from "../forecast/openMeteoClient";
 import { dayKey, mainKey } from "../forecast/siteForecastCache";
 import type {
@@ -34,7 +34,7 @@ export interface RecommendationRequest {
    * today's sunset. Today and tomorrow come from the main forecast; a later day is fetched on its own.
    */
   day?: Temporal.PlainDate | undefined;
-  /** The primary model. With RRFS, a launch falls back to ECMWF where RRFS doesn't cover the day. */
+  /** The primary model. With RRFS, a launch falls back to ECMWF where RRFS doesn't cover the site or the day. */
   model: ModelName;
   /**
    * Fetch nothing, as during a rate-limit hold: a site with no fresh entry uses its stale one, or is
@@ -59,7 +59,7 @@ export interface RecommendationDeps {
   batchSize?: number | undefined;
 }
 
-/** Sites fetched in one batch of three requests. */
+/** Sites fetched in one batch: three requests per model. */
 export const FETCH_BATCH_SITES = 10;
 
 /** How many days after today can be asked for. ECMWF runs about 15 days out. */
@@ -148,7 +148,7 @@ function usableEntry(
   source: Source,
 ): Usable | undefined {
   try {
-    const forecasts = parseForecasts(cached.raw, [launches]);
+    const forecasts = parseSiteForecasts(cached.raw, launches);
     return source.dayFor(forecasts) === undefined ? undefined : { forecasts, fetchedAt: cached.fetchedAt };
   } catch (error) {
     console.warn("Ignoring an unreadable forecast cache entry", error);
@@ -204,21 +204,13 @@ async function fetchBatch(
   if (source.dayFor(forecasts) === undefined) {
     throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
   }
-  // One slice per site. `forecasts` is in site and launch order, so each site takes its next
-  // launch count. Splitting only feeds the cache: if it fails the fetched weather is still good,
-  // just unsaved.
-  let slices: ReturnType<typeof splitRaw> = [];
-  try {
-    slices = splitRaw(raw, siteLaunches);
-  } catch (splitError) {
-    console.warn("Could not split the forecast for the cache", splitError);
-  }
+  // `forecasts` is in site and launch order, so each site takes its next launch count.
   let start = 0;
   batch.forEach(({ site, key }, i) => {
     const end = start + site.launches.length;
     loaded.set(site.id, { forecasts: forecasts.slice(start, end), fetchedAt: now });
     start = end;
-    const slice = slices[i];
+    const slice = raw[i];
     if (slice !== undefined) saves.push({ key, launches: site.launches, fetchedAt: now, raw: slice });
   });
 }

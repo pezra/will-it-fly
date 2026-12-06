@@ -7,7 +7,7 @@ import { daylightDayFor, daylightHours, findBestWindow } from "../scoring/window
 import { elevationM } from "../sites/site";
 import type { Launch, Site } from "../sites/site";
 import { ONE_HOUR, byTime, hourKey } from "../time";
-import type { DaylightRow, LaunchEvaluation } from "./types";
+import type { DaylightRow, LaunchEvaluation, RrfsFallback } from "./types";
 
 /** Evaluates the hours in time order, then runs the storm look-ahead (which matches by time). */
 function evaluateSeries(
@@ -123,11 +123,25 @@ function rrfsCoversDay(
   return covered.size / windowHours.size >= defaults.rrfsPrimaryMinDaylightShare;
 }
 
+/** Why a launch asked for `model` uses ECMWF instead, if it does. */
+function rrfsFallback(
+  launch: Launch,
+  forecast: LaunchForecast,
+  day: DaylightDay,
+  now: Temporal.Instant,
+  model: ModelName,
+  defaults: ScoringDefaults,
+): RrfsFallback | undefined {
+  if (model !== "rrfs") return undefined;
+  if (!forecast.inRrfsArea) return "area";
+  return rrfsCoversDay(launch, forecast, day, now, defaults) ? undefined : "range";
+}
+
 /** The daylight rows and best window, with `primary` deciding and the other model as the check. */
 function launchEvaluation(
   launch: Launch,
   primary: ModelName,
-  fellBack: boolean,
+  fellBack: RrfsFallback | undefined,
   { results, hours }: Evaluated,
   day: DaylightDay,
   now: Temporal.Instant,
@@ -165,7 +179,8 @@ function launchEvaluation(
 /**
  * Evaluates one launch with `model` as the primary model and finds its best window for the day.
  * With RRFS asked for, a launch whose RRFS covers less than `rrfsPrimaryMinDaylightShare` of the
- * day's window hours uses ECMWF instead, and is marked `fellBack`.
+ * day's window hours, or whose site is outside RRFS's area, uses ECMWF instead, and `fellBack` says
+ * why.
  */
 export function evaluateLaunch(
   site: Site,
@@ -177,9 +192,18 @@ export function evaluateLaunch(
   defaults: ScoringDefaults = SCORING_DEFAULTS,
 ): LaunchEvaluation {
   const daylightDay = daylightDayFor(forecast.days, day);
-  if (daylightDay === undefined) return { launch, model, fellBack: false, daylight: [], window: undefined };
-  const fellBack = model === "rrfs" && !rrfsCoversDay(launch, forecast, daylightDay, now, defaults);
-  const primary = fellBack ? "ecmwf" : model;
+  if (daylightDay === undefined) {
+    const outOfArea = model === "rrfs" && !forecast.inRrfsArea;
+    return {
+      launch,
+      model: outOfArea ? "ecmwf" : model,
+      fellBack: outOfArea ? "area" : undefined,
+      daylight: [],
+      window: undefined,
+    };
+  }
+  const fellBack = rrfsFallback(launch, forecast, daylightDay, now, model, defaults);
+  const primary = fellBack === undefined ? model : "ecmwf";
   const evaluated = evaluateForecastIndexed(site, launch, forecast, primary, defaults);
   return launchEvaluation(launch, primary, fellBack, evaluated, daylightDay, now, defaults);
 }

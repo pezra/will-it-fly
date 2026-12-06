@@ -24,7 +24,7 @@ Fly and Kite switch the list. Fly lists paragliding sites and never lists a kiti
 
 The drive time starts at 2 h from your location, with 1, 2, 3 or 4 h to choose from. Kite mode offers 15 min, 30 min or 1 h instead, and starts at 30 min. Each mode remembers its own drive time, and both use the same start point. The search box shows the place you start from. Search for a town or address to start from there instead, and "Use my location" switches back to your location once a place is chosen. Start point and drive time are remembered on this device.
 
-The forecast model is ECMWF or RRFS. The one you pick makes the call for every site, and the other checks it. The model menu shows which is in use. The choice is in the link, so a link you share, Back and a reload all keep it, and your last choice is remembered on this device. RRFS only runs about 3½ days ahead, so with RRFS chosen the days beyond that use ECMWF, and the list and the site page say so.
+The forecast model is ECMWF or RRFS. The one you pick makes the call for every site, and the other checks it. The model menu shows which is in use. The choice is in the link, so a link you share, Back and a reload all keep it, and your last choice is remembered on this device. RRFS only covers the US, southern Canada and northern Mexico, and only runs about 3½ days ahead. With RRFS chosen, sites outside that area and days beyond that range use ECMWF, and the list and the site page say so.
 
 Without a start point the list is empty and asks you to set one, since there is nothing to measure from. When the list is empty, because there is no start point or no site within the drive time, "Check out how this looks for a location with sites" sets Boulder as the start point so you can see the app at work.
 
@@ -67,7 +67,7 @@ A site's launches are close together, so they share the forecast for the site's 
 
 Either model can be the **primary model**, with RRFS as the default. The primary model's hours decide the calls, scores, reasons and windows. The other is the **check model**, used for model agreement and storm detection. Both are evaluated with the same rules and thresholds; only the roles swap.
 
-RRFS runs only about 3½ days ahead. With RRFS primary, a launch falls back to ECMWF for the day when RRFS covers less than three quarters (0.75) of the day's window hours: daylight, from the current hour if it's today. An hour counts as covered when RRFS has it with wind and precipitation. With no window hours left, RRFS stays primary. A launch never mixes models within a day.
+RRFS covers the US, southern Canada and northern Mexico. A site outside that area always uses ECMWF, which decides alone with no check model, so its confidence is "ECMWF only". RRFS also runs only about 3½ days ahead. With RRFS primary, a launch falls back to ECMWF for the day when RRFS covers less than three quarters (0.75) of the day's window hours: daylight, from the current hour if it's today. An hour counts as covered when RRFS has it with wind and precipitation. With no window hours left, RRFS stays primary. A launch never mixes models within a day.
 
 Precipitation and gusts are reported for the hour *before* each timestamp, so flying hour h uses the larger of hour h and h+1. Everything else uses hour h.
 

@@ -51,6 +51,7 @@ function forecast(parts: Partial<LaunchForecast>): LaunchForecast {
     neighborCenter: { ecmwf: [], rrfs: [] },
     neighbors: [],
     days: [],
+    inRrfsArea: true,
     ...parts,
   };
 }
@@ -135,7 +136,7 @@ describe("evaluateLaunch", () => {
     const e = evaluateLaunch(site, launch, f, t(0).toPlainDate(), t(0).toInstant(), "ecmwf");
     const { ecmwf, rrfs } = evaluateForecast(site, launch, f, "ecmwf");
     expect(e.model).toBe("ecmwf");
-    expect(e.fellBack).toBe(false);
+    expect(e.fellBack).toBeUndefined();
     expect(iso(e.daylight.map((row) => row.time))).toEqual(iso([t(0), t(1), t(2), t(3)]));
     expect(e.daylight.map((row) => row.primary.result)).toEqual(ecmwf.slice(0, 4));
     expect(e.daylight.map((row) => row.primary.hour)).toEqual(f.ecmwf.slice(0, 4));
@@ -150,7 +151,7 @@ describe("evaluateLaunch", () => {
     for (const model of ["ecmwf", "rrfs"] as const) {
       const e = evaluateLaunch(site, launch, f, t(0).toPlainDate(), t(0).toInstant(), model);
       expect(e.model).toBe(model);
-      expect(e.fellBack).toBe(false);
+      expect(e.fellBack).toBeUndefined();
       expect(e.daylight).toEqual([]);
       expect(e.window).toBeUndefined();
     }
@@ -219,7 +220,7 @@ describe("evaluateLaunch with RRFS primary", () => {
     const { ecmwf, rrfs } = evaluateForecast(site, launch, f, "rrfs");
     expect(rrfs[0]?.score).not.toBe(ecmwf[0]?.score);
     expect(e.model).toBe("rrfs");
-    expect(e.fellBack).toBe(false);
+    expect(e.fellBack).toBeUndefined();
     expect(iso(e.daylight.map((row) => row.time))).toEqual(iso(rrfs.map((r) => r.time)));
     expect(e.daylight.map((row) => row.primary.result)).toEqual(rrfs);
     expect(e.daylight.map((row) => row.primary.hour)).toEqual(f.rrfs);
@@ -255,16 +256,16 @@ describe("evaluateLaunch with RRFS primary", () => {
     it(`staysOnRRFSAtThreeQuartersOfTheWindowHours (${uncovered})`, () => {
       const e = evaluateLaunch(site, launch, coveredBy(9, uncovered), key, t(0).toInstant(), "rrfs");
       expect(e.model).toBe("rrfs");
-      expect(e.fellBack).toBe(false);
+      expect(e.fellBack).toBeUndefined();
     });
 
     it(`fallsBackToECMWFUnderThreeQuartersOfTheWindowHours (${uncovered})`, () => {
       const f = coveredBy(8, uncovered);
       const e = evaluateLaunch(site, launch, f, key, t(0).toInstant(), "rrfs");
       expect(e.model).toBe("ecmwf");
-      expect(e.fellBack).toBe(true);
+      expect(e.fellBack).toBe("range");
       const ecmwf = evaluateLaunch(site, launch, f, key, t(0).toInstant(), "ecmwf");
-      expect({ ...e, fellBack: false }).toEqual(ecmwf);
+      expect({ ...e, fellBack: undefined }).toEqual(ecmwf);
       expect(iso(e.daylight.map((row) => row.time))).toEqual(iso(ecmwf.daylight.map((row) => row.time)));
       expectSameWindow(e.window, ecmwf.window);
       // ECMWF is evaluated again as the primary model, so it sees RRFS's storm at hour 2.
@@ -276,7 +277,7 @@ describe("evaluateLaunch with RRFS primary", () => {
     const f = forecast({ ecmwf: range(0, 11).map(hour), rrfs: [], days: [longDay] });
     const e = evaluateLaunch(site, launch, f, key, t(0).toInstant(), "rrfs");
     expect(e.model).toBe("ecmwf");
-    expect(e.fellBack).toBe(true);
+    expect(e.fellBack).toBe("range");
   });
 
   it("fallsBackWhenRRFSEndsInTheMorning", () => {
@@ -292,7 +293,7 @@ describe("evaluateLaunch with RRFS primary", () => {
       "16:00",
     ]);
     expect(e.model).toBe("ecmwf");
-    expect(e.fellBack).toBe(true);
+    expect(e.fellBack).toBe("range");
   });
 
   it("todayCountsOnlyTheHoursFromNow", () => {
@@ -300,23 +301,56 @@ describe("evaluateLaunch with RRFS primary", () => {
     const f = forecast({ ecmwf: range(0, 11).map(hour), rrfs: range(9, 11).map(hour), days: [longDay] });
     const e = evaluateLaunch(site, launch, f, key, t(9).add({ minutes: 30 }).toInstant(), "rrfs");
     expect(e.model).toBe("rrfs");
-    expect(e.fellBack).toBe(false);
+    expect(e.fellBack).toBeUndefined();
     expect(iso(e.daylight.map((row) => row.time))).toEqual(iso([t(9), t(10), t(11)]));
 
     // A morning that's over doesn't count for RRFS either: 0 of the 3 hours left.
     const morning = forecast({ ecmwf: range(0, 11).map(hour), rrfs: range(0, 2).map(hour), days: [longDay] });
     const m = evaluateLaunch(site, launch, morning, key, t(9).add({ minutes: 30 }).toInstant(), "rrfs");
     expect(m.model).toBe("ecmwf");
-    expect(m.fellBack).toBe(true);
+    expect(m.fellBack).toBe("range");
   });
 
   it("keepsRRFSWithNoWindowHoursLeft", () => {
     const f = forecast({ ecmwf: range(0, 11).map(hour), rrfs: [], days: [longDay] });
     const e = evaluateLaunch(site, launch, f, key, t(12).add({ minutes: 1 }).toInstant(), "rrfs");
     expect(e.model).toBe("rrfs");
-    expect(e.fellBack).toBe(false);
+    expect(e.fellBack).toBeUndefined();
     expect(e.daylight).toEqual([]);
     expect(e.window).toBeUndefined();
+  });
+
+  describe("outside RRFS's area", () => {
+    const outside = () => forecast({ ecmwf: range(0, 11).map(hour), rrfs: [], days: [longDay], inRrfsArea: false });
+
+    it("fallsBackToECMWFForTheAreaWhenRRFSIsAskedFor", () => {
+      const f = outside();
+      const e = evaluateLaunch(site, launch, f, key, t(0).toInstant(), "rrfs");
+      expect(e.model).toBe("ecmwf");
+      expect(e.fellBack).toBe("area");
+      expect(e.daylight.length).toBeGreaterThan(0);
+      expect(e.daylight.every((row) => row.check === undefined)).toBe(true);
+    });
+
+    it("doesNotFallBackWhenECMWFIsAskedFor", () => {
+      const e = evaluateLaunch(site, launch, outside(), key, t(0).toInstant(), "ecmwf");
+      expect(e.model).toBe("ecmwf");
+      expect(e.fellBack).toBeUndefined();
+      expect(e.daylight.every((row) => row.check === undefined)).toBe(true);
+    });
+
+    it("saysAreaEvenWhenTheForecastHasNoDayForTheRequestedDate", () => {
+      const noDays = forecast({ ecmwf: range(0, 11).map(hour), rrfs: [], days: [], inRrfsArea: false });
+      const e = evaluateLaunch(site, launch, noDays, key, t(0).toInstant(), "rrfs");
+      expect(e.model).toBe("ecmwf");
+      expect(e.fellBack).toBe("area");
+      expect(e.window).toBeUndefined();
+    });
+
+    it("saysAreaEvenWithNoWindowHoursLeft", () => {
+      const e = evaluateLaunch(site, launch, outside(), key, t(12).add({ minutes: 1 }).toInstant(), "rrfs");
+      expect(e.fellBack).toBe("area");
+    });
   });
 });
 

@@ -77,7 +77,7 @@ Pass scenario names to run only some. It stops only the processes it started.
 - a retry that comes due while the page is hidden (`429-hidden`): nothing is sent until the page is visible, then it runs at once;
 - a 503, a request that hangs once (one silent retry), one that always hangs, and a page hidden mid-load (the retry waits until it is visible).
 
-`429-give-up` checks a 429 that never lifts: three automatic retries 70 s apart, then "Couldn't load the forecast." with a held Retry. It waits out three 70 s holds, about 4 minutes, so it runs only by name. Pass scenario names (`429-once 429-partial 429-hidden 503 hang-once hang hidden 429-give-up`) to run only some; with none, all but `429-give-up` run, in about 5 minutes, most of it waiting out the 70 s hold. The stub counts requests per kind (surface, levels, neighbors), so its modes (`429-once`, `429-after-first`, `429`) say which set of three a 429 hits. It never contacts the real APIs and needs Chrome like the Sentry check. Every scenario starts with no cached forecast, so the Refresh button and the fallback banners aren't covered.
+`429-give-up` checks a 429 that never lifts: three automatic retries 70 s apart, then "Couldn't load the forecast." with a held Retry. It waits out three 70 s holds, about 4 minutes, so it runs only by name. Pass scenario names (`429-once 429-partial 429-hidden 503 hang-once hang hidden 429-give-up`) to run only some; with none, all but `429-give-up` run, in about 5 minutes, most of it waiting out the 70 s hold. A load sends six requests per batch (surface, levels and neighbors for ECMWF, then for RRFS, since every catalog site and the start are in RRFS's area), and the stub serves each from the `openmeteo-<model>-<kind>` fixture. It counts requests per kind and model, so a set is one batch's six requests and its modes (`429-once`, `429-after-first`, `429`) say which set a 429 hits; `hang-once` hangs the first request of each kind and model. It never contacts the real APIs and needs Chrome like the Sentry check. Every scenario starts with no cached forecast, so the Refresh button and the fallback banners aren't covered.
 
 ## Running it
 
@@ -106,7 +106,7 @@ The UI loads things in this order, and each step narrows what the next one asks 
 4. OSRM drive times for the sites left. Only the sites with no time for this start are asked for, so narrowing the radius asks for nothing and widening asks for the new sites only.
 5. Weather, only for the sites within the drive time. A site's detail page loads just its own site at once, without waiting for 1 to 4: it looks the id up in the site index, then loads the site's tile, then asks for its weather.
 
-Only the in-range sites' launch coordinates go to Open-Meteo, and the rounded start point goes only to OSRM. The tile requests go to the server that hosts the app, which sees the 2° cells near the start. Forecasts are cached per site in `will-it-fly/forecast-v4` in localStorage, keeping the 30 most recently used sites (about 0.8 MB). Each entry has its own fetch time, so a changed radius fetches only the sites with no fresh entry. The old `forecast-v1`, `forecast-v2` and `forecast-v3` entries are deleted when the cache is created. The radius choices are 1 to 4 h in Fly mode and 15 min, 30 min or 1 h in Kite mode, each remembered apart from the other; there is no unlimited option.
+Only the in-range sites' launch coordinates go to Open-Meteo, and the rounded start point goes only to OSRM. The tile requests go to the server that hosts the app, which sees the 2° cells near the start. Forecasts are cached per site in `will-it-fly/forecast-v5` in localStorage, keeping the 30 most recently used sites (about 0.8 MB). Each entry has its own fetch time, so a changed radius fetches only the sites with no fresh entry. The old `forecast-v1` to `forecast-v4` entries are deleted when the cache is created. The radius choices are 1 to 4 h in Fly mode and 15 min, 30 min or 1 h in Kite mode, each remembered apart from the other; there is no unlimited option.
 
 ## Scoring
 
@@ -141,17 +141,24 @@ How to read a site guide and turn it into these fields is in the `add-sites` ski
 
 ## Open-Meteo fixtures
 
-`test/fixtures/openmeteo-surface.json`, `openmeteo-levels.json` and `openmeteo-neighbors.json` are real responses for the same three launches: Glenwood Lookout North, Crested Butte and Boulder Wonderland Upper. Next to each one, the `.url.txt` file holds the exact URL it came from. `buildersMatchRecordedURLs` checks that the client still builds those URLs, so a change to the request fails until the fixtures are re-recorded:
+Each model is asked for in its own requests: a surface, a levels and a neighbor request for ECMWF, and the same three for RRFS for the sites in RRFS's area (`siteModels` in `src/core/forecast/openMeteoClient.ts`). The fixtures are real responses, one file per model and kind:
+
+- `test/fixtures/openmeteo-ecmwf-{surface,levels,neighbors}.json` and `openmeteo-rrfs-{surface,levels,neighbors}.json`, for the same three launches: Glenwood Lookout North, Crested Butte and Boulder Wonderland Upper;
+- `test/fixtures/openmeteo-outside-ecmwf-{surface,levels,neighbors}.json`, ECMWF's for Los Tanques (Roldanillo, Colombia), a site outside RRFS's area. Its surface and levels bodies are single objects, as Open-Meteo answers a request for one location.
+
+Next to each one, the `.url.txt` file holds the exact URL it came from. `buildersMatchRecordedURLs` checks that the client still builds those URLs, so a change to the request fails until the fixtures are re-recorded:
 
 ```sh
-curl -s "$(cat test/fixtures/openmeteo-surface.url.txt)" > test/fixtures/openmeteo-surface.json
-curl -s "$(cat test/fixtures/openmeteo-levels.url.txt)" > test/fixtures/openmeteo-levels.json
-curl -s "$(cat test/fixtures/openmeteo-neighbors.url.txt)" > test/fixtures/openmeteo-neighbors.json
+for f in test/fixtures/openmeteo-{ecmwf,rrfs,outside-ecmwf}-{surface,levels,neighbors}; do
+  curl -s -A 'will-it-fly site curation' "$(cat "$f.url.txt")" > "$f.json"
+done
 ```
 
 (Update the `.url.txt` files from the new builder output first.) Some tests assert values from the recorded day, so expect to update those too.
 
 The URLs ask for explicit dates (`start_date` and `end_date`), so a re-record keeps the recorded days. Open-Meteo serves past dates for only a few months, so once the recorded days age out, re-record for new days and update the tests that assert the dates.
+
+`test/core/recommendation/ecmwfCharacterization.test.ts` and `rrfsCharacterization.test.ts` snapshot what the recorded forecast gives with each model primary (calls, scores, reasons, windows and ranking, with the other model as the check). A snapshot changes only with a deliberate scoring change or a re-record.
 
 ## How sites are tiled
 

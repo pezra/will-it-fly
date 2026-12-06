@@ -8,6 +8,7 @@ import {
   SITE_CACHE_KEY,
 } from "../../../src/core/forecast/siteForecastCache";
 import type { SiteForecastSave } from "../../../src/core/forecast/siteForecastCache";
+import type { ForecastRaw } from "../../../src/core/forecast/openMeteoClient";
 import { sitePoints } from "../../../src/core/forecast/sitePoints";
 import type { RemovableStore } from "../../../src/core/keyValueStore";
 import type { Launch } from "../../../src/core/sites/site";
@@ -26,13 +27,15 @@ function launch(id: string, latitude: number, longitude: number, elevationFt = 7
 const launches = [launch("a/1", 39.5, -107.3), launch("a/2", 38.9, -106.9)];
 
 /** The cache never parses the slices, so any string stands in for them. */
-function save(key: string, fetchedAt = 1_000, own: readonly Launch[] = launches): SiteForecastSave {
+function rawFor(key: string): ForecastRaw {
   return {
-    key,
-    launches: own,
-    fetchedAt: ms(fetchedAt),
-    raw: { surface: `S ${key}`, levels: `L ${key}`, neighbors: `N ${key}` },
+    ecmwf: { surface: `S ${key}`, levels: `L ${key}`, neighbors: `N ${key}` },
+    rrfs: { surface: `RS ${key}`, levels: `RL ${key}`, neighbors: `RN ${key}` },
   };
+}
+
+function save(key: string, fetchedAt = 1_000, own: readonly Launch[] = launches): SiteForecastSave {
+  return { key, launches: own, fetchedAt: ms(fetchedAt), raw: rawFor(key) };
 }
 
 /** A map store that counts `set` calls. */
@@ -76,14 +79,27 @@ describe("SiteForecastCache", () => {
     expect([...map.keys()]).toEqual([SITE_CACHE_KEY]);
     const hit = cache.open().get("main:a", launches);
     expect(hit?.fetchedAt.epochMilliseconds).toBe(1_000);
-    expect(hit?.raw).toEqual({ surface: "S main:a", levels: "L main:a", neighbors: "N main:a" });
+    expect(hit?.raw).toEqual(rawFor("main:a"));
     const stored = JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, unknown>;
     expect(stored["main:a"]).toEqual({
       fetchedAt: 1_000,
       usedAt: 5_000,
       launchesKey: expect.any(String),
-      raw: { surface: "S main:a", levels: "L main:a", neighbors: "N main:a" },
+      raw: rawFor("main:a"),
     });
+  });
+
+  it("anEntryWithoutRRFSRoundTripsWithoutIt", () => {
+    // A site outside RRFS's area has only ECMWF's bodies.
+    const map = new Map<string, string>();
+    const cache = createSiteForecastCache(mapStore(map));
+    const ecmwf = { surface: "S", levels: "L", neighbors: "N" };
+    cache.open().commit({ saves: [{ ...save("main:a"), raw: { ecmwf } }], used: [], now: ms(5_000) });
+    const hit = cache.open().get("main:a", launches);
+    expect(hit?.raw).toEqual({ ecmwf });
+    expect(hit?.raw).not.toHaveProperty("rrfs");
+    const stored = JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, { raw: unknown }>;
+    expect(stored["main:a"]?.raw).toEqual({ ecmwf });
   });
 
   it("anEntryStoredAsEpochMillisecondsReadsBackAsTheSameInstantsAndRoundTripsUnchanged", () => {
@@ -92,7 +108,7 @@ describe("SiteForecastCache", () => {
       fetchedAt: 1_794_074_400_000,
       usedAt: 1_794_078_000_000,
       launchesKey: entryLaunchesKey(launches, sitePoints(launches)),
-      raw: { surface: "s", levels: "l", neighbors: "n" },
+      raw: { ecmwf: { surface: "s", levels: "l", neighbors: "n" } },
     };
     const map = new Map([[SITE_CACHE_KEY, JSON.stringify({ "main:old": old })]]);
     const cache = createSiteForecastCache(mapStore(map));
@@ -109,7 +125,7 @@ describe("SiteForecastCache", () => {
       fetchedAt: 1_794_081_600_000,
       usedAt: 1_794_081_600_000,
       launchesKey: expect.any(String),
-      raw: { surface: "S main:new", levels: "L main:new", neighbors: "N main:new" },
+      raw: rawFor("main:new"),
     });
 
     // A use more than an hour after `usedAt` moves it, still as epoch milliseconds.
@@ -164,8 +180,11 @@ describe("SiteForecastCache", () => {
     expect(storedKeys(map)).toEqual(["main:a"]);
   });
 
-  const goodRaw = { surface: "s", levels: "l", neighbors: "n" };
+  const bodies = { surface: "s", levels: "l", neighbors: "n" };
+  const goodRaw = { ecmwf: bodies, rrfs: bodies };
   const entryWith = (raw: unknown): unknown => ({ fetchedAt: 1, usedAt: 1, launchesKey: "k", raw });
+  /** An entry whose ECMWF bodies are `ecmwf`. */
+  const ecmwfWith = (ecmwf: unknown): unknown => entryWith({ ecmwf });
 
   it.each([
     ["not an object", 5],
@@ -178,12 +197,18 @@ describe("SiteForecastCache", () => {
     ["the v2 flat shape", { fetchedAt: 1, usedAt: 1, launchesKey: "k", launchRaw: "l", neighborRaw: "n" }],
     ["a string raw", entryWith("s")],
     ["an array raw", entryWith([])],
-    ["no surface", entryWith({ levels: "l", neighbors: "n" })],
-    ["no levels", entryWith({ surface: "s", neighbors: "n" })],
-    ["no neighbors", entryWith({ surface: "s", levels: "l" })],
-    ["a non-string surface", entryWith({ ...goodRaw, surface: 1 })],
-    ["an array levels", entryWith({ ...goodRaw, levels: [] })],
-    ["a null neighbors", entryWith({ ...goodRaw, neighbors: null })],
+    ["the v4 shape, one set of bodies for both models", entryWith(bodies)],
+    ["no ecmwf", entryWith({ rrfs: bodies })],
+    ["a string ecmwf", entryWith({ ecmwf: "s" })],
+    ["no surface", ecmwfWith({ levels: "l", neighbors: "n" })],
+    ["no levels", ecmwfWith({ surface: "s", neighbors: "n" })],
+    ["no neighbors", ecmwfWith({ surface: "s", levels: "l" })],
+    ["a non-string surface", ecmwfWith({ ...bodies, surface: 1 })],
+    ["an array levels", ecmwfWith({ ...bodies, levels: [] })],
+    ["a null neighbors", ecmwfWith({ ...bodies, neighbors: null })],
+    ["a null rrfs", entryWith({ ecmwf: bodies, rrfs: null })],
+    ["an rrfs with no levels", entryWith({ ecmwf: bodies, rrfs: { surface: "s", neighbors: "n" } })],
+    ["an rrfs with a numeric neighbors", entryWith({ ecmwf: bodies, rrfs: { ...bodies, neighbors: 1 } })],
   ])("anEntryOfTheWrongShapeIsAMissAndOthersSurvive: %s", (_name, bad) => {
     const map = new Map<string, string>();
     const cache = createSiteForecastCache(mapStore(map));
@@ -374,11 +399,12 @@ describe("SiteForecastCache", () => {
       ["will-it-fly/forecast-v1/day", "old day"],
       ["will-it-fly/forecast-v2", "old sites"],
       ["will-it-fly/forecast-v3", "sites without zones"],
+      ["will-it-fly/forecast-v4", "both models in each request"],
       ["willItFly.travel.v1", "settings"],
     ]);
     createSiteForecastCache(mapStore(map));
     expect([...map.keys()]).toEqual(["willItFly.travel.v1"]);
-    expect(SITE_CACHE_KEY).toBe("will-it-fly/forecast-v4");
+    expect(SITE_CACHE_KEY).toBe("will-it-fly/forecast-v5");
   });
 
   it("aStoreWhoseRemoveThrowsStillGivesACache", () => {

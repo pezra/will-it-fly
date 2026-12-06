@@ -143,7 +143,7 @@ function recordedSubsets(): string[][] {
 
 /**
  * Fake Open-Meteo: serves the recorded slices for any subset of the recorded sites of `sites`, in
- * any order, and fails anything else. `fetched` has the site ids of each surface request; `urls` every request.
+ * any order, and fails anything else. `fetched` has the site ids of each ECMWF surface request; `urls` every request.
  */
 function countingWeather(sites: readonly Site[]): { transport: Transport; fetched: string[][]; urls: string[] } {
   const fetched: string[][] = [];
@@ -155,13 +155,16 @@ function countingWeather(sites: readonly Site[]): { transport: Transport; fetche
       const body = fixtureResponse(sites, ids, url);
       if (body === undefined) continue;
       const launches = ids.map((id) => sites.find((s) => s.id === id)?.launches ?? []);
-      if (withoutDates(url) === withoutDates(surfaceRequestURL(launches, RECORDED_DATES))) fetched.push(ids);
+      if (withoutDates(url) === withoutDates(surfaceRequestURL("ecmwf", launches, RECORDED_DATES))) fetched.push(ids);
       return { status: 200, body };
     }
     throw new Error(`unexpected request: ${url}`);
   };
   return { transport, fetched, urls };
 }
+
+/** The requests one batch of sites in RRFS's area sends: a surface, a levels and a neighbor request per model. */
+const BATCH_REQUESTS = 6;
 
 /** The `latitude=` values an Open-Meteo request asked for. */
 function latitudes(url: string): number[] {
@@ -335,7 +338,7 @@ describe("filter before fetch", () => {
     // Glenwood is routed over 2 h and Copper is closed: only Butte and Boulder get weather, nearest
     // first.
     expect(p.weather.fetched).toEqual([[BOULDER, BUTTE]]);
-    expect(p.weather.urls).toHaveLength(3);
+    expect(p.weather.urls).toHaveLength(BATCH_REQUESTS);
     const asked = latitudes(p.weather.urls[0] ?? "");
     for (const id of [GLENWOOD, COPPER, FAR]) expect(asked).not.toContain(first(id).latitude);
     expect(p.view(START, radii(2))).toEqual([BOULDER, BUTTE, COPPER].sort());
@@ -352,7 +355,7 @@ describe("filter before fetch", () => {
     expect(wide.inRange).toContain(GLENWOOD);
     expect(p.osrm.asked).toEqual([[FAR]]);
     expect(p.weather.fetched).toEqual([[GLENWOOD]]);
-    expect(p.weather.urls).toHaveLength(3);
+    expect(p.weather.urls).toHaveLength(BATCH_REQUESTS);
     expect(p.view(START, radii(3))).toEqual([BOULDER, BUTTE, COPPER, GLENWOOD].sort());
 
     const loads = p.loads;
@@ -361,7 +364,7 @@ describe("filter before fetch", () => {
     expect(narrow.inRange).not.toContain(GLENWOOD);
     expect(p.loads).toBe(loads);
     expect(p.osrm.asked).toHaveLength(1);
-    expect(p.weather.urls).toHaveLength(3);
+    expect(p.weather.urls).toHaveLength(BATCH_REQUESTS);
     expect(p.view(START, radii(2))).toEqual([BOULDER, BUTTE, COPPER].sort());
   });
 
@@ -406,7 +409,7 @@ describe("filter before fetch", () => {
     expect(p.loaded?.result.model).toBe("rrfs");
     const launches = p.loaded?.result.sites.flatMap((r) => r.launches) ?? [];
     expect(launches.length).toBeGreaterThan(0);
-    expect(launches.every((l) => l.model === "rrfs" && !l.fellBack)).toBe(true);
+    expect(launches.every((l) => l.model === "rrfs" && l.fellBack === undefined)).toBe(true);
     expect(p.weather.urls).toHaveLength(weatherCalls);
     expect(p.osrm.asked).toHaveLength(osrmCalls);
 
