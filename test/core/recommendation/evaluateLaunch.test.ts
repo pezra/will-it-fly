@@ -65,7 +65,7 @@ function evaluated(
   primary: ModelName,
 ): Record<ModelName, HourResult[]> {
   const results = evaluateForecast(s, l, f, primary);
-  return { ecmwf: results.ecmwf ?? [], rrfs: results.rrfs ?? [] };
+  return { ecmwf: results.ecmwf ?? [], rrfs: results.rrfs ?? [], gfs: results.gfs ?? [] };
 }
 
 describe("evaluateForecast", () => {
@@ -413,6 +413,14 @@ describe("chooseRoles", () => {
     { name: "no window hours left, chosen model without a series", chosen: "rrfs", series: { ecmwf: full() }, now: afterSunset, roles: { primary: "ecmwf", check: undefined } },
     { name: "no daylight day: the chosen model stays primary", chosen: "rrfs", series: { ecmwf: full(), rrfs: [] }, noDay: true, roles: { primary: "rrfs", check: "ecmwf" } },
     { name: "no daylight day, chosen model without a series", chosen: "rrfs", series: { ecmwf: full() }, noDay: true, roles: { primary: "ecmwf", check: undefined } },
+    // With a GFS series too.
+    { name: "with GFS: RRFS chosen and covering", chosen: "rrfs", series: { ecmwf: full(), rrfs: full(), gfs: full() }, roles: { primary: "rrfs", check: "ecmwf" } },
+    { name: "with GFS: RRFS chosen at half the window: ECMWF decides, RRFS checks", chosen: "rrfs", series: { ecmwf: full(), rrfs: half(), gfs: full() }, roles: { primary: "ecmwf", check: "rrfs" } },
+    { name: "with GFS: RRFS chosen with no RRFS series: ECMWF decides, GFS checks", chosen: "rrfs", series: { ecmwf: full(), gfs: full() }, roles: { primary: "ecmwf", check: "gfs" } },
+    { name: "with GFS: ECMWF chosen at half the window without RRFS: GFS decides", chosen: "ecmwf", series: { ecmwf: half(), gfs: full() }, roles: { primary: "gfs", check: "ecmwf" } },
+    { name: "with GFS: GFS chosen and covering, RRFS checks", chosen: "gfs", series: { ecmwf: full(), rrfs: full(), gfs: full() }, roles: { primary: "gfs", check: "rrfs" } },
+    { name: "with GFS: GFS chosen without RRFS, ECMWF checks", chosen: "gfs", series: { ecmwf: full(), gfs: full() }, roles: { primary: "gfs", check: "ecmwf" } },
+    { name: "with GFS: GFS chosen at half the window: RRFS decides, GFS checks", chosen: "gfs", series: { ecmwf: full(), rrfs: full(), gfs: half() }, roles: { primary: "rrfs", check: "gfs" } },
   ];
 
   for (const c of cases) {

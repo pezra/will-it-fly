@@ -168,9 +168,11 @@ describe("ReasonKind", () => {
     expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
   });
 
-  it("puts ECMWF sees storms right after RRFS sees storms", () => {
+  it("puts ECMWF sees storms right after RRFS sees storms, and GFS sees storms after it", () => {
     expect(REASON_KIND_ORDER.indexOf("ecmwfSeesStorms")).toBe(REASON_KIND_ORDER.indexOf("rrfsSeesStorms") + 1);
+    expect(REASON_KIND_ORDER.indexOf("gfsSeesStorms")).toBe(REASON_KIND_ORDER.indexOf("ecmwfSeesStorms") + 1);
     expect(REASON_SEVERITY.ecmwfSeesStorms).toBe("caution");
+    expect(REASON_SEVERITY.gfsSeesStorms).toBe("caution");
   });
 
   it("puts each off-direction nearby kind right after the inconsistent-wind kind of the same severity", () => {
@@ -281,6 +283,11 @@ describe("caution rules", () => {
       "ECMWF sees storms",
       { model: "rrfs", check: { model: "ecmwf", hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
       "ecmwfSeesStorms",
+    ],
+    [
+      "GFS sees storms",
+      { check: { model: "gfs", hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
+      "gfsSeesStorms",
     ],
   ];
   for (const [name, o, kind] of cases) {
@@ -1254,6 +1261,14 @@ describe("the other model sees storms", () => {
     expect(kinds(r)).not.toContain("rrfsSeesStorms");
     expect(kinds(r)).toContain("ecmwfSeesStorms");
     expect(r.reasons.find((x) => x.kind === "ecmwfSeesStorms")?.text).toBe("ECMWF sees storms");
+    expect(r.call).toBe("flyable");
+  });
+
+  it("is GFS sees storms when GFS is the check", () => {
+    const r = evalWith({ check: { model: "gfs", hour: stormy, next: undefined } });
+    expect(kinds(r)).toContain("gfsSeesStorms");
+    expect(kinds(r)).not.toContain("rrfsSeesStorms");
+    expect(r.reasons.find((x) => x.kind === "gfsSeesStorms")?.text).toBe("GFS sees storms");
     expect(r.call).toBe("flyable");
   });
 

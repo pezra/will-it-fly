@@ -39,13 +39,15 @@ beforeAll(async () => {
 
 type Hourly = Record<string, (number | string | null)[]>;
 type Responses = { hourly: Hourly }[];
+/** The models the recorded sites use on the recorded days. */
+type PairModel = "ecmwf" | "rrfs";
 /** Each model's surface and levels bodies. */
-type LaunchBodies = Record<ModelName, Pick<ModelRaw, "surface" | "levels">>;
+type LaunchBodies = Record<PairModel, Pick<ModelRaw, "surface" | "levels">>;
 /**
  * One site's hourly series from each model's surface and levels responses (the sites are in the
  * order Glenwood, Crested Butte, Boulder).
  */
-type Location = Record<ModelName, { surface: Hourly; levels: Hourly }>;
+type Location = Record<PairModel, { surface: Hourly; levels: Hourly }>;
 
 /** The recorded surface and levels responses. */
 const RECORDED_LAUNCHES: LaunchBodies = {
@@ -55,7 +57,7 @@ const RECORDED_LAUNCHES: LaunchBodies = {
 
 /** The recorded surface and levels responses, with edits to the sites' hours. */
 function editedLaunches(edit: (locations: Location[]) => void): LaunchBodies {
-  const parse = (model: ModelName) => ({
+  const parse = (model: PairModel) => ({
     surface: JSON.parse(RECORDED[model].surface) as Responses,
     levels: JSON.parse(RECORDED[model].levels) as Responses,
   });

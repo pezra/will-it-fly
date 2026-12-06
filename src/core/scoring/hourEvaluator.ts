@@ -48,6 +48,7 @@ export const REASON_KIND_ORDER = [
   "stormsComing",
   "rrfsSeesStorms",
   "ecmwfSeesStorms",
+  "gfsSeesStorms",
   "overdevelopment",
   "aloftWind",
   "nearMaxWind",
@@ -101,6 +102,7 @@ export const REASON_SEVERITY: Readonly<Record<ReasonKind, Severity>> = Object.fr
   stormsComing: "caution",
   rrfsSeesStorms: "caution",
   ecmwfSeesStorms: "caution",
+  gfsSeesStorms: "caution",
   overdevelopment: "caution",
   aloftWind: "caution",
   nearMaxWind: "caution",
@@ -206,8 +208,9 @@ export interface HourContext {
 
 /** The reason a primary model's hour gets when this check model has a precipitation no-go. */
 const SEES_STORMS: Readonly<Record<ModelName, ReasonKind>> = {
-  ecmwf: "ecmwfSeesStorms",
   rrfs: "rrfsSeesStorms",
+  ecmwf: "ecmwfSeesStorms",
+  gfs: "gfsSeesStorms",
 };
 
 function windText(w: Wind): string {

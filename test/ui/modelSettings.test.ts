@@ -28,7 +28,7 @@ describe("loadDefaultModel and saveDefaultModel", () => {
   it.each([
     ["unquoted", "ecmwf"],
     ["upper case", '"ECMWF"'],
-    ["an unknown model", '"gfs"'],
+    ["an unknown model", '"icon"'],
     ["null", "null"],
     ["a number", "42"],
     ["an array", "[]"],

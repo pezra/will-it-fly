@@ -154,49 +154,27 @@ function inRange(model: ForecastModel, lastDate: Temporal.PlainDate, today: Temp
  * has is added, so the site has a zone and daylight. When none is in range, the first covering model
  * alone.
  *
- * `models` stands in for `FORECAST_MODELS` in tests, to reach branches no real model reaches. Its
- * order is then `chosen` and the rest in the table's key order, as `modelOrder` orders `MODEL_NAMES`.
+ * `models` stands in for `FORECAST_MODELS` in tests, to reach branches no real model reaches.
  */
 export function siteModels(
   launches: readonly Launch[],
   chosen: ModelName,
   lastDate: Temporal.PlainDate,
   today: Temporal.PlainDate,
-): ModelName[];
-export function siteModels<M extends string>(
-  launches: readonly Launch[],
-  chosen: M,
-  lastDate: Temporal.PlainDate,
-  today: Temporal.PlainDate,
-  models: Readonly<Record<M, ForecastModel>>,
-): M[];
-export function siteModels(
-  launches: readonly Launch[],
-  chosen: string,
-  lastDate: Temporal.PlainDate,
-  today: Temporal.PlainDate,
-  models: Readonly<Record<string, ForecastModel>> = FORECAST_MODELS,
-): string[] {
-  const order: readonly string[] =
-    models === FORECAST_MODELS
-      ? modelOrder(chosen as ModelName)
-      : [chosen, ...Object.keys(models).filter((name) => name !== chosen)];
-  const meta = (name: string): ForecastModel => {
-    const model = models[name];
-    if (model === undefined) throw new Error(`unknown model ${name}`);
-    return model;
-  };
-  const covering = order.filter((name) => coversPoints(meta(name), launches));
-  const pair = covering.filter((name) => inRange(meta(name), lastDate, today)).slice(0, 2);
+  models: Readonly<Record<ModelName, ForecastModel>> = FORECAST_MODELS,
+): ModelName[] {
+  const order = modelOrder(chosen);
+  const covering = order.filter((name) => coversPoints(models[name], launches));
+  const pair = covering.filter((name) => inRange(models[name], lastDate, today)).slice(0, 2);
   if (pair.length === 0) return covering.slice(0, 1);
-  if (pair.some((name) => meta(name).daylight)) return pair;
-  const daylight = covering.find((name) => meta(name).daylight);
+  if (pair.some((name) => models[name].daylight)) return pair;
+  const daylight = covering.find((name) => models[name].daylight);
   return daylight === undefined ? pair : [...pair, daylight];
 }
 
 /**
  * One model's surface variables at each site's points (see `sitePoints`), site by site, each at its
- * own elevation. A `daylight` model's (ECMWF's) also has sunrise and sunset. `sites` holds each site's launches.
+ * own elevation. A `daylight` model's (ECMWF's or GFS's) also has sunrise and sunset. `sites` holds each site's launches.
  */
 export function surfaceRequestURL(
   model: ModelName,

@@ -15,9 +15,13 @@ import { date } from "./time";
 import ecmwfLevelsJSON from "../fixtures/openmeteo-ecmwf-levels.json?raw";
 import ecmwfNeighborsJSON from "../fixtures/openmeteo-ecmwf-neighbors.json?raw";
 import ecmwfSurfaceJSON from "../fixtures/openmeteo-ecmwf-surface.json?raw";
+import gfsLevelsJSON from "../fixtures/openmeteo-gfs-levels.json?raw";
+import gfsSurfaceJSON from "../fixtures/openmeteo-gfs-surface.json?raw";
 import outsideLevelsJSON from "../fixtures/openmeteo-outside-ecmwf-levels.json?raw";
 import outsideNeighborsJSON from "../fixtures/openmeteo-outside-ecmwf-neighbors.json?raw";
 import outsideSurfaceJSON from "../fixtures/openmeteo-outside-ecmwf-surface.json?raw";
+import outsideGfsLevelsJSON from "../fixtures/openmeteo-outside-gfs-levels.json?raw";
+import outsideGfsSurfaceJSON from "../fixtures/openmeteo-outside-gfs-surface.json?raw";
 import rrfsLevelsJSON from "../fixtures/openmeteo-rrfs-levels.json?raw";
 import rrfsNeighborsJSON from "../fixtures/openmeteo-rrfs-neighbors.json?raw";
 import rrfsSurfaceJSON from "../fixtures/openmeteo-rrfs-surface.json?raw";
@@ -32,10 +36,18 @@ export const LOS_TANQUES = "appi/roldanillo-los-tanques";
 /** The days the fixture was recorded for, as its URLs ask for them. */
 export const RECORDED_DATES: ForecastDates = { start: date("2026-11-07"), end: date("2026-11-08") };
 
-/** Each model's recorded bodies for Glenwood, Crested Butte and Boulder, in that order. */
-export const RECORDED: Readonly<Record<ModelName, Required<ModelRaw>>> = {
-  ecmwf: { surface: ecmwfSurfaceJSON, levels: ecmwfLevelsJSON, neighbors: ecmwfNeighborsJSON },
+/**
+ * Each model's recorded bodies for Glenwood, Crested Butte and Boulder, in that order. GFS has no
+ * neighbor body: its grid is never the finest a site has, so it never gets the ring.
+ */
+export const RECORDED: {
+  readonly rrfs: Required<ModelRaw>;
+  readonly ecmwf: Required<ModelRaw>;
+  readonly gfs: ModelRaw;
+} = {
   rrfs: { surface: rrfsSurfaceJSON, levels: rrfsLevelsJSON, neighbors: rrfsNeighborsJSON },
+  ecmwf: { surface: ecmwfSurfaceJSON, levels: ecmwfLevelsJSON, neighbors: ecmwfNeighborsJSON },
+  gfs: { surface: gfsSurfaceJSON, levels: gfsLevelsJSON },
 };
 
 /**
@@ -47,6 +59,9 @@ export const RECORDED_OUTSIDE: Required<ModelRaw> = {
   levels: outsideLevelsJSON,
   neighbors: outsideNeighborsJSON,
 };
+
+/** GFS's recorded bodies for Los Tanques alone, single objects like `RECORDED_OUTSIDE`'s. No ring, as for `RECORDED.gfs`. */
+export const RECORDED_OUTSIDE_GFS: ModelRaw = { surface: outsideGfsSurfaceJSON, levels: outsideGfsLevelsJSON };
 
 /** A model's three request URLs for these sites. */
 export function requestURLs(
@@ -116,7 +131,7 @@ export function outsideSite(): Site {
 /** Each recording's site ids, in recorded order, and its bodies. */
 const RECORDINGS: readonly { ids: readonly string[]; bodies: Partial<Record<ModelName, ModelRaw>> }[] = [
   { ids: [GLENWOOD, BUTTE, BOULDER], bodies: RECORDED },
-  { ids: [LOS_TANQUES], bodies: { ecmwf: RECORDED_OUTSIDE } },
+  { ids: [LOS_TANQUES], bodies: { ecmwf: RECORDED_OUTSIDE, gfs: RECORDED_OUTSIDE_GFS } },
 ];
 
 /** A body's locations. A single-location body is a bare object. */
@@ -142,14 +157,14 @@ function sliceOf(raw: ModelRaw, i: number, withRing: boolean): ModelRaw {
   return slice;
 }
 
-/** Each recorded site's slice of every model recorded for it, each with its ring. */
+/** Each recorded site's slice of every model recorded for it, each with its ring if one was recorded. */
 const fullSlices = new Map<string, ForecastRaw>(
   RECORDINGS.flatMap(({ ids, bodies }) =>
     ids.map((id, i): [string, ForecastRaw] => {
       const slice: ForecastRaw = {};
       for (const model of MODEL_NAMES) {
         const raw = bodies[model];
-        if (raw !== undefined) slice[model] = sliceOf(raw, i, true);
+        if (raw !== undefined) slice[model] = sliceOf(raw, i, raw.neighbors !== undefined);
       }
       return [id, slice];
     }),
@@ -182,13 +197,31 @@ function sliceFor(id: string, models: readonly ModelName[], ring: ModelName | un
   return slice;
 }
 
+/** The launch each US recording holds for its site. */
+const RECORDED_LAUNCH: Readonly<Record<string, string>> = {
+  [GLENWOOD]: `${GLENWOOD}/north`,
+  [BUTTE]: `${BUTTE}/browns`,
+  [BOULDER]: `${BOULDER}/upper`,
+};
+
+/** A recorded site's launches, as `fixtureSites` and `outsideSite` give them. */
+function recordedLaunches(id: string): readonly Launch[] {
+  if (id === LOS_TANQUES) return outsideSite().launches;
+  const launch = appSites()
+    .find((s) => s.id === id)
+    ?.launches.find((l) => l.id === RECORDED_LAUNCH[id]);
+  if (launch === undefined) throw new Error(`no recorded launch for ${id}`);
+  return [launch];
+}
+
 /**
- * A fixture site's slice of the recorded responses, as a load returns it: an open US site's, or Los
- * Tanques'. Every recorded model, and only the site's ring model (see `ringModel`) has neighbors.
+ * A fixture site's slice of the recorded responses, as a load with `need` returns it: an open US
+ * site's, or Los Tanques'. The models `siteModels` picks, and only the site's ring model (see
+ * `ringModel`) has neighbors. With the default need, RRFS and ECMWF for the US sites, ECMWF and GFS
+ * for Los Tanques.
  */
-export function fixtureSlice(id: string): ForecastRaw {
-  const full = fixtureSliceWithRings(id);
-  const models = MODEL_NAMES.filter((model) => full[model] !== undefined);
+export function fixtureSlice(id: string, need: Need = RECORDED_NEED): ForecastRaw {
+  const models = siteModels(recordedLaunches(id), need.chosen, need.lastDate, need.today);
   return sliceFor(id, models, ringModel(models));
 }
 

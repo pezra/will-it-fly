@@ -1,0 +1,1998 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`GFS characterization > pins GFS chosen for the recorded forecast for 2026-11-07 1`] = `
+[
+  {
+    "best": "rmhpa/boulder-wonderland/upper",
+    "call": "good",
+    "id": "rmhpa/boulder-wonderland",
+    "launches": [
+      {
+        "check": "rrfs",
+        "fellBack": null,
+        "hours": [
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 71.75,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 76.5,
+            },
+            "time": 1794074400000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [],
+              "score": 76.75,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 82.5,
+            },
+            "time": 1794078000000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [],
+              "score": 77.75,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 84.5,
+            },
+            "time": 1794081600000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [],
+              "score": 76.75,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 84.5,
+            },
+            "time": 1794085200000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [],
+              "score": 73.5,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 80.75,
+            },
+            "time": 1794088800000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [],
+              "score": 70.5,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 67.75,
+            },
+            "time": 1794092400000,
+          },
+        ],
+        "id": "rmhpa/boulder-wonderland/upper",
+        "primary": "gfs",
+        "window": {
+          "cautions": [],
+          "confidence": "high",
+          "end": 1794096000000,
+          "score": 79.41666666666667,
+          "start": 1794074400000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": "rmhpa/glenwood-lookout-mtn/north",
+    "call": "flyable",
+    "id": "rmhpa/glenwood-lookout-mtn",
+    "launches": [
+      {
+        "check": "rrfs",
+        "fellBack": null,
+        "hours": [
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794074400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794078000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794081600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794085200000,
+          },
+          {
+            "check": {
+              "call": "flyable",
+              "kinds": [
+                "neighborWind",
+                "neighborOffDirection",
+                "directionNotIdeal",
+              ],
+              "score": 56.25,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborWind",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794088800000,
+          },
+          {
+            "check": {
+              "call": "flyable",
+              "kinds": [
+                "neighborWind",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 61.75,
+            },
+            "primary": {
+              "call": "flyable",
+              "kinds": [
+                "neighborWind",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 61.5,
+            },
+            "time": 1794092400000,
+          },
+          {
+            "check": {
+              "call": "flyable",
+              "kinds": [
+                "lowCloud",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 53.5,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794096000000,
+          },
+        ],
+        "id": "rmhpa/glenwood-lookout-mtn/north",
+        "primary": "gfs",
+        "window": {
+          "cautions": [
+            "neighborWind",
+            "neighborOffDirection",
+          ],
+          "confidence": "high",
+          "end": 1794096000000,
+          "score": 36.9,
+          "start": 1794092400000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": null,
+    "call": "noGo",
+    "id": "appi/roldanillo-los-tanques",
+    "launches": [
+      {
+        "check": "ecmwf",
+        "fellBack": null,
+        "hours": [
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "ecmwfSeesStorms",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794074400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "ecmwfSeesStorms",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794078000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "ecmwfSeesStorms",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794081600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "ecmwfSeesStorms",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794085200000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "ecmwfSeesStorms",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794088800000,
+          },
+        ],
+        "id": "appi/roldanillo-los-tanques/main",
+        "primary": "gfs",
+        "window": null,
+      },
+    ],
+    "mainReason": {
+      "kind": "precipitation",
+      "text": "rain 1.1 mm",
+    },
+  },
+  {
+    "best": null,
+    "call": "noGo",
+    "id": "rmhpa/crested-butte",
+    "launches": [
+      {
+        "check": "rrfs",
+        "fellBack": null,
+        "hours": [
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794074400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794078000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794081600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794085200000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794088800000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "lowCloud",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794092400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "lowCloud",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794096000000,
+          },
+        ],
+        "id": "rmhpa/crested-butte/browns",
+        "primary": "gfs",
+        "window": null,
+      },
+    ],
+    "mainReason": {
+      "kind": "wrongDirection",
+      "text": "wind from N, outside launch directions",
+    },
+  },
+]
+`;
+
+exports[`GFS characterization > pins GFS chosen for the recorded forecast for 2026-11-08 1`] = `
+[
+  {
+    "best": "rmhpa/boulder-wonderland/upper",
+    "call": "good",
+    "id": "rmhpa/boulder-wonderland",
+    "launches": [
+      {
+        "check": "rrfs",
+        "fellBack": null,
+        "hours": [
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794146400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794150000000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 64.5,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794153600000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 70,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 75,
+            },
+            "time": 1794157200000,
+          },
+          {
+            "check": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 66.75,
+            },
+            "primary": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+              ],
+              "score": 74,
+            },
+            "time": 1794160800000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.5,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 79.5,
+            },
+            "time": 1794164400000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 71.75,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 76.75,
+            },
+            "time": 1794168000000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.5,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 74.25,
+            },
+            "time": 1794171600000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.5,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 74,
+            },
+            "time": 1794175200000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 64.5,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 66.25,
+            },
+            "time": 1794178800000,
+          },
+        ],
+        "id": "rmhpa/boulder-wonderland/upper",
+        "primary": "gfs",
+        "window": {
+          "cautions": [
+            "neighborOffDirection",
+          ],
+          "confidence": "high",
+          "end": 1794182400000,
+          "score": 74.25,
+          "start": 1794157200000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": "rmhpa/crested-butte/browns",
+    "call": "good",
+    "id": "rmhpa/crested-butte",
+    "launches": [
+      {
+        "check": "rrfs",
+        "fellBack": null,
+        "hours": [
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "lowCloud",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794146400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794150000000,
+          },
+          {
+            "check": {
+              "call": "flyable",
+              "kinds": [
+                "directionNotIdeal",
+                "sledder",
+              ],
+              "score": 50.33043658603014,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794153600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "flyable",
+              "kinds": [
+                "directionNotIdeal",
+                "sledder",
+              ],
+              "score": 48.7777195414272,
+            },
+            "time": 1794157200000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 69.3377130565184,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 65.8454126420352,
+            },
+            "time": 1794160800000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [],
+              "score": 76.45215741275271,
+            },
+            "primary": {
+              "call": "good",
+              "kinds": [],
+              "score": 71.68584460349528,
+            },
+            "time": 1794164400000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [],
+              "score": 80.91313422796384,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794168000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794171600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794175200000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794178800000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794182400000,
+          },
+        ],
+        "id": "rmhpa/crested-butte/browns",
+        "primary": "gfs",
+        "window": {
+          "cautions": [
+            "directionNotIdeal",
+          ],
+          "confidence": "medium",
+          "end": 1794168000000,
+          "score": 52.78754342297134,
+          "start": 1794157200000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": "rmhpa/glenwood-lookout-mtn/north",
+    "call": "flyable",
+    "id": "rmhpa/glenwood-lookout-mtn",
+    "launches": [
+      {
+        "check": "rrfs",
+        "fellBack": null,
+        "hours": [
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794146400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794150000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794153600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794157200000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794160800000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+              ],
+              "score": 69,
+            },
+            "time": 1794164400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborWindStrong",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "neighborWindStrong",
+                "neighborOffDirection",
+              ],
+              "score": 0,
+            },
+            "time": 1794168000000,
+          },
+          {
+            "check": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "directionNotIdeal",
+                "sledder",
+              ],
+              "score": 59,
+            },
+            "primary": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+              ],
+              "score": 70.75,
+            },
+            "time": 1794171600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "flyable",
+              "kinds": [
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 66.5,
+            },
+            "time": 1794175200000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "neighborOffDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794178800000,
+          },
+          {
+            "check": {
+              "call": "good",
+              "kinds": [
+                "sledder",
+              ],
+              "score": 65.75,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "wrongDirection",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794182400000,
+          },
+        ],
+        "id": "rmhpa/glenwood-lookout-mtn/north",
+        "primary": "gfs",
+        "window": {
+          "cautions": [
+            "neighborOffDirection",
+          ],
+          "confidence": "low",
+          "end": 1794178800000,
+          "score": 38.43,
+          "start": 1794171600000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+  {
+    "best": null,
+    "call": "noGo",
+    "id": "appi/roldanillo-los-tanques",
+    "launches": [
+      {
+        "check": "ecmwf",
+        "fellBack": null,
+        "hours": [
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "ecmwfSeesStorms",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794135600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "ecmwfSeesStorms",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794139200000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "ecmwfSeesStorms",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794142800000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "ecmwfSeesStorms",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794146400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794150000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794153600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794157200000,
+          },
+          {
+            "check": {
+              "call": "flyable",
+              "kinds": [
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 48.2,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794160800000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794164400000,
+          },
+          {
+            "check": {
+              "call": "flyable",
+              "kinds": [
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 45.4,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794168000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794171600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794175200000,
+          },
+        ],
+        "id": "appi/roldanillo-los-tanques/main",
+        "primary": "gfs",
+        "window": null,
+      },
+    ],
+    "mainReason": {
+      "kind": "windTooWeak",
+      "text": "wind 2 mph under min 5 mph",
+    },
+  },
+]
+`;
+
+exports[`GFS characterization > pins Los Tanques with RRFS chosen for 2026-11-07 1`] = `
+[
+  {
+    "best": null,
+    "call": "noGo",
+    "id": "appi/roldanillo-los-tanques",
+    "launches": [
+      {
+        "check": "gfs",
+        "fellBack": "area",
+        "hours": [
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "gfsSeesStorms",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794074400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "gfsSeesStorms",
+                "overdevelopment",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794078000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "gfsSeesStorms",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794081600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "gfsSeesStorms",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794085200000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "gfsSeesStorms",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794088800000,
+          },
+        ],
+        "id": "appi/roldanillo-los-tanques/main",
+        "primary": "ecmwf",
+        "window": null,
+      },
+    ],
+    "mainReason": {
+      "kind": "precipitation",
+      "text": "rain 0.3 mm",
+    },
+  },
+]
+`;
+
+exports[`GFS characterization > pins Los Tanques with RRFS chosen for 2026-11-08 1`] = `
+[
+  {
+    "best": "appi/roldanillo-los-tanques/main",
+    "call": "flyable",
+    "id": "appi/roldanillo-los-tanques",
+    "launches": [
+      {
+        "check": "gfs",
+        "fellBack": "area",
+        "hours": [
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "gfsSeesStorms",
+                "overdevelopment",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794135600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794139200000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794142800000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794146400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "lowCloud",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794150000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794153600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794157200000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "flyable",
+              "kinds": [
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 48.2,
+            },
+            "time": 1794160800000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "time": 1794164400000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "flyable",
+              "kinds": [
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 45.4,
+            },
+            "time": 1794168000000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794171600000,
+          },
+          {
+            "check": {
+              "call": "noGo",
+              "kinds": [
+                "precipitation",
+                "windTooWeak",
+                "overdevelopment",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "primary": {
+              "call": "noGo",
+              "kinds": [
+                "windTooWeak",
+                "gfsSeesStorms",
+                "overdevelopment",
+                "notCurated",
+                "sledder",
+              ],
+              "score": 0,
+            },
+            "time": 1794175200000,
+          },
+        ],
+        "id": "appi/roldanillo-los-tanques/main",
+        "primary": "ecmwf",
+        "window": {
+          "cautions": [
+            "overdevelopment",
+            "notCurated",
+          ],
+          "confidence": "low",
+          "end": 1794164400000,
+          "score": 20.244,
+          "start": 1794160800000,
+        },
+      },
+    ],
+    "mainReason": null,
+  },
+]
+`;

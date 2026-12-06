@@ -3,9 +3,10 @@ import { inRrfsArea } from "./rrfsArea";
 
 /**
  * The forecast models, the single definition: the route, the saved default and the UI read it. In
- * the order a load sends their requests and their failures rank.
+ * the order a load sends their requests and their failures rank, which is also the default priority
+ * order (see `modelOrder`).
  */
-export const MODEL_NAMES = ["ecmwf", "rrfs"] as const;
+export const MODEL_NAMES = ["rrfs", "ecmwf", "gfs"] as const;
 export type ModelName = (typeof MODEL_NAMES)[number];
 
 export function isModelName(value: unknown): value is ModelName {
@@ -55,6 +56,15 @@ export const FORECAST_MODELS: Readonly<Record<ModelName, ForecastModel>> = {
     covers: inRrfsArea,
     daylight: false,
     mayLackData: true,
+  },
+  gfs: {
+    label: "GFS",
+    ids: { surface: "gfs_global", levels: "gfs_global", neighbors: "gfs_global" },
+    gridKm: 13,
+    range: Temporal.Duration.from({ hours: 384 }),
+    covers: () => true,
+    daylight: true,
+    mayLackData: false,
   },
 };
 
