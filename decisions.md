@@ -2,6 +2,16 @@
 
 Architectural decisions that would be costly to reverse. Newest first.
 
+## One Open-Meteo request per model, RRFS only inside its grid (2026-12-05, `per-model-forecast-requests`)
+
+Each batch sends ECMWF's surface, levels and neighbor requests for every site, and RRFS's for the sites whose forecast and ring points are all inside the HRRR 3 km grid, 15 km in from its edges. A two-model request suffixes each location's series with the model only where both models have data; elsewhere Open-Meteo drops RRFS silently and returns plain keys, so reading it rested on undocumented, per-location behavior. One model per request gives plain keys everywhere. An RRFS request with any point off its grid fails for every point, so the client has to know the grid, and a site is in or out as a whole. If RRFS still answers "No data is available", the batch loads with ECMWF only. The cost: Open-Meteo charges at least one call per location per request, so the two-variable neighbor ring costs twice what it did, about 14.5 weighted calls per US site instead of 9.6.
+
+### Rejected
+- Keeping two-model requests and reading plain keys as ECMWF: it rests on Open-Meteo's undocumented habit and adds a third way to name a key.
+- One combined neighbor request to keep its cost: two parsing rules to save one call per ring point.
+- Sending RRFS for every site and treating a 400 as no RRFS: one site off the grid takes RRFS from its whole batch.
+- A latitude/longitude box for the grid: the grid is a Lambert rectangle, so a box either cuts off Calgary and Halifax or takes in Jasper and St. John's.
+
 ## Sites load by area from tiles built at deploy time (2026-12-03, `34-worldwide-sites`)
 
 Curated sites live in one file per ISO 3166-2 region under `sites/`. The build validates them, failing on any bad record, and writes a content-hashed JSON tile for each non-empty cell of a fixed 2° grid, placing each site by its first launch, plus an id → cell index. A list fetches the cells within the drive time's straight-line reach of the start, and a site page reads the index, so the bundle holds no site records. The catalog is meant to grow to thousands of sites across the Americas, which bundled would add about 700 KB gzipped to every load, nearly all of it for places the pilot never drives to. Placing a site by its first launch, the point the prefilter measures, means every site the prefilter keeps is in a fetched cell. Tiles are hashed assets left out of the precache, so the service worker caches each on first use and a deploy renames only the tiles that changed. A tab older than the deploy gets 404s, which aren't errors, and is told to reload. Tiles don't change within a version, so results loaded for any start are merged, and whether a list is ready is derived from the cells its start needs.
@@ -71,7 +81,7 @@ Sites are fetched ten at a time, nearest first, one batch after another. A 429 s
 
 ## Forecasts are fetched per site point, and each model only for what it's read for (2026-11-18, `cheaper-forecast-requests`)
 
-A site's launches share the forecast for its highest launch. Only a launch more than 1,000 ft below that gets its own forecast. Each site has one neighbor ring. Surface and pressure-level variables go in separate requests, so each model is asked only for what is read from it. A full load had cost about 560 of Open-Meteo's 600 weighted calls a minute per IP, most of it on duplicate points and model/variable pairs nobody read. Elevation is the one input that changes the forecast between a site's launches.
+A site's launches share the forecast for its highest launch. Only a launch more than 1,000 ft below that gets its own forecast. Each site has one neighbor ring. Surface and pressure-level variables go in separate requests, so each model is asked only for what is read from it. Each model now has its own requests too (updated 2026-12-05, `per-model-forecast-requests`). A full load had cost about 560 of Open-Meteo's 600 weighted calls a minute per IP, most of it on duplicate points and model/variable pairs nobody read. Elevation is the one input that changes the forecast between a site's launches.
 
 ### Rejected
 - Our own lapse-rate correction for lower launches. It's a scoring rule built on a guess at Open-Meteo's downscaling.
@@ -136,7 +146,7 @@ A site page has no mode in its URL, so if the mode decided the rules a park coul
 
 ## The primary model is a per-request choice, evaluated by role (2026-11-09, `primary-model-switch`)
 
-The request names a primary model (ECMWF or RRFS). Each launch is evaluated with that model deciding and the other as the cross-check, and every result past the hour evaluator (daylight rows, windows, agreement, confidence) is shaped by role, not by model name. With RRFS asked for, a launch falls back to ECMWF for the whole day when RRFS covers less than 75% of the day's window hours.
+The request names a primary model (ECMWF or RRFS). Each launch is evaluated with that model deciding and the other as the cross-check, and every result past the hour evaluator (daylight rows, windows, agreement, confidence) is shaped by role, not by model name. With RRFS asked for, a launch falls back to ECMWF for the whole day when RRFS covers less than 75% of the day's window hours. A site outside RRFS's area always uses ECMWF (updated 2026-12-05, `per-model-forecast-requests`).
 
 RRFS is better in some places but stops about 3½ days out. It is a straight swap of roles, so one set of rules serves both models. Role-named fields make the compiler find every reader that assumed ECMWF decides. A whole-day fallback keeps a window's hours and its agreement on one model. The threshold is 75% rather than half, because RRFS usually ends late morning on day +3, which is about half a November day, and keeping RRFS then hides afternoon windows.
 
