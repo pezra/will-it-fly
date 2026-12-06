@@ -5,7 +5,7 @@ import { OpenMeteoError } from "../core/forecast/openMeteoClient";
 import type { DriveTime } from "../core/travel/driveTime";
 import type { TravelStage } from "../core/travel/inRange";
 import type { Confidence } from "../core/scoring/modelAgreement";
-import type { SiteRecommendation } from "../core/recommendation/types";
+import type { RrfsFallback, SiteRecommendation } from "../core/recommendation/types";
 import type { HourCall, HourCondition, ModelName, Reason } from "../core/scoring/hourEvaluator";
 import { SCORING_DEFAULTS } from "../core/scoring/defaults";
 import { CHECK_MODEL, MODEL_LABEL, effectiveIdealArcs } from "../core/scoring/hourEvaluator";
@@ -285,10 +285,25 @@ export function fallbackLine(
 ): string | undefined {
   if (model !== "rrfs") return undefined;
   const evaluated = shown.filter((rec) => rec.launches.length > 0);
-  const fellBack = evaluated.filter((rec) => rec.launches.some((l) => l.fellBack)).length;
+  const reasons = evaluated.flatMap((rec) => {
+    const reason = rec.launches.find((l) => l.fellBack !== undefined)?.fellBack;
+    return reason === undefined ? [] : [reason];
+  });
+  const fellBack = reasons.length;
   if (fellBack === 0) return undefined;
-  if (fellBack === evaluated.length) return "RRFS doesn't cover this day, so it uses ECMWF.";
-  return `${fellBack} ${fellBack === 1 ? "site uses" : "sites use"} ECMWF (RRFS doesn't cover this day).`;
+  const kinds = new Set(reasons);
+  const reason = kinds.size > 1 ? "mixed" : (reasons[0] as RrfsFallback);
+  if (fellBack === evaluated.length) {
+    if (reason === "range") return "RRFS doesn't cover this day, so it uses ECMWF.";
+    if (reason === "mixed") return "RRFS doesn't cover these sites on this day, so they use ECMWF.";
+    return fellBack === 1
+      ? "RRFS doesn't cover this site, so it uses ECMWF."
+      : "RRFS doesn't cover these sites, so they use ECMWF.";
+  }
+  const sites = `${fellBack} ${fellBack === 1 ? "site uses" : "sites use"} ECMWF`;
+  if (reason === "range") return `${sites} (RRFS doesn't cover this day).`;
+  if (reason === "mixed") return `${sites} (RRFS doesn't cover them on this day).`;
+  return `${sites} (RRFS doesn't cover ${fellBack === 1 ? "it" : "them"}).`;
 }
 
 /**
@@ -303,7 +318,11 @@ export function siteModel(rec: SiteRecommendation, requested: ModelName): ModelN
 }
 
 /** The site page's note on a launch that fell back from RRFS to ECMWF. */
-export const launchFallbackNote = "RRFS doesn't cover this day here, so this launch uses ECMWF.";
+export function launchFallbackNote(reason: RrfsFallback): string {
+  return reason === "area"
+    ? "RRFS doesn't cover this area, so this launch uses ECMWF."
+    : "RRFS doesn't cover this day here, so this launch uses ECMWF.";
+}
 
 /** One column of the hourly table: what it shows, and which model's data it reads. */
 export interface HourlyColumn {

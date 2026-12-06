@@ -409,7 +409,7 @@ describe("filter before fetch", () => {
     expect(p.loaded?.result.model).toBe("rrfs");
     const launches = p.loaded?.result.sites.flatMap((r) => r.launches) ?? [];
     expect(launches.length).toBeGreaterThan(0);
-    expect(launches.every((l) => l.model === "rrfs" && !l.fellBack)).toBe(true);
+    expect(launches.every((l) => l.model === "rrfs" && l.fellBack === undefined)).toBe(true);
     expect(p.weather.urls).toHaveLength(weatherCalls);
     expect(p.osrm.asked).toHaveLength(osrmCalls);
 

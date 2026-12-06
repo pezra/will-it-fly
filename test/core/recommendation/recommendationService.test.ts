@@ -1316,7 +1316,7 @@ describe("getRecommendations with RRFS primary", () => {
       expect(launches).toHaveLength(3);
       for (const { site: s, l } of launches) {
         expect(l.model).toBe("rrfs");
-        expect(l.fellBack).toBe(false);
+        expect(l.fellBack).toBeUndefined();
         const f = forecasts.find((x) => x.launchID === l.launch.id) ?? never();
         const evaluated = evaluateForecast(s, l.launch, f, "rrfs");
         const rrfs = byTime(evaluated.rrfs);
@@ -1343,11 +1343,11 @@ describe("getRecommendations with RRFS primary", () => {
     expect(rrfs.model).toBe("rrfs");
     const launches = rrfs.sites.flatMap((rec) => rec.launches);
     expect(launches).toHaveLength(3);
-    expect(launches.every((l) => l.model === "ecmwf" && l.fellBack)).toBe(true);
+    expect(launches.every((l) => l.model === "ecmwf" && l.fellBack === "range")).toBe(true);
     // Apart from the flag, exactly the ECMWF choice.
     const unflagged = rrfs.sites.map((rec) => ({
       ...rec,
-      launches: rec.launches.map((l) => ({ ...l, fellBack: false })),
+      launches: rec.launches.map((l) => ({ ...l, fellBack: undefined })),
     }));
     expect(unflagged).toEqual(ecmwf.sites);
     const windowTimes = (recs: readonly SiteRecommendation[]) =>
@@ -1361,7 +1361,7 @@ describe("getRecommendations with RRFS primary", () => {
     );
     const nov7Launches = nov7.sites.flatMap((rec) => rec.launches);
     expect(nov7Launches).toHaveLength(3);
-    expect(nov7Launches.every((l) => l.model === "rrfs" && !l.fellBack)).toBe(true);
+    expect(nov7Launches.every((l) => l.model === "rrfs" && l.fellBack === undefined)).toBe(true);
   });
 
   it("aFreshCacheMeansNoFetchAndTheResultEchoesTheModel", async () => {
@@ -1408,6 +1408,7 @@ describe("getRecommendations outside RRFS's area", () => {
       expect(result.model).toBe(model);
       const launch = result.sites[0]?.launches[0] ?? never();
       expect(launch.model).toBe("ecmwf");
+      expect(launch.fellBack).toBe(model === "rrfs" ? "area" : undefined);
       expect(launch.daylight.length).toBeGreaterThan(0);
       for (const row of launch.daylight) {
         expect(row.primary.hour.windMph).toBeDefined();

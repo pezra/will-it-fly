@@ -44,7 +44,7 @@ function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluatio
             : `${windowText(window, deviceZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
         </dd>
       </dl>
-      {evaluation.fellBack && <p class="note">{launchFallbackNote}</p>}
+      {evaluation.fellBack !== undefined && <p class="note">{launchFallbackNote(evaluation.fellBack)}</p>}
       <HourlyTable evaluation={evaluation} kind={site.kind} deviceZone={deviceZone} />
     </section>
   );
