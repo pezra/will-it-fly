@@ -1,27 +1,29 @@
 import { isRecord } from "../isRecord";
 import type { RemovableStore } from "../keyValueStore";
-import type { ForecastRaw } from "./openMeteoClient";
+import type { ForecastRaw, ModelRaw } from "./openMeteoClient";
 import { sitePoints } from "./sitePoints";
 import type { SitePoints } from "./sitePoints";
 import type { Launch } from "../sites/site";
 
-export const SITE_CACHE_KEY = "will-it-fly/forecast-v4";
+export const SITE_CACHE_KEY = "will-it-fly/forecast-v5";
 /** Entries kept across main and day keys, about 25 KB each for a site with one forecast point. */
 export const MAX_CACHED_SITES = 30;
 /**
- * The one-blob caches this replaces, the per-site cache before the surface and levels split, and the
- * one from before forecasts carried their time zone.
+ * The one-blob caches this replaces, the per-site cache before the surface and levels split, the
+ * one from before forecasts carried their time zone, and the one from before each model had its
+ * own requests.
  */
 const LEGACY_KEYS = [
   "will-it-fly/forecast-v1",
   "will-it-fly/forecast-v1/day",
   "will-it-fly/forecast-v2",
   "will-it-fly/forecast-v3",
+  "will-it-fly/forecast-v4",
 ];
 /** A read alone rewrites the blob only when it would move `usedAt` by more than this. */
 const USED_AT_RESOLUTION_MS = 60 * 60 * 1000;
 
-/** One site's slices of a load's responses (see `splitRaw`). */
+/** One site's slices of a load's responses (see `fetchForecasts`). */
 export interface CachedSiteForecast {
   /** When the responses were fetched. Stored as epoch ms. */
   fetchedAt: Temporal.Instant;
@@ -108,11 +110,20 @@ function parseEntry(value: unknown): Entry | undefined {
   if (fetchedAt === undefined || usedAt === undefined || typeof launchesKey !== "string" || !isRecord(raw)) {
     return undefined;
   }
-  const { surface, levels, neighbors } = raw;
+  const ecmwf = parseModelRaw(raw["ecmwf"]);
+  const rrfs = raw["rrfs"] === undefined ? undefined : parseModelRaw(raw["rrfs"]);
+  if (ecmwf === undefined || (raw["rrfs"] !== undefined && rrfs === undefined)) return undefined;
+  return { fetchedAt, usedAt, launchesKey, raw: rrfs === undefined ? { ecmwf } : { ecmwf, rrfs } };
+}
+
+/** One model's three bodies, or undefined unless each is a string. */
+function parseModelRaw(value: unknown): ModelRaw | undefined {
+  if (!isRecord(value)) return undefined;
+  const { surface, levels, neighbors } = value;
   if (typeof surface !== "string" || typeof levels !== "string" || typeof neighbors !== "string") {
     return undefined;
   }
-  return { fetchedAt, usedAt, launchesKey, raw: { surface, levels, neighbors } };
+  return { surface, levels, neighbors };
 }
 
 /** The stored entries. A corrupt blob reads as empty and a malformed entry is left out. */

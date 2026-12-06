@@ -1,12 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   OpenMeteoError,
-  levelsRequestURL,
-  neighborRequestURL,
-  parseForecasts,
+  fetchForecasts,
+  parseSiteForecasts,
   surfaceRequestURL,
 } from "../../../src/core/forecast/openMeteoClient";
-import type { ForecastRaw, Transport, TransportResponse } from "../../../src/core/forecast/openMeteoClient";
+import type { ForecastRaw, ModelRaw, Transport, TransportResponse } from "../../../src/core/forecast/openMeteoClient";
 import { LoadAbortedError, RateLimitHoldError } from "../../../src/core/forecast/fetchFailure";
 import type { LaunchForecast } from "../../../src/core/forecast/models";
 import {
@@ -31,26 +30,27 @@ import type {
 } from "../../../src/core/recommendation/recommendationService";
 import type { SiteRecommendation } from "../../../src/core/recommendation/types";
 import { SCORING_DEFAULTS } from "../../../src/core/scoring/defaults";
-import type { ReasonKind } from "../../../src/core/scoring/hourEvaluator";
+import { MODEL_NAMES } from "../../../src/core/scoring/hourEvaluator";
+import type { ModelName, ReasonKind } from "../../../src/core/scoring/hourEvaluator";
 import { byTime, formatDate, hourKey } from "../../../src/core/time";
 import { windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
-import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
-import neighborsJSON from "../../fixtures/openmeteo-neighbors.json?raw";
-import surfaceJSON from "../../fixtures/openmeteo-surface.json?raw";
-import levelsURL from "../../fixtures/openmeteo-levels.url.txt?raw";
-import neighborsURL from "../../fixtures/openmeteo-neighbors.url.txt?raw";
-import surfaceURL from "../../fixtures/openmeteo-surface.url.txt?raw";
 import { FLYING_ONLY_KINDS, TEST_ZONE, kinds, mapStore, testSite } from "../../support/builders";
 import {
   BOULDER,
   BUTTE,
   COPPER,
   GLENWOOD,
+  LOS_TANQUES,
+  RECORDED,
   RECORDED_DATES,
+  RECORDED_OUTSIDE,
+  REQUEST_KINDS,
   fixtureResponse,
   fixtureSites,
   fixtureSlice,
+  outsideSite,
+  requestURLs,
   withoutDates,
 } from "../../support/fixtureWeather";
 import { catalogProvider } from "../../support/catalog";
@@ -64,9 +64,9 @@ const MIN_MS = 60_000;
 /** The Instant `n` epoch milliseconds in. */
 const ms = (n: number): Temporal.Instant => Temporal.Instant.fromEpochMilliseconds(n);
 
-const recorded: ForecastRaw = { surface: surfaceJSON, levels: levelsJSON, neighbors: neighborsJSON };
-/** The three recorded request URLs, in the order a load sends them. */
-const recordedURLs = [surfaceURL.trim(), levelsURL.trim(), neighborsURL.trim()];
+/** The requests a batch of sites in RRFS's area sends: a surface, a levels and a neighbor request per model. */
+const BATCH_REQUESTS = 6;
+const KINDS = REQUEST_KINDS.map(([kind]) => kind);
 
 function never(): never {
   throw new Error("expected a value");
@@ -93,6 +93,17 @@ const openSites = (): Site[] => sites.filter((s) => s.status.state === "open");
 /** The open sites' launch lists, as a load requests them. */
 const openSiteLaunches = (): Launch[][] => openSites().map((s) => s.launches);
 const allIds = (): string[] => sites.map((s) => s.id);
+/** The six recorded request URLs, in the order a load sends them. */
+const recordedURLs = (): string[] =>
+  MODEL_NAMES.flatMap((model) => Object.values(requestURLs(model, openSiteLaunches(), RECORDED_DATES)));
+/** The open sites' forecasts from the recorded bodies, as a load parses them. */
+async function recordedForecasts(): Promise<LaunchForecast[]> {
+  const { forecasts } = await fetchForecasts(openSiteLaunches(), {
+    transport: fixtureTransport().transport,
+    dates: RECORDED_DATES,
+  });
+  return forecasts;
+}
 
 function site(id: string): Site {
   return sites.find((s) => s.id === id) ?? never();
@@ -108,21 +119,38 @@ interface Stub {
   urls: string[];
 }
 
+/** Each model's bodies to serve in place of the recorded ones. */
+type Overrides = Partial<Record<ModelName, Partial<ModelRaw>>>;
+
+/**
+ * The recorded body for `url` among the open sites' requests for `dates`, with `overrides`. URLs are
+ * compared after `same`.
+ */
+function recordedBody(
+  url: string,
+  dates: { start: Temporal.PlainDate; end: Temporal.PlainDate },
+  overrides: Overrides = {},
+  same: (url: string) => string = (u) => u,
+): string | undefined {
+  for (const model of MODEL_NAMES) {
+    const urls = requestURLs(model, openSiteLaunches(), dates);
+    const bodies = { ...RECORDED[model], ...overrides[model] };
+    for (const kind of KINDS) if (same(url) === same(urls[kind])) return bodies[kind];
+  }
+  return undefined;
+}
+
 /**
  * Serves the recorded bodies (with any of them replaced by `overrides`) only for the recorded URLs,
  * whatever their dates, so a wrong request fails loudly. The bodies always cover the recorded days.
  */
-function fixtureTransport(overrides: Partial<ForecastRaw> = {}): Stub {
+function fixtureTransport(overrides: Overrides = {}): Stub {
   const urls: string[] = [];
-  const bodies = { ...recorded, ...overrides };
-  const [surface, levels, neighbors] = recordedURLs.map(withoutDates);
   const transport: Transport = async (url) => {
     urls.push(url);
-    const request = withoutDates(url);
-    if (request === surface) return { status: 200, body: bodies.surface };
-    if (request === levels) return { status: 200, body: bodies.levels };
-    if (request === neighbors) return { status: 200, body: bodies.neighbors };
-    throw new Error(`unexpected request: ${url}`);
+    const body = recordedBody(url, RECORDED_DATES, overrides, withoutDates);
+    if (body === undefined) throw new Error(`unexpected request: ${url}`);
+    return { status: 200, body };
   };
   return { transport, urls };
 }
@@ -132,11 +160,9 @@ function dayTransport(day: Temporal.PlainDate): Stub {
   const urls: string[] = [];
   const transport: Transport = async (url) => {
     urls.push(url);
-    const dates = { start: day, end: day };
-    if (url === surfaceRequestURL(openSiteLaunches(), dates)) return { status: 200, body: surfaceJSON };
-    if (url === levelsRequestURL(openSiteLaunches(), dates)) return { status: 200, body: levelsJSON };
-    if (url === neighborRequestURL(openSiteLaunches(), dates)) return { status: 200, body: neighborsJSON };
-    throw new Error(`unexpected request: ${url}`);
+    const body = recordedBody(url, { start: day, end: day });
+    if (body === undefined) throw new Error(`unexpected request: ${url}`);
+    return { status: 200, body };
   };
   return { transport, urls };
 }
@@ -219,7 +245,7 @@ describe("getRecommendations", () => {
     const cache = newCache();
     const result = await getRecommendations(request(), deps(stub, cache));
 
-    expect(stub.urls.sort()).toEqual([...recordedURLs].sort());
+    expect(stub.urls.sort()).toEqual(recordedURLs().sort());
     // Today and tomorrow.
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-08"))).toBe(true);
     expect(result.day.toString()).toBe("2026-11-07");
@@ -359,7 +385,7 @@ describe("getRecommendations", () => {
     seed(cache, NOW - SCORING_DEFAULTS.cacheMaxAgeMs);
     const stub = fixtureTransport();
     await getRecommendations(request(), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
   });
 
   it("aStaleCacheTriggersAFetchAndIsReplaced", async () => {
@@ -367,7 +393,7 @@ describe("getRecommendations", () => {
     seed(cache, NOW - 61 * MIN_MS);
     const stub = fixtureTransport();
     const result = await getRecommendations(request(), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
     expect(openSites().map((s) => cachedAt(cache, s.id))).toEqual([NOW, NOW, NOW]);
   });
@@ -426,7 +452,7 @@ describe("getRecommendations", () => {
     seed(cache, NOW - 30 * MIN_MS);
     const stub = fixtureTransport();
     const result = await getRecommendations(request({ forceRefresh: true }), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
   });
 
@@ -445,7 +471,7 @@ describe("getRecommendations", () => {
     seed(cache, NOW - SCORING_DEFAULTS.forcedRefreshMinIntervalMs);
     const stub = fixtureTransport();
     await getRecommendations(request({ forceRefresh: true }), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
   });
 
   it("aCacheForADifferentLaunchListIsNotUsed", async () => {
@@ -460,16 +486,16 @@ describe("getRecommendations", () => {
     cache.open().commit({ saves, used: [], now: ms(NOW - MIN_MS) });
     const stub = fixtureTransport();
     await getRecommendations(request(), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
   });
 
   it("aCorruptCachedBodyIsTreatedAsNoCache", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const cache = newCache();
-    seed(cache, NOW - MIN_MS, undefined, mainKey, () => ({ surface: "not json", levels: "[]", neighbors: "[]" }));
+    seed(cache, NOW - MIN_MS, undefined, mainKey, () => ({ ecmwf: { surface: "not json", levels: "[]", neighbors: "[]" } }));
     const stub = fixtureTransport();
     const result = await getRecommendations(request(), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
   });
 
@@ -495,7 +521,7 @@ describe("getRecommendations", () => {
       (e: unknown) => e,
     );
     // It asks for Nov 8 and 9, and gets the recorded Nov 7 and 8.
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
     expect(error).toBeInstanceOf(OpenMeteoError);
     expect((error as Error).message).toContain("doesn't cover the target day");
@@ -506,7 +532,12 @@ describe("getRecommendations", () => {
     // In Auckland the recorded sunrises fall a calendar day later than in Denver, so no forecast
     // has daylight on Denver's Nov 7, for the default day or for a day asked for by name.
     const inAuckland = (body: string) => body.split('"timezone":"America/Denver"').join('"timezone":"Pacific/Auckland"');
-    const overrides = { surface: inAuckland(surfaceJSON), levels: inAuckland(levelsJSON) };
+    const overrides = Object.fromEntries(
+      MODEL_NAMES.map((model) => [
+        model,
+        { surface: inAuckland(RECORDED[model].surface), levels: inAuckland(RECORDED[model].levels) },
+      ]),
+    );
     for (const day of [undefined, date("2026-11-07")]) {
       await expect(
         getRecommendations(request({ day }), deps(fixtureTransport(overrides), newCache())),
@@ -532,7 +563,7 @@ describe("getRecommendations", () => {
     const stub = fixtureTransport();
     const cache = newCache();
     const result = await getRecommendations(request({ day: date("2026-11-08") }), deps(stub, cache));
-    expect(stub.urls.sort()).toEqual([...recordedURLs].sort());
+    expect(stub.urls.sort()).toEqual(recordedURLs().sort());
     expect(result.day.toString()).toBe("2026-11-08");
     expect(result.dayOver).toBe(false);
     const daylight = result.sites[0]?.launches[0]?.daylight ?? [];
@@ -540,7 +571,7 @@ describe("getRecommendations", () => {
     expect(daylight.every((h) => h.time.toPlainDate().toString() === "2026-11-08")).toBe(true);
     // Switching back to today reuses the cached main forecast.
     const today = await getRecommendations(request({ day: date("2026-11-07") }), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(today.day.toString()).toBe("2026-11-07");
   });
 
@@ -560,7 +591,7 @@ describe("getRecommendations", () => {
     const cache = newCache();
     const later = request({ day: date("2026-11-07") });
     const result = await getRecommendations(later, deps(stub, cache, NOW_EARLIER));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-07"))).toBe(true);
     expect(result.day.toString()).toBe("2026-11-07");
     expect(result.today.toString()).toBe("2026-11-05");
@@ -576,7 +607,7 @@ describe("getRecommendations", () => {
 
     // The same day again is served from the day entries.
     await getRecommendations(later, deps(stub, cache, NOW_EARLIER + MIN_MS));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
   });
 
   it("aDayEntryThatDoesntCoverItsDayIsNotUsed", async () => {
@@ -587,7 +618,7 @@ describe("getRecommendations", () => {
     await expect(
       getRecommendations(request({ day: date("2026-11-09") }), deps(stub, cache, NOW_EARLIER)),
     ).rejects.toThrow("offline");
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
   });
 
   it("aDayOutsideTheRangeIsRejectedWithoutFetching", async () => {
@@ -603,7 +634,7 @@ describe("getRecommendations", () => {
     await expect(
       getRecommendations(request({ day: date("2026-11-21") }), deps(stub, cache)),
     ).rejects.toThrow("doesn't cover the target day");
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-21&end_date=2026-11-21"))).toBe(true);
   });
 
@@ -676,8 +707,8 @@ function countingStore(): RemovableStore & { gets: number; sets: number } {
 /** The site's recorded slice with its sunrise and sunset removed: it parses but covers no day. */
 function noDaysSlice(id: string): ForecastRaw {
   const slice = fixtureSlice(id);
-  const locs = JSON.parse(slice.surface) as Record<string, unknown>[];
-  return { ...slice, surface: JSON.stringify(locs.map(({ daily: _, ...rest }) => rest)) };
+  const locs = JSON.parse(slice.ecmwf.surface) as Record<string, unknown>[];
+  return { ...slice, ecmwf: { ...slice.ecmwf, surface: JSON.stringify(locs.map(({ daily: _, ...rest }) => rest)) } };
 }
 
 describe("getRecommendations per site", () => {
@@ -686,7 +717,7 @@ describe("getRecommendations per site", () => {
     seed(cache, NOW - 20 * MIN_MS, [GLENWOOD, BOULDER]);
     const stub = subsetTransport([BUTTE]);
     const result = await getRecommendations(request(), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     // Crested Butte's launch only (the neighbor request also has its four offset points).
     expect(stub.urls.map(latitudes)[0]).toEqual(["38.8897"]);
     for (const url of stub.urls) {
@@ -722,7 +753,7 @@ describe("getRecommendations per site", () => {
     seed(cache, NOW - 30 * MIN_MS, [BOULDER]);
     const stub = subsetTransport([BOULDER]);
     const result = await getRecommendations(request({ forceRefresh: true }), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 4 * MIN_MS);
 
     // With every entry under five minutes old, Refresh makes no request.
@@ -771,7 +802,7 @@ describe("getRecommendations per site", () => {
     seed(cache, NOW - MIN_MS, [BUTTE], mainKey, noDaysSlice);
     const stub = subsetTransport([BUTTE]);
     const result = await getRecommendations(request(), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     const butte = result.sites.find((r) => r.site.id === BUTTE);
     expect(butte?.launches[0]?.daylight.length ?? 0).toBeGreaterThan(0);
     expect(cachedAt(cache, BUTTE)).toBe(NOW);
@@ -781,10 +812,10 @@ describe("getRecommendations per site", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const cache = newCache();
     seed(cache, NOW - 10 * MIN_MS, [GLENWOOD, BOULDER]);
-    seed(cache, NOW - MIN_MS, [BUTTE], mainKey, () => ({ surface: "[]", levels: "[]", neighbors: "[]" }));
+    seed(cache, NOW - MIN_MS, [BUTTE], mainKey, () => ({ ecmwf: { surface: "[]", levels: "[]", neighbors: "[]" } }));
     const stub = subsetTransport([BUTTE]);
     const result = await getRecommendations(request(), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 10 * MIN_MS);
     expect(cachedAt(cache, BUTTE)).toBe(NOW);
   });
@@ -825,7 +856,7 @@ describe("getRecommendations per site", () => {
     seed(cache, NOW_EARLIER - 2 * MIN_MS, [GLENWOOD, BOULDER], onDay);
     const stub = subsetTransport([BUTTE]);
     const result = await getRecommendations(request({ day: date("2026-11-07") }), deps(stub, cache, NOW_EARLIER));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-07&end_date=2026-11-07"))).toBe(true);
     expect(result.fetchedAt.epochMilliseconds).toBe(NOW_EARLIER - 2 * MIN_MS);
     expect(cachedAt(cache, BUTTE, onDay)).toBe(NOW_EARLIER);
@@ -836,7 +867,7 @@ describe("getRecommendations per site", () => {
     const cache = newCache();
     const stub = subsetTransport([BOULDER]);
     const result = await getRecommendations(request({ siteIds: [COPPER, BOULDER] }), deps(stub, cache));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(result.sites.map((r) => r.site.id)).toEqual([BOULDER, COPPER]);
     expect(result.sites[1]?.launches).toEqual([]);
     expect(cachedAt(cache, COPPER)).toBeUndefined();
@@ -848,7 +879,7 @@ describe("getRecommendations per site", () => {
       request({ siteIds: ["nowhere/at-all", BOULDER, BOULDER] }),
       deps(stub, newCache()),
     );
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(result.sites.map((r) => r.site.id)).toEqual([BOULDER]);
     expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
   });
@@ -879,14 +910,14 @@ const MINUTELY = "Minutely API request limit exceeded. Please try again in one m
 const RATE_LIMITED: TransportResponse = { status: 429, body: JSON.stringify({ error: true, reason: MINUTELY }) };
 
 interface BatchStub extends Stub {
-  /** Each batch sent, as the site ids of its surface request, in the order they were sent. */
+  /** Each batch sent, as the site ids of its ECMWF surface request, in the order they were sent. */
   sent: string[][];
 }
 
 /**
  * Serves the recorded slices for any of `batches` (each one batch's ids, in order), and fails any
  * other request. `answer(n)` can replace the responses to the n-th batch sent (from 1), counted by
- * its surface request, which a load sends before the batch's other two.
+ * its ECMWF surface request, which a load sends before the batch's other five.
  */
 function batchTransport(
   batches: readonly (readonly string[])[],
@@ -897,7 +928,7 @@ function batchTransport(
   const launchesOf = (ids: readonly string[]): Launch[][] => ids.map((id) => site(id).launches);
   const transport: Transport = async (url) => {
     urls.push(url);
-    const surface = batches.find((ids) => url === surfaceRequestURL(launchesOf(ids), RECORDED_DATES));
+    const surface = batches.find((ids) => url === surfaceRequestURL("ecmwf", launchesOf(ids), RECORDED_DATES));
     if (surface !== undefined) sent.push([...surface]);
     const replaced = answer(sent.length);
     if (replaced !== undefined) return replaced;
@@ -927,7 +958,7 @@ describe("getRecommendations in batches", () => {
         progress.push({ ids: idsOf(partial.sites), loading, unloaded: partial.unloaded, fallback: partial.fallback }),
     );
     expect(stub.sent).toEqual(singles(BOULDER, GLENWOOD, BUTTE));
-    expect(stub.urls).toHaveLength(9);
+    expect(stub.urls).toHaveLength(3 * BATCH_REQUESTS);
     expect(progress).toEqual([
       { ids: [BOULDER], loading: [GLENWOOD, BUTTE], unloaded: undefined, fallback: undefined },
       { ids: [BOULDER, GLENWOOD].sort(), loading: [BUTTE], unloaded: undefined, fallback: undefined },
@@ -977,7 +1008,7 @@ describe("getRecommendations in batches", () => {
     );
     // Batch 3 is never sent.
     expect(stub.sent).toEqual(singles(BOULDER, GLENWOOD));
-    expect(stub.urls).toHaveLength(6);
+    expect(stub.urls).toHaveLength(2 * BATCH_REQUESTS);
     expect(idsOf(result.sites)).toEqual([BOULDER, COPPER, launchless.id].sort());
     expect(result.unloaded).toEqual({ siteIds: [GLENWOOD, BUTTE], kind: "rateLimited" });
     expect(result.rateLimitReason).toBe(MINUTELY);
@@ -1200,9 +1231,11 @@ describe("getRecommendations for a site with several launches", () => {
     const urls: string[] = [];
     const transport: Transport = async (url) => {
       urls.push(url);
-      if (url === surfaceRequestURL([twoLaunch.launches], RECORDED_DATES)) return { status: 200, body: slice.surface };
-      if (url === levelsRequestURL([twoLaunch.launches], RECORDED_DATES)) return { status: 200, body: slice.levels };
-      if (url === neighborRequestURL([twoLaunch.launches], RECORDED_DATES)) return { status: 200, body: slice.neighbors };
+      for (const model of MODEL_NAMES) {
+        const modelURLs = requestURLs(model, [twoLaunch.launches], RECORDED_DATES);
+        const bodies = slice[model] ?? never();
+        for (const kind of KINDS) if (url === modelURLs[kind]) return { status: 200, body: bodies[kind] };
+      }
       throw new Error(`unexpected request: ${url}`);
     };
     const cache = newCache();
@@ -1214,40 +1247,48 @@ describe("getRecommendations for a site with several launches", () => {
       timeZone: TEST_ZONE,
     });
 
-    expect(urls).toHaveLength(3);
-    expect(latitudes(urls.find((u) => u === surfaceRequestURL([twoLaunch.launches], RECORDED_DATES)) ?? never())).toHaveLength(1);
+    expect(urls).toHaveLength(BATCH_REQUESTS);
+    for (const model of MODEL_NAMES) {
+      const surface = surfaceRequestURL(model, [twoLaunch.launches], RECORDED_DATES);
+      expect(latitudes(urls.find((u) => u === surface) ?? never())).toHaveLength(1);
+    }
     const evaluated = result.sites[0]?.launches ?? [];
     expect(evaluated.map((l) => l.launch.id)).toEqual([upper.id, lower.id]);
     expect(evaluated.every((l) => l.daylight.length > 0)).toBe(true);
 
     const cached = cache.open().get(mainKey(BOULDER), twoLaunch.launches) ?? never();
-    expect(JSON.parse(cached.raw.surface)).toHaveLength(1);
-    expect(JSON.parse(cached.raw.levels)).toHaveLength(1);
-    expect(JSON.parse(cached.raw.neighbors)).toHaveLength(5);
-    const [a, b] = parseForecasts(cached.raw, [twoLaunch.launches]);
+    for (const model of MODEL_NAMES) {
+      const bodies = cached.raw[model] ?? never();
+      expect(JSON.parse(bodies.surface)).toHaveLength(1);
+      expect(JSON.parse(bodies.levels)).toHaveLength(1);
+      expect(JSON.parse(bodies.neighbors)).toHaveLength(5);
+    }
+    const [a, b] = parseSiteForecasts(cached.raw, twoLaunch.launches);
     expect(a?.ecmwf).toEqual(b?.ecmwf);
+    expect(a?.rrfs).toEqual(b?.rrfs);
     expect(a?.ecmwf.length).toBeGreaterThan(0);
+    expect(a?.rrfs.length).toBeGreaterThan(0);
   });
 });
 
 describe("getRecommendations with RRFS primary", () => {
-  /** The recorded surface and levels responses with every RRFS field nulled from Nov 8 00:00 MST (index 24). */
-  function noRRFSOnNov8(): Pick<ForecastRaw, "surface" | "levels"> {
+  /** The recorded RRFS surface and levels responses with every field nulled from Nov 8 00:00 MST (index 24). */
+  function noRRFSOnNov8(): Overrides {
     const withoutRRFS = (body: string): string => {
       const locations = JSON.parse(body) as { hourly: Record<string, unknown[]> }[];
       for (const { hourly } of locations) {
         for (const [key, values] of Object.entries(hourly)) {
-          if (!key.endsWith("_ncep_rrfs_conus")) continue;
+          if (key === "time") continue;
           for (let i = 24; i < values.length; i++) values[i] = null;
         }
       }
       return JSON.stringify(locations);
     };
-    return { surface: withoutRRFS(surfaceJSON), levels: withoutRRFS(levelsJSON) };
+    return { rrfs: { surface: withoutRRFS(RECORDED.rrfs.surface), levels: withoutRRFS(RECORDED.rrfs.levels) } };
   }
 
   it("evaluatesEveryLaunchWithRRFSOnTheRecordedForecast", async () => {
-    const forecasts = parseForecasts(recorded, openSiteLaunches());
+    const forecasts = await recordedForecasts();
     let windows = 0;
     let differsFromECMWF = false;
     for (const day of [date("2026-11-07"), date("2026-11-08")]) {
@@ -1323,16 +1364,87 @@ describe("getRecommendations with RRFS primary", () => {
   });
 });
 
+describe("getRecommendations outside RRFS's area", () => {
+  // Los Tanques, Colombia: RRFS has no data there, which once left every hour "no data: wind, precipitation".
+  it("aSiteOutsideRRFSsAreaGetsECMWFsForecastWithEitherModel", async () => {
+    const losTanques = outsideSite();
+    for (const model of MODEL_NAMES) {
+      // Served as recorded: the surface and levels bodies are single objects.
+      const recorded = requestURLs("ecmwf", [losTanques.launches], RECORDED_DATES);
+      const urls: string[] = [];
+      const transport: Transport = async (url) => {
+        urls.push(url);
+        const kind = KINDS.find((k) => url === recorded[k]);
+        if (kind === undefined) throw new Error(`unexpected request: ${url}`);
+        return { status: 200, body: RECORDED_OUTSIDE[kind] };
+      };
+      const cache = newCache();
+      const result = await getRecommendations(request({ siteIds: [LOS_TANQUES], model }), {
+        ...deps({ transport, urls }, cache),
+        siteProvider: catalogProvider([losTanques]),
+      });
+
+      // Only ECMWF's three requests.
+      expect(urls).toHaveLength(3);
+      expect(urls.map((u) => new URL(u).searchParams.get("models"))).toEqual(["ecmwf_ifs", "ecmwf_ifs025", "ecmwf_ifs"]);
+      expect(result.model).toBe(model);
+      const launch = result.sites[0]?.launches[0] ?? never();
+      expect(launch.model).toBe("ecmwf");
+      expect(launch.daylight.length).toBeGreaterThan(0);
+      for (const row of launch.daylight) {
+        expect(row.primary.hour.windMph).toBeDefined();
+        expect(row.primary.hour.precipMm).toBeDefined();
+        expect(row.primary.result.call).not.toBe("noData");
+        expect(kinds(row.primary.result)).not.toContain("noData");
+        expect(row.check).toBeUndefined();
+      }
+
+      const cached = cache.open().get(mainKey(LOS_TANQUES), losTanques.launches) ?? never();
+      expect(cached.raw).not.toHaveProperty("rrfs");
+      const [forecast] = parseSiteForecasts(cached.raw, losTanques.launches);
+      expect(forecast?.inRrfsArea).toBe(false);
+      expect(forecast?.rrfs).toEqual([]);
+    }
+  });
+
+  it("aBatchInAndOutOfRRFSsAreaLoadsBothFromOneLoad", async () => {
+    const losTanques = outsideSite();
+    const catalog = [...sites, losTanques];
+    const ids = [BOULDER, LOS_TANQUES, GLENWOOD];
+    const urls: string[] = [];
+    const transport: Transport = async (url) => {
+      urls.push(url);
+      const body = fixtureResponse(catalog, ids, url);
+      if (body === undefined) throw new Error(`unexpected request: ${url}`);
+      return { status: 200, body };
+    };
+    const result = await getRecommendations(request({ siteIds: ids, model: "rrfs" }), {
+      ...deps({ transport, urls }, newCache()),
+      siteProvider: catalogProvider(catalog),
+    });
+    expect(urls).toHaveLength(BATCH_REQUESTS);
+    const rrfsSurface = urls.find((u) => new URL(u).searchParams.get("models") === "ncep_rrfs_conus") ?? never();
+    expect(latitudes(rrfsSurface)).toEqual(["40.0562", "39.5428"]);
+    const launchOf = (id: string) => result.sites.find((r) => r.site.id === id)?.launches[0] ?? never();
+    for (const id of [BOULDER, GLENWOOD]) {
+      expect(launchOf(id).model).toBe("rrfs");
+      expect(launchOf(id).daylight.some((row) => row.check !== undefined)).toBe(true);
+    }
+    expect(launchOf(LOS_TANQUES).model).toBe("ecmwf");
+    expect(launchOf(LOS_TANQUES).daylight.every((row) => row.check === undefined)).toBe(true);
+  });
+});
+
 describe("resolveTargetDay", () => {
-  it("uses the first forecast that has daylight days", () => {
-    const [a, b] = parseForecasts(recorded, openSiteLaunches());
+  it("uses the first forecast that has daylight days", async () => {
+    const [a, b] = await recordedForecasts();
     if (a === undefined || b === undefined) never();
     expect(resolveTargetDay([{ ...a, days: [] }, b], ms(NOW), date("2026-11-07"))?.toString()).toBe("2026-11-07");
     expect(resolveTargetDay([{ ...a, days: [] }, { ...b, days: [] }], ms(NOW), date("2026-11-07"))).toBeUndefined();
   });
 
-  it("reads each forecast's sunrise in that forecast's zone", () => {
-    const [a, b] = parseForecasts(recorded, openSiteLaunches());
+  it("reads each forecast's sunrise in that forecast's zone", async () => {
+    const [a, b] = await recordedForecasts();
     if (a === undefined || b === undefined) never();
     // The recorded sunrises are in the morning in Denver. In Auckland they fall a calendar day later,
     // so no forecast has a sunrise on Denver's today.
@@ -1360,10 +1472,15 @@ const DAY_MS = DAY_S * 1000;
 type Location = Record<string, unknown>;
 type Series = Record<string, (number | null)[]>;
 
-/** The slice with `edit` applied to every location of its three responses. */
+/** The slice with `edit` applied to every location of each model's three responses. */
 function editLocations(raw: ForecastRaw, edit: (loc: Location) => Location): ForecastRaw {
   const each = (body: string): string => JSON.stringify((JSON.parse(body) as Location[]).map(edit));
-  return { surface: each(raw.surface), levels: each(raw.levels), neighbors: each(raw.neighbors) };
+  const model = ({ surface, levels, neighbors }: ModelRaw): ModelRaw => ({
+    surface: each(surface),
+    levels: each(levels),
+    neighbors: each(neighbors),
+  });
+  return raw.rrfs === undefined ? { ecmwf: model(raw.ecmwf) } : { ecmwf: model(raw.ecmwf), rrfs: model(raw.rrfs) };
 }
 
 /** The series with the times of each one `moved` picks moved by `seconds`. */
@@ -1409,23 +1526,22 @@ function onDays(id: string, start: string): ForecastRaw {
 
 /**
  * Serves `slice(id, start_date)` for each of exactly these sites (in this order), for any dates, and
- * fails any other request.
+ * fails any other request. Every one of these sites is in RRFS's area.
  */
 function slicesTransport(ids: readonly string[], slice: (id: string, start: string) => ForecastRaw): Stub {
   const urls: string[] = [];
   const launches = ids.map((id) => site(id).launches);
-  const parts = [
-    ["surface", surfaceRequestURL],
-    ["levels", levelsRequestURL],
-    ["neighbors", neighborRequestURL],
-  ] as const;
   const transport: Transport = async (url) => {
     urls.push(url);
     const start = new URL(url).searchParams.get("start_date") ?? never();
-    for (const [part, build] of parts) {
-      if (withoutDates(url) !== withoutDates(build(launches, RECORDED_DATES))) continue;
-      const body = JSON.stringify(ids.flatMap((id) => JSON.parse(slice(id, start)[part]) as unknown[]));
-      return { status: 200, body };
+    for (const model of MODEL_NAMES) {
+      for (const [kind, build] of REQUEST_KINDS) {
+        if (withoutDates(url) !== withoutDates(build(model, launches, RECORDED_DATES))) continue;
+        const body = JSON.stringify(
+          ids.flatMap((id) => JSON.parse((slice(id, start)[model] ?? never())[kind]) as unknown[]),
+        );
+        return { status: 200, body };
+      }
     }
     throw new Error(`unexpected request: ${url}`);
   };
@@ -1443,7 +1559,7 @@ describe("getRecommendations in the device's zone", () => {
     const tokyo = await getRecommendations(request(), deps(stub, newCache(), NOW, "Asia/Tokyo"));
     expect(tokyo.today.toString()).toBe("2026-11-08");
     expect(tokyo.day.toString()).toBe("2026-11-08");
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
   });
 
@@ -1477,7 +1593,7 @@ describe("getRecommendations in the device's zone", () => {
       request({ siteIds: [BOULDER] }),
       deps(stub, newCache(), now, "Europe/Zurich"),
     );
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
     expect(result.today.toString()).toBe("2026-11-08");
     expect(result.day.toString()).toBe("2026-11-08");
@@ -1541,16 +1657,16 @@ describe("getRecommendations in the device's zone", () => {
 
     // 2026-11-08 03:00 in Tokyo: the entry has Nov 8 and 9.
     await load(NOW);
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-08&end_date=2026-11-09"))).toBe(true);
     // 2026-11-08 19:00 in Tokyo, the same date: the entry is reused.
     const sameDay = await load(Date.UTC(2026, 10, 8, 10));
-    expect(stub.urls).toHaveLength(3);
+    expect(stub.urls).toHaveLength(BATCH_REQUESTS);
     expect(sameDay.today.toString()).toBe("2026-11-08");
     // 2026-11-10 03:00 in Tokyo, only Nov 9 11:00 in Denver: the entry doesn't have the device's today.
     const later = await load(Date.UTC(2026, 10, 9, 18));
-    expect(stub.urls).toHaveLength(6);
-    expect(stub.urls.slice(3).every((u) => u.includes("start_date=2026-11-10&end_date=2026-11-11"))).toBe(true);
+    expect(stub.urls).toHaveLength(2 * BATCH_REQUESTS);
+    expect(stub.urls.slice(BATCH_REQUESTS).every((u) => u.includes("start_date=2026-11-10&end_date=2026-11-11"))).toBe(true);
     expect(later.today.toString()).toBe("2026-11-10");
     expect(later.day.toString()).toBe("2026-11-10");
   });

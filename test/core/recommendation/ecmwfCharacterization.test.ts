@@ -1,18 +1,18 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import type { ForecastRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
+import type { ModelRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
 import { createSiteForecastCache } from "../../../src/core/forecast/siteForecastCache";
 import { getRecommendations } from "../../../src/core/recommendation/recommendationService";
 import type { DaylightRow, RecommendationResult } from "../../../src/core/recommendation/types";
-import type { HourResult } from "../../../src/core/scoring/hourEvaluator";
+import type { HourResult, ModelName } from "../../../src/core/scoring/hourEvaluator";
 import type { Site } from "../../../src/core/sites/site";
-import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
-import neighborsJSON from "../../fixtures/openmeteo-neighbors.json?raw";
-import surfaceJSON from "../../fixtures/openmeteo-surface.json?raw";
-import levelsURL from "../../fixtures/openmeteo-levels.url.txt?raw";
-import neighborsURL from "../../fixtures/openmeteo-neighbors.url.txt?raw";
-import surfaceURL from "../../fixtures/openmeteo-surface.url.txt?raw";
+import ecmwfLevelsURL from "../../fixtures/openmeteo-ecmwf-levels.url.txt?raw";
+import ecmwfNeighborsURL from "../../fixtures/openmeteo-ecmwf-neighbors.url.txt?raw";
+import ecmwfSurfaceURL from "../../fixtures/openmeteo-ecmwf-surface.url.txt?raw";
+import rrfsLevelsURL from "../../fixtures/openmeteo-rrfs-levels.url.txt?raw";
+import rrfsNeighborsURL from "../../fixtures/openmeteo-rrfs-neighbors.url.txt?raw";
+import rrfsSurfaceURL from "../../fixtures/openmeteo-rrfs-surface.url.txt?raw";
 import { TEST_ZONE, mapStore } from "../../support/builders";
-import { BOULDER, BUTTE, GLENWOOD, fixtureSites } from "../../support/fixtureWeather";
+import { BOULDER, BUTTE, GLENWOOD, RECORDED, fixtureSites } from "../../support/fixtureWeather";
 import { catalogProvider } from "../../support/catalog";
 import { date, instant } from "../../support/time";
 
@@ -38,20 +38,43 @@ beforeAll(async () => {
 
 type Hourly = Record<string, (number | string | null)[]>;
 type Responses = { hourly: Hourly }[];
-/** One site's hourly series from the surface and levels responses (the sites are in the order Glenwood, Crested Butte, Boulder). */
-type Location = { surface: Hourly; levels: Hourly };
+/** Each model's surface and levels bodies. */
+type LaunchBodies = Record<ModelName, Pick<ModelRaw, "surface" | "levels">>;
+/**
+ * One site's hourly series from each model's surface and levels responses (the sites are in the
+ * order Glenwood, Crested Butte, Boulder).
+ */
+type Location = Record<ModelName, { surface: Hourly; levels: Hourly }>;
+
+/** The recorded surface and levels responses. */
+const RECORDED_LAUNCHES: LaunchBodies = {
+  ecmwf: { surface: RECORDED.ecmwf.surface, levels: RECORDED.ecmwf.levels },
+  rrfs: { surface: RECORDED.rrfs.surface, levels: RECORDED.rrfs.levels },
+};
 
 /** The recorded surface and levels responses, with edits to the sites' hours. */
-function editedLaunches(edit: (locations: Location[]) => void): Pick<ForecastRaw, "surface" | "levels"> {
-  const surface = JSON.parse(surfaceJSON) as Responses;
-  const levels = JSON.parse(levelsJSON) as Responses;
-  edit(surface.map((s, i) => ({ surface: s.hourly, levels: levels[i]?.hourly ?? {} })));
-  return { surface: JSON.stringify(surface), levels: JSON.stringify(levels) };
+function editedLaunches(edit: (locations: Location[]) => void): LaunchBodies {
+  const parse = (model: ModelName) => ({
+    surface: JSON.parse(RECORDED[model].surface) as Responses,
+    levels: JSON.parse(RECORDED[model].levels) as Responses,
+  });
+  const ecmwf = parse("ecmwf");
+  const rrfs = parse("rrfs");
+  const hourly = (bodies: typeof ecmwf, i: number) => ({
+    surface: bodies.surface[i]?.hourly ?? {},
+    levels: bodies.levels[i]?.hourly ?? {},
+  });
+  edit(ecmwf.surface.map((_, i) => ({ ecmwf: hourly(ecmwf, i), rrfs: hourly(rrfs, i) })));
+  const write = (bodies: typeof ecmwf) => ({
+    surface: JSON.stringify(bodies.surface),
+    levels: JSON.stringify(bodies.levels),
+  });
+  return { ecmwf: write(ecmwf), rrfs: write(rrfs) };
 }
 
 /** Sets the ECMWF precipitation for the hourly indexes from `from` to `to`, inclusive. */
 function rainECMWF(location: Location | undefined, from: number, to: number): void {
-  const precip = location?.surface["precipitation_ecmwf_ifs"];
+  const precip = location?.ecmwf.surface["precipitation"];
   if (precip === undefined) throw new Error("no ECMWF precipitation");
   for (let i = from; i <= to; i++) precip[i] = 2;
 }
@@ -59,9 +82,9 @@ function rainECMWF(location: Location | undefined, from: number, to: number): vo
 /** Nulls every RRFS field for the hourly indexes from `from` to `to`, inclusive. */
 function blankRRFS(location: Location | undefined, from: number, to: number): void {
   if (location === undefined) throw new Error("no such location");
-  for (const hourly of [location.surface, location.levels]) {
+  for (const hourly of [location.rrfs.surface, location.rrfs.levels]) {
     for (const [key, values] of Object.entries(hourly)) {
-      if (!key.endsWith("_ncep_rrfs_conus")) continue;
+      if (key === "time") continue;
       for (let i = from; i <= to; i++) values[i] = null;
     }
   }
@@ -79,20 +102,24 @@ const VARIANT = editedLaunches((locations) => {
   blankRRFS(locations[2], NOV8_1000_MST, NOV8_1600_MST);
   rainECMWF(locations[1], NOV8_0700_MST, NOV8_1600_MST);
   const glenwood = locations[0];
-  const precip = glenwood?.surface["precipitation_ncep_rrfs_conus"];
+  const precip = glenwood?.rrfs.surface["precipitation"];
   if (precip === undefined) throw new Error("no RRFS precipitation");
   precip[NOV8_1500_MST] = 2;
 });
 
-async function recommend(
-  launchBodies: Pick<ForecastRaw, "surface" | "levels">,
-  day: string,
-): Promise<RecommendationResult> {
+async function recommend(launchBodies: LaunchBodies, day: string): Promise<RecommendationResult> {
+  const bodies = new Map([
+    [ecmwfSurfaceURL.trim(), launchBodies.ecmwf.surface],
+    [ecmwfLevelsURL.trim(), launchBodies.ecmwf.levels],
+    [ecmwfNeighborsURL.trim(), RECORDED.ecmwf.neighbors],
+    [rrfsSurfaceURL.trim(), launchBodies.rrfs.surface],
+    [rrfsLevelsURL.trim(), launchBodies.rrfs.levels],
+    [rrfsNeighborsURL.trim(), RECORDED.rrfs.neighbors],
+  ]);
   const transport: Transport = async (url) => {
-    if (url === surfaceURL.trim()) return { status: 200, body: launchBodies.surface };
-    if (url === levelsURL.trim()) return { status: 200, body: launchBodies.levels };
-    if (url === neighborsURL.trim()) return { status: 200, body: neighborsJSON };
-    throw new Error(`unexpected request: ${url}`);
+    const body = bodies.get(url);
+    if (body === undefined) throw new Error(`unexpected request: ${url}`);
+    return { status: 200, body };
   };
   // A fresh cache each time, so runs never share a forecast.
   return getRecommendations(
@@ -167,7 +194,7 @@ describe("ECMWF-primary characterization", () => {
 
   for (const day of DAYS) {
     it(`pins the recorded forecast for ${day}`, async () => {
-      expect(pin(await recommend({ surface: surfaceJSON, levels: levelsJSON }, day))).toMatchSnapshot();
+      expect(pin(await recommend(RECORDED_LAUNCHES, day))).toMatchSnapshot();
     });
 
     it(`pins the variant (RRFS gap and RRFS storm) for ${day}`, async () => {

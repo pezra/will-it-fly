@@ -51,6 +51,7 @@ function forecast(parts: Partial<LaunchForecast>): LaunchForecast {
     neighborCenter: { ecmwf: [], rrfs: [] },
     neighbors: [],
     days: [],
+    inRrfsArea: true,
     ...parts,
   };
 }

@@ -9,11 +9,12 @@
 //              every later request is answered like `ok`
 //   429-after-first  the first set is answered like `ok`; every later request gets a 429 (Minutely)
 //   503        answers 503
-//   hang-once  the FIRST request of each kind (surface, levels, neighbors) never answers
+//   hang-once  the FIRST request of each kind and model (surface, levels, neighbors; ecmwf, rrfs) never answers
 //              (socket kept open); every later request is answered like `ok`
 //   hang       every request never answers
-// A set is the three requests of one batch, which arrive in any order, so requests are counted per
-// kind: the n-th request of each kind belongs to set n. Each request's log entry has `set` and
+// A set is the six requests of one batch (three kinds, for each of ECMWF and RRFS), which arrive in
+// any order, so requests are counted per kind and model: the n-th request of each kind and model
+// belongs to set n. Each request's log entry has `set` and
 // `locations` (how many points the URL asks for). `setMode(mode)` changes the mode while running.
 // OSRM (/table/...) always answers 500, so the app falls back to estimated drive times.
 // Valid bodies are built from the recorded fixtures in test/fixtures, repeated for however many
@@ -46,6 +47,14 @@ function denverMidnight(day) {
   throw new Error(`no Denver midnight for ${day}`);
 }
 
+/** ecmwf (`ecmwf_ifs`, `ecmwf_ifs025`) or rrfs (`ncep_rrfs_conus`), from the `models` parameter. */
+function modelOf(query) {
+  const models = query.get("models") ?? "";
+  if (models.startsWith("ecmwf_ifs")) return "ecmwf";
+  if (models === "ncep_rrfs_conus") return "rrfs";
+  throw new Error(`stub: unknown models=${models}`);
+}
+
 /** surface (has `cape`), levels (pressure-level variables) or neighbors (10 m wind only). */
 function kindOf(query) {
   const hourly = query.get("hourly");
@@ -55,7 +64,7 @@ function kindOf(query) {
 function synthesize(url) {
   const query = url.searchParams;
   const count = query.get("latitude").split(",").length;
-  const source = read(`openmeteo-${kindOf(query)}.json`);
+  const source = read(`openmeteo-${modelOf(query)}-${kindOf(query)}.json`);
   const start = query.get("start_date");
   const day = start ?? DENVER_DAY.format(new Date());
   // Both dates are UTC midnights here, so their difference is a whole number of days.
@@ -81,10 +90,10 @@ function synthesize(url) {
 const MINUTELY = "Minutely API request limit exceeded. Please try again in one minute.";
 
 export async function startStub({ mode, port = 0, log = () => {} }) {
-  const requests = []; // { t, kind, set, locations, outcome }
+  const requests = []; // { t, kind, model, set, locations, outcome }
   const open = new Set();
-  const hungKinds = new Set();
-  const seen = { surface: 0, levels: 0, neighbors: 0 };
+  const hungKinds = new Set(); // "kind:model" of requests already hung
+  const seen = {}; // "kind:model" -> requests so far
   const server = createServer((req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     const url = new URL(req.url, "http://stub");
@@ -104,8 +113,10 @@ export async function startStub({ mode, port = 0, log = () => {} }) {
       return;
     }
     const kind = kindOf(url.searchParams);
-    const set = ++seen[kind];
-    const entry = { t, kind, set, locations: url.searchParams.get("latitude").split(",").length, outcome: "" };
+    const model = modelOf(url.searchParams);
+    const key = `${kind}:${model}`;
+    const set = (seen[key] = (seen[key] ?? 0) + 1);
+    const entry = { t, kind, model, set, locations: url.searchParams.get("latitude").split(",").length, outcome: "" };
     requests.push(entry);
     const hang = () => {
       entry.outcome = "hang";
@@ -116,8 +127,8 @@ export async function startStub({ mode, port = 0, log = () => {} }) {
       });
       // No writeHead: the client gets no headers until it gives up.
     };
-    if (mode === "hang" || (mode === "hang-once" && !hungKinds.has(kind))) {
-      hungKinds.add(kind);
+    if (mode === "hang" || (mode === "hang-once" && !hungKinds.has(key))) {
+      hungKinds.add(key);
       hang();
     } else if (mode === "429" || (mode === "429-once" && set === 1) || (mode === "429-after-first" && set > 1)) {
       entry.outcome = "429";
@@ -132,7 +143,7 @@ export async function startStub({ mode, port = 0, log = () => {} }) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(synthesize(url)));
     }
-    log(`${mode} ${kind} -> ${entry.outcome}`);
+    log(`${mode} ${model} ${kind} -> ${entry.outcome}`);
   });
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
   return {

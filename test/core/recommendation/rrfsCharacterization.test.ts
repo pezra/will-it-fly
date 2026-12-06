@@ -1,18 +1,18 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import type { ForecastRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
+import type { Transport } from "../../../src/core/forecast/openMeteoClient";
 import { createSiteForecastCache } from "../../../src/core/forecast/siteForecastCache";
 import { getRecommendations } from "../../../src/core/recommendation/recommendationService";
 import type { DaylightRow, RecommendationResult } from "../../../src/core/recommendation/types";
 import type { HourResult } from "../../../src/core/scoring/hourEvaluator";
 import type { Site } from "../../../src/core/sites/site";
-import levelsJSON from "../../fixtures/openmeteo-levels.json?raw";
-import neighborsJSON from "../../fixtures/openmeteo-neighbors.json?raw";
-import surfaceJSON from "../../fixtures/openmeteo-surface.json?raw";
-import levelsURL from "../../fixtures/openmeteo-levels.url.txt?raw";
-import neighborsURL from "../../fixtures/openmeteo-neighbors.url.txt?raw";
-import surfaceURL from "../../fixtures/openmeteo-surface.url.txt?raw";
+import ecmwfLevelsURL from "../../fixtures/openmeteo-ecmwf-levels.url.txt?raw";
+import ecmwfNeighborsURL from "../../fixtures/openmeteo-ecmwf-neighbors.url.txt?raw";
+import ecmwfSurfaceURL from "../../fixtures/openmeteo-ecmwf-surface.url.txt?raw";
+import rrfsLevelsURL from "../../fixtures/openmeteo-rrfs-levels.url.txt?raw";
+import rrfsNeighborsURL from "../../fixtures/openmeteo-rrfs-neighbors.url.txt?raw";
+import rrfsSurfaceURL from "../../fixtures/openmeteo-rrfs-surface.url.txt?raw";
 import { TEST_ZONE, mapStore } from "../../support/builders";
-import { BOULDER, BUTTE, GLENWOOD, fixtureSites } from "../../support/fixtureWeather";
+import { BOULDER, BUTTE, GLENWOOD, RECORDED, fixtureSites } from "../../support/fixtureWeather";
 import { catalogProvider } from "../../support/catalog";
 import { date, instant } from "../../support/time";
 
@@ -31,15 +31,21 @@ beforeAll(async () => {
   sites = await fixtureSites();
 });
 
-async function recommend(
-  launchBodies: Pick<ForecastRaw, "surface" | "levels">,
-  day: string,
-): Promise<RecommendationResult> {
+/** The recorded bodies by their recorded URLs. */
+const BODIES = new Map([
+  [ecmwfSurfaceURL.trim(), RECORDED.ecmwf.surface],
+  [ecmwfLevelsURL.trim(), RECORDED.ecmwf.levels],
+  [ecmwfNeighborsURL.trim(), RECORDED.ecmwf.neighbors],
+  [rrfsSurfaceURL.trim(), RECORDED.rrfs.surface],
+  [rrfsLevelsURL.trim(), RECORDED.rrfs.levels],
+  [rrfsNeighborsURL.trim(), RECORDED.rrfs.neighbors],
+]);
+
+async function recommend(day: string): Promise<RecommendationResult> {
   const transport: Transport = async (url) => {
-    if (url === surfaceURL.trim()) return { status: 200, body: launchBodies.surface };
-    if (url === levelsURL.trim()) return { status: 200, body: launchBodies.levels };
-    if (url === neighborsURL.trim()) return { status: 200, body: neighborsJSON };
-    throw new Error(`unexpected request: ${url}`);
+    const body = BODIES.get(url);
+    if (body === undefined) throw new Error(`unexpected request: ${url}`);
+    return { status: 200, body };
   };
   // A fresh cache each time, so runs never share a forecast.
   return getRecommendations(
@@ -114,7 +120,7 @@ describe("RRFS-primary characterization", () => {
 
   for (const day of DAYS) {
     it(`pins the recorded forecast for ${day}`, async () => {
-      const result = await recommend({ surface: surfaceJSON, levels: levelsJSON }, day);
+      const result = await recommend(day);
       // Guard: this pins RRFS as the primary model with ECMWF as the check, never a fallback to ECMWF.
       for (const id of [GLENWOOD, BUTTE, BOULDER]) {
         const site = result.sites.find((s) => s.site.id === id);
