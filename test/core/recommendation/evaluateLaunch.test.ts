@@ -51,6 +51,7 @@ function forecast(parts: Partial<LaunchForecast>): LaunchForecast {
     pointElevationFt: launch.elevationFt,
     series: { ecmwf: [], rrfs: [] },
     ring: undefined,
+    noData: [],
     days: [],
     ...parts,
   };
@@ -436,6 +437,15 @@ describe("chooseRoles", () => {
     const e = evaluateLaunch(site, launch, f, t(0).toPlainDate(), morning, "rrfs");
     expect(e.model).toBe("ecmwf");
     expect(e.fellBack).toBe("range");
+  });
+
+  it("saysAreaWhenTheChosenModelHadNoDataForTheSite", () => {
+    // Inside RRFS's area, but Open-Meteo answered "No data is available" for RRFS.
+    const f = forecast({ series: { ecmwf: full() }, noData: ["rrfs"], days: [longDay] });
+    const e = evaluateLaunch(site, launch, f, t(0).toPlainDate(), morning, "rrfs");
+    expect([e.model, e.check, e.fellBack]).toEqual(["ecmwf", undefined, "area"]);
+    // With ECMWF chosen nothing fell back.
+    expect(evaluateLaunch(site, launch, f, t(0).toPlainDate(), morning, "ecmwf").fellBack).toBeUndefined();
   });
 });
 

@@ -35,8 +35,8 @@ export interface DaylightRow {
 }
 
 /**
- * Why a launch's primary model isn't the chosen one: the chosen model doesn't cover the site's area,
- * or covers too little of the day (past the end of its forecast range).
+ * Why a launch's primary model isn't the chosen one: the chosen model doesn't cover the site's area
+ * (or had no data for it), or covers too little of the day (past the end of its forecast range).
  */
 export type Fallback = "range" | "area";
 
@@ -49,8 +49,8 @@ export interface LaunchEvaluation {
   check: ModelName | undefined;
   /**
    * Why the launch's primary model isn't the chosen one: `"area"` when the chosen model doesn't
-   * cover the site's location, `"range"` when it covers too little of the day. Undefined when the
-   * chosen model is primary.
+   * cover the site's location or had no data for it, `"range"` when it covers too little of the day.
+   * Undefined when the chosen model is primary.
    */
   fellBack: Fallback | undefined;
   /** The primary model's hours inside the day's daylight (and not yet over), in time order. */

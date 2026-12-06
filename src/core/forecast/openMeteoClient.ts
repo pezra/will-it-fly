@@ -71,11 +71,20 @@ export interface ModelRaw {
  */
 export type ForecastRaw = Partial<Record<ModelName, ModelRaw>>;
 
-export interface FetchResult {
-  /** One per launch, site by site and in launch order within each. */
-  forecasts: LaunchForecast[];
-  /** One slice per site, in site order. */
-  raw: ForecastRaw[];
+/** What to fetch for one site. */
+export interface SiteRequest {
+  launches: readonly Launch[];
+  /** The models to fetch it with. */
+  models: readonly ModelName[];
+  /** The model, among `models`, to fetch its neighbor ring with. Undefined fetches no ring. */
+  ring: ModelName | undefined;
+}
+
+/** One site's answer: its slice of each model's responses, and the models that had no data. */
+export interface FetchedSite {
+  raw: ForecastRaw;
+  /** The models Open-Meteo answered "No data is available" for (see `fetchForecasts`). */
+  noData: ModelName[];
 }
 
 export const DEFAULT_BASE_URL = "https://api.open-meteo.com";
@@ -253,15 +262,14 @@ interface ModelUnit {
 }
 
 /**
- * `sites` holds each site's launches. Sends a surface and a levels request per model, each for the
- * sites that model is fetched for (see `siteModels`), and a neighbor request for the sites whose ring
- * model it is (see `ringModel`), all at once, and cuts the responses into one slice per site. A model
- * that is no site's ring model sends no neighbor request. The forecasts are as `parseSiteForecasts`
- * reads the slices.
+ * Sends a surface and a levels request per model, each for the sites that ask for that model, and a
+ * neighbor request for the sites whose `ring` it is, all at once, and cuts the responses into one
+ * slice per site, in request order. A model that is no site's ring sends no neighbor request. The
+ * slices are not parsed here (see `parseSiteForecasts`), beyond checking their location counts.
  *
  * A model's requests whose failures are all "No data is available", for a model that may lack data
- * (RRFS), are dropped: its sites load with the other models, as sites outside RRFS's area do, and a
- * site whose ring model it was has no ring.
+ * (RRFS), are dropped: its sites get no slice of it and list it in `noData`, and a site whose ring it
+ * was has no ring.
  *
  * Every request settles before this fails. If any got a 429 that's the error thrown, because the
  * 429 decides the hold, however the others failed. Otherwise the first failure in request order
@@ -269,22 +277,20 @@ interface ModelUnit {
  * last.
  */
 export async function fetchForecasts(
-  sites: readonly (readonly Launch[])[],
+  requests: readonly SiteRequest[],
   options: FetchOptions,
-): Promise<FetchResult> {
+): Promise<FetchedSite[]> {
   const baseURL = options.baseURL ?? DEFAULT_BASE_URL;
-  const siteModelNames = sites.map(siteModels);
-  const rings = siteModelNames.map(ringModel);
   const units = await Promise.all(
     MODEL_NAMES.flatMap((model) => {
-      const indexes = sites.flatMap((_, i) => (siteModelNames[i]?.includes(model) === true ? [i] : []));
+      const indexes = requests.flatMap((r, i) => (r.models.includes(model) ? [i] : []));
       if (indexes.length === 0) return [];
       return [
         fetchUnit(
           model,
           indexes,
-          indexes.map((i) => sites[i] ?? []),
-          indexes.map((i) => rings[i] === model),
+          indexes.map((i) => requests[i]?.launches ?? []),
+          indexes.map((i) => requests[i]?.ring === model),
           options.transport,
           options.dates,
           baseURL,
@@ -321,25 +327,15 @@ export async function fetchForecasts(
     });
     slices.set(model, bySite);
   }
-  const parts = sites.map((_, i) => {
-    const part: SiteLocations = {};
+  return requests.map((_, i) => {
+    const raw: ForecastRaw = {};
     for (const model of MODEL_NAMES) {
-      const slice = slices.get(model)?.get(i);
-      if (slice !== undefined) part[model] = slice;
+      const locations = slices.get(model)?.get(i);
+      if (locations !== undefined) raw[model] = modelRaw(locations);
     }
-    return part;
+    const noData = dropped.filter((unit) => unit.indexes.includes(i)).map((unit) => unit.model);
+    return { raw, noData };
   });
-  return {
-    forecasts: parts.flatMap((part, i) => siteForecasts(part, sites[i] ?? [])),
-    raw: parts.map((part) => {
-      const raw: ForecastRaw = {};
-      for (const model of MODEL_NAMES) {
-        const locations = part[model];
-        if (locations !== undefined) raw[model] = modelRaw(locations);
-      }
-      return raw;
-    }),
-  };
 }
 
 /**
@@ -630,7 +626,7 @@ function ringWinds(model: ModelName, neighbors: readonly unknown[], site: Axis):
 
 /**
  * One forecast per launch of one site, in launch order, from the site's slice (see `fetchForecasts`),
- * whatever models it holds. Each launch gets its point's series of each model (see `sitePoints`) and
+ * whatever models it holds. `noData` lists the models fetched for the site that had no data. Each launch gets its point's series of each model (see `sitePoints`) and
  * the site's ring. Launches sharing a point share the arrays, as a site's launches share the ring.
  *
  * The site's times, zone and daylight come from its reference model: the first model in
@@ -644,13 +640,17 @@ function ringWinds(model: ModelName, neighbors: readonly unknown[], site: Axis):
  * The ring is the ring model's (see `ringModel`) among the models present. When that model has no
  * neighbors in the slice, the site has no ring.
  */
-export function parseSiteForecasts(raw: ForecastRaw, launches: readonly Launch[]): LaunchForecast[] {
+export function parseSiteForecasts(
+  raw: ForecastRaw,
+  launches: readonly Launch[],
+  noData: readonly ModelName[] = [],
+): LaunchForecast[] {
   const locations: SiteLocations = {};
   for (const model of MODEL_NAMES) {
     const modelRawBodies = raw[model];
     if (modelRawBodies !== undefined) locations[model] = modelLocations(modelRawBodies);
   }
-  return siteForecasts(locations, launches);
+  return siteForecasts(locations, launches, noData);
 }
 
 /** The model a site's times, zone and daylight come from: the first present that has `daylight`. */
@@ -658,7 +658,11 @@ function referenceModel(present: readonly ModelName[]): ModelName | undefined {
   return present.find((model) => FORECAST_MODELS[model].daylight);
 }
 
-function siteForecasts(locations: SiteLocations, launches: readonly Launch[]): LaunchForecast[] {
+function siteForecasts(
+  locations: SiteLocations,
+  launches: readonly Launch[],
+  noData: readonly ModelName[],
+): LaunchForecast[] {
   const { points, pointOf } = sitePoints(launches);
   const present = MODEL_NAMES.filter((model) => locations[model] !== undefined);
   for (const model of present) {
@@ -697,7 +701,7 @@ function siteForecasts(locations: SiteLocations, launches: readonly Launch[]): L
       const hours = modelPoints[model]?.[p]?.hours;
       if (hours !== undefined) series[model] = hours;
     }
-    return { launchID: launch.id, pointElevationFt, series, ring, days: pointDays };
+    return { launchID: launch.id, pointElevationFt, series, ring, noData, days: pointDays };
   });
 }
 

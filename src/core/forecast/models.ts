@@ -61,5 +61,7 @@ export interface LaunchForecast {
   series: Partial<Record<ModelName, ModelHour[]>>;
   /** The site's ring, shared by its launches. Undefined when its ring model wasn't fetched with a ring. */
   ring: SiteRing | undefined;
+  /** The models fetched for the site that Open-Meteo had no data for, so they have no series. */
+  noData: readonly ModelName[];
   days: DaylightDay[];
 }

@@ -1,20 +1,22 @@
 import type { LaunchForecast } from "../forecast/models";
 import { fetchFailureKind, LoadAbortedError, RateLimitHoldError } from "../forecast/fetchFailure";
 import type { FetchFailureKind } from "../forecast/fetchFailure";
-import { fetchForecasts, OpenMeteoError, parseSiteForecasts } from "../forecast/openMeteoClient";
-import type { ForecastDates, Transport } from "../forecast/openMeteoClient";
+import { fetchForecasts, OpenMeteoError, parseSiteForecasts, siteModels } from "../forecast/openMeteoClient";
+import type { ForecastDates, ForecastRaw, Transport } from "../forecast/openMeteoClient";
 import { dayKey, mainKey } from "../forecast/siteForecastCache";
 import type {
-  CachedSiteForecast,
+  CachedModel,
+  CachedModels,
   SiteForecastCache,
   SiteForecastSave,
 } from "../forecast/siteForecastCache";
 import { SCORING_DEFAULTS } from "../scoring/defaults";
 import type { ScoringDefaults } from "../scoring/defaults";
+import { FORECAST_MODELS, ringModel } from "../forecast/forecastModels";
 import type { ModelName } from "../forecast/forecastModels";
 import { daylightDayFor, targetDay } from "../scoring/windowFinder";
 import type { SiteProvider } from "../sites/siteProvider";
-import type { Launch, Site } from "../sites/site";
+import type { Site } from "../sites/site";
 import { formatDate, sameDay, todayIn } from "../time";
 import type { TimeZone } from "../time";
 import { evaluateLaunch } from "./evaluateLaunch";
@@ -40,8 +42,8 @@ export interface RecommendationRequest {
    */
   model: ModelName;
   /**
-   * Fetch nothing, as during a rate-limit hold: a site with no fresh entry uses its stale one, or is
-   * unloaded as `rateLimited`.
+   * Fetch nothing, as during a rate-limit hold: a site whose cached models aren't all fresh uses
+   * stale copies, or is unloaded as `rateLimited`.
    */
   cacheOnly?: boolean | undefined;
 }
@@ -141,30 +143,103 @@ interface Source {
 
 interface Usable {
   forecasts: LaunchForecast[];
+  /** The oldest fetch time of the models with data. */
   fetchedAt: Temporal.Instant;
 }
 
-/** A cache entry is usable when it parses and covers the day. Otherwise it counts as no entry. */
-function usableEntry(
-  cached: CachedSiteForecast,
-  launches: readonly Launch[],
-  source: Source,
-): Usable | undefined {
+/** One open site to load: its cache key, the models it needs, and what the cache holds for it. */
+interface SiteLoad {
+  site: Site;
+  key: string;
+  /** The models the site is evaluated with (see `siteModels`). */
+  needed: ModelName[];
+  /** The needed model whose neighbor ring the site uses (see `ringModel`). */
+  ring: ModelName | undefined;
+  /** The site's cached models, whatever their age and days. */
+  cached: CachedModels;
+}
+
+/** A site that can't load from the cache as is. */
+interface ToFetch extends SiteLoad {
+  /** The needed models to fetch: the ones not fresh in the cache, or all when the fresh ones didn't do. */
+  missing: ModelName[];
+  /** Whether a failed fetch may fall back on `cached`: not when it was all fresh and already unusable. */
+  fallBack: boolean;
+}
+
+/**
+ * Whether a cached model can be used without a fetch: younger than `maxAge` milliseconds, fetched
+ * for exactly `dates`, and, as the site's ring model, with its ring (or its "no data" answer).
+ */
+function isFresh(
+  cached: CachedModel | undefined,
+  isRing: boolean,
+  now: Temporal.Instant,
+  maxAge: number,
+  dates: ForecastDates,
+): boolean {
+  if (cached === undefined) return false;
+  const age = now.since(cached.fetchedAt).total("milliseconds");
+  return (
+    age >= 0 &&
+    age < maxAge &&
+    cached.start.equals(dates.start) &&
+    cached.end.equals(dates.end) &&
+    (!isRing || "noData" in cached || cached.raw.neighbors !== undefined)
+  );
+}
+
+/**
+ * The site's forecasts from `models`, the copy each needed model has there. Undefined when a needed
+ * model has none, or none has data. Throws when they don't parse.
+ */
+function parseModels(models: CachedModels, { site, needed }: SiteLoad): Usable | undefined {
+  const raw: ForecastRaw = {};
+  const noData: ModelName[] = [];
+  let fetchedAt: Temporal.Instant | undefined;
+  for (const model of needed) {
+    const cached = models[model];
+    if (cached === undefined) return undefined;
+    if ("noData" in cached) {
+      noData.push(model);
+      continue;
+    }
+    raw[model] = cached.raw;
+    if (fetchedAt === undefined || Temporal.Instant.compare(cached.fetchedAt, fetchedAt) < 0) fetchedAt = cached.fetchedAt;
+  }
+  if (fetchedAt === undefined) return undefined;
+  return { forecasts: parseSiteForecasts(raw, site.launches, noData), fetchedAt };
+}
+
+/**
+ * Whether the site's fresh models, the needed ones not in `missing`, parse on their own, so they can
+ * be used with the missing ones once fetched. Only a set with a `daylight` model can be parsed alone;
+ * any other set passes unchecked.
+ */
+function freshParses(load: SiteLoad, missing: readonly ModelName[]): boolean {
+  const fresh = load.needed.filter((model) => !missing.includes(model));
+  if (!fresh.some((model) => FORECAST_MODELS[model].daylight)) return true;
   try {
-    const forecasts = parseSiteForecasts(cached.raw, launches);
-    return source.dayFor(forecasts) === undefined ? undefined : { forecasts, fetchedAt: cached.fetchedAt };
+    parseModels(load.cached, { ...load, needed: fresh });
+    return true;
+  } catch (error) {
+    console.warn("Ignoring an unreadable forecast cache entry", error);
+    return false;
+  }
+}
+
+/**
+ * Cached models are usable when each needed model has a copy, they parse and they cover the day.
+ * Otherwise they count as no entry.
+ */
+function usableModels(models: CachedModels, load: SiteLoad, source: Source): Usable | undefined {
+  try {
+    const usable = parseModels(models, load);
+    return usable === undefined || source.dayFor(usable.forecasts) === undefined ? undefined : usable;
   } catch (error) {
     console.warn("Ignoring an unreadable forecast cache entry", error);
     return undefined;
   }
-}
-
-/** A site whose cached entry can't be used as is. */
-interface ToFetch {
-  site: Site;
-  key: string;
-  /** The entry, only when it is too old: a fresh one was already found unusable. */
-  stale: CachedSiteForecast | undefined;
 }
 
 /**
@@ -189,7 +264,11 @@ function assemble(
   return { forecasts, day, fetchedAt, siteIds: new Set(loaded.keys()) };
 }
 
-/** Fetches one batch into `loaded`, and its slices into `saves`. Throws if the fetch fails. */
+/**
+ * Fetches each site's missing models for one batch, and loads the site from them and its fresh cached
+ * ones into `loaded`, and the fetched models into `saves`. Throws if the fetch fails, or if the
+ * batch's forecasts don't cover the day.
+ */
 async function fetchBatch(
   batch: readonly ToFetch[],
   deps: RecommendationDeps,
@@ -198,35 +277,50 @@ async function fetchBatch(
   loaded: Map<string, Usable>,
   saves: SiteForecastSave[],
 ): Promise<void> {
-  const siteLaunches = batch.map(({ site }) => site.launches);
-  const { forecasts, raw } = await fetchForecasts(siteLaunches, {
+  // The ring shares its model's fetch time, so it is asked for only with that model.
+  const requests = batch.map(({ site, missing, ring }) => ({
+    launches: site.launches,
+    models: missing,
+    ring: ring !== undefined && missing.includes(ring) ? ring : undefined,
+  }));
+  const fetched = await fetchForecasts(requests, {
     transport: deps.transport,
     baseURL: deps.baseURL,
     dates: source.dates,
   });
-  if (source.dayFor(forecasts) === undefined) {
+  const parts = batch.map((load, i) => {
+    const { raw, noData } = fetched[i] ?? { raw: {}, noData: [] };
+    const models: CachedModels = {};
+    for (const model of load.missing) {
+      const fetch = { fetchedAt: now, start: source.dates.start, end: source.dates.end };
+      const bodies = raw[model];
+      if (bodies !== undefined) models[model] = { ...fetch, raw: bodies };
+      else if (noData.includes(model)) models[model] = { ...fetch, noData: true };
+    }
+    // Every needed model not fetched is fresh in the cache.
+    const usable = parseModels({ ...load.cached, ...models }, load);
+    if (usable === undefined) throw new OpenMeteoError("unexpectedShape", "a site has no model with data");
+    return { load, models, usable };
+  });
+  if (source.dayFor(parts.flatMap(({ usable }) => usable.forecasts)) === undefined) {
     throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
   }
-  // `forecasts` is in site and launch order, so each site takes its next launch count.
-  let start = 0;
-  batch.forEach(({ site, key }, i) => {
-    const end = start + site.launches.length;
-    loaded.set(site.id, { forecasts: forecasts.slice(start, end), fetchedAt: now });
-    start = end;
-    const slice = raw[i];
-    if (slice !== undefined) saves.push({ key, launches: site.launches, fetchedAt: now, raw: slice });
-  });
+  for (const { load, models, usable } of parts) {
+    loaded.set(load.site.id, usable);
+    saves.push({ key: load.key, launches: load.site.launches, models });
+  }
 }
 
 /**
- * Loads each site's forecast from its fresh cache entry, and fetches the rest in batches of
- * `batchSize`, one after another, in `request.siteIds` order. Before each batch, `onProgress` gets
- * what has loaded so far, if anything has, and the ids still to fetch.
+ * Loads each site's forecast from the cache when every model it needs is fresh there, and otherwise
+ * fetches the site's missing or stale models (all of them, when the fresh ones don't cover the day),
+ * in batches of `batchSize`, one after another, in `request.siteIds` order. Before each batch,
+ * `onProgress` gets what has loaded so far, if anything has, and the ids still to fetch.
  *
- * A failed batch stops the load. Each site in it or a later batch falls back to its stale entry,
- * or else is unloaded. With `cacheOnly`, every site to fetch is treated that way and nothing is
- * fetched. When no site loads at all, the batch's error is rethrown, or a `RateLimitHoldError` in
- * cache-only mode.
+ * A failed batch stops the load. Each site in it or a later batch falls back to a cached copy of
+ * each model it needs, however old, or else is unloaded. With `cacheOnly`, every site to fetch is
+ * treated that way and nothing is fetched. When no site loads at all, the batch's error is rethrown,
+ * or a `RateLimitHoldError` in cache-only mode.
  */
 async function loadForecasts(
   request: RecommendationRequest,
@@ -247,16 +341,22 @@ async function loadForecasts(
   const toFetch: ToFetch[] = [];
   for (const site of sites) {
     const key = source.keyFor(site.id);
-    // Only a fresh entry is parsed up front. A stale one is parsed only if the fetch fails.
-    const cached = snapshot.get(key, site.launches);
-    const age = cached === undefined ? undefined : now.since(cached.fetchedAt).total("milliseconds");
-    const fresh = age !== undefined && age >= 0 && age < maxAge;
-    const usable = fresh && cached !== undefined ? usableEntry(cached, site.launches, source) : undefined;
+    const needed = siteModels(site.launches);
+    const ring = ringModel(needed);
+    const load: SiteLoad = { site, key, needed, ring, cached: snapshot.get(key, site.launches)?.models ?? {} };
+    const missing = needed.filter(
+      (model) => !isFresh(load.cached[model], model === ring, now, maxAge, source.dates),
+    );
+    // Only fresh models are parsed up front. Stale ones are parsed only if the fetch fails.
+    const usable = missing.length === 0 ? usableModels(load.cached, load, source) : undefined;
     if (usable !== undefined) {
       loaded.set(site.id, usable);
       used.push(key);
+    } else if (missing.length === 0) {
+      toFetch.push({ ...load, missing: needed, fallBack: false });
     } else {
-      toFetch.push({ site, key, stale: fresh ? undefined : cached });
+      // Fresh models that don't parse are fetched again with the rest.
+      toFetch.push({ ...load, missing: freshParses(load, missing) ? missing : needed, fallBack: true });
     }
   }
 
@@ -286,7 +386,7 @@ async function loadForecasts(
         failure = { error, rest };
         break;
       }
-      if (start + size < queue.length) snapshot.commit({ saves, used, now });
+      if (start + size < queue.length) snapshot.commit({ saves, used, now, maxAge: defaults.cacheMaxAgeMs });
     }
   }
 
@@ -297,13 +397,13 @@ async function loadForecasts(
     const { error, rest } = failure;
     const kind = fetchFailureKind(error);
     const unloadedIds: string[] = [];
-    for (const { site, key, stale } of rest) {
-      const usable = stale === undefined ? undefined : usableEntry(stale, site.launches, source);
+    for (const load of rest) {
+      const usable = load.fallBack ? usableModels(load.cached, load, source) : undefined;
       if (usable === undefined) {
-        unloadedIds.push(site.id);
+        unloadedIds.push(load.site.id);
       } else {
-        loaded.set(site.id, usable);
-        used.push(key);
+        loaded.set(load.site.id, usable);
+        used.push(load.key);
         fallback = kind;
       }
     }
@@ -314,7 +414,7 @@ async function loadForecasts(
     if (kind === "rateLimited" && error instanceof OpenMeteoError) rateLimitReason = error.detail;
     if (unloadedIds.length > 0) unloaded = { siteIds: unloadedIds, kind };
   }
-  snapshot.commit({ saves, used, now });
+  snapshot.commit({ saves, used, now, maxAge: defaults.cacheMaxAgeMs });
 
   const assembled = assemble(ordered, loaded, source);
   if (assembled === undefined) {

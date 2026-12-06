@@ -184,10 +184,13 @@ export function chooseRoles(
   return { primary, check: checkFor(order, primary, forecast) };
 }
 
-/** Why a launch asked for `chosen` uses another primary model, if it does. */
-function fallbackFor(site: Site, chosen: ModelName, primary: ModelName): Fallback | undefined {
+/**
+ * Why a launch asked for `chosen` uses another primary model, if it does: `"area"` when `chosen`
+ * doesn't cover the site or had no data for it, else `"range"`.
+ */
+function fallbackFor(site: Site, forecast: LaunchForecast, chosen: ModelName, primary: ModelName): Fallback | undefined {
   if (primary === chosen) return undefined;
-  return coversSite(chosen, site.launches) ? "range" : "area";
+  return coversSite(chosen, site.launches) && !forecast.noData.includes(chosen) ? "range" : "area";
 }
 
 /** The daylight rows and best window, with `primary` deciding and `check` checking. */
@@ -232,8 +235,8 @@ function launchEvaluation(
 /**
  * Evaluates one launch for the day, with the roles `chooseRoles` picks from `modelOrder(model)`, and
  * finds its best window. When the primary model isn't `model`, `fellBack` says why: `"area"` when
- * `model` doesn't cover the site, else `"range"` (it covers less than `primaryMinDaylightShare` of
- * the day's window hours).
+ * `model` doesn't cover the site or had no data for it, else `"range"` (it covers less than
+ * `primaryMinDaylightShare` of the day's window hours).
  */
 export function evaluateLaunch(
   site: Site,
@@ -246,7 +249,7 @@ export function evaluateLaunch(
 ): LaunchEvaluation {
   const daylightDay = daylightDayFor(forecast.days, day);
   const roles = chooseRoles(modelOrder(model), launch, forecast, daylightDay, now, defaults);
-  const fellBack = fallbackFor(site, model, roles.primary);
+  const fellBack = fallbackFor(site, forecast, model, roles.primary);
   if (daylightDay === undefined) {
     return { launch, model: roles.primary, check: roles.check, fellBack, daylight: [], window: undefined };
   }

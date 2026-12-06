@@ -7,8 +7,12 @@ import {
   MAX_CACHED_SITES,
   SITE_CACHE_KEY,
 } from "../../../src/core/forecast/siteForecastCache";
-import type { SiteForecastSave } from "../../../src/core/forecast/siteForecastCache";
-import type { ForecastRaw } from "../../../src/core/forecast/openMeteoClient";
+import type {
+  CachedModel,
+  CachedModels,
+  SiteForecastSave,
+} from "../../../src/core/forecast/siteForecastCache";
+import type { ModelRaw } from "../../../src/core/forecast/openMeteoClient";
 import { sitePoints } from "../../../src/core/forecast/sitePoints";
 import type { RemovableStore } from "../../../src/core/keyValueStore";
 import type { Launch } from "../../../src/core/sites/site";
@@ -26,16 +30,40 @@ function launch(id: string, latitude: number, longitude: number, elevationFt = 7
 
 const launches = [launch("a/1", 39.5, -107.3), launch("a/2", 38.9, -106.9)];
 
+/** The days every model below was fetched for. */
+const DATES = { start: date("2026-11-07"), end: date("2026-11-08") };
+/** The days as stored. */
+const STORED_DATES = { start: "2026-11-07", end: "2026-11-08" };
+/** The commits' `maxAge`: models a save doesn't carry are dropped at this age. */
+const MAX_AGE = HOUR_MS;
+
 /** The cache never parses the slices, so any string stands in for them. */
-function rawFor(key: string): ForecastRaw {
-  return {
-    ecmwf: { surface: `S ${key}`, levels: `L ${key}`, neighbors: `N ${key}` },
-    rrfs: { surface: `RS ${key}`, levels: `RL ${key}`, neighbors: `RN ${key}` },
-  };
+function rawFor(key: string, model: string): ModelRaw {
+  return { surface: `${model} S ${key}`, levels: `${model} L ${key}`, neighbors: `${model} N ${key}` };
+}
+
+/** A model's bodies for `key`, fetched at `fetchedAt` for `DATES`. */
+function modelFor(key: string, model: string, fetchedAt = 1_000): CachedModel {
+  return { fetchedAt: ms(fetchedAt), ...DATES, raw: rawFor(key, model) };
+}
+
+/** Both models' bodies for `key`. */
+function modelsFor(key: string, fetchedAt = 1_000): CachedModels {
+  return { ecmwf: modelFor(key, "ecmwf", fetchedAt), rrfs: modelFor(key, "rrfs", fetchedAt) };
+}
+
+/** `modelFor` as stored. */
+function storedModel(key: string, model: string, fetchedAt = 1_000) {
+  return { fetchedAt, ...STORED_DATES, raw: rawFor(key, model) };
 }
 
 function save(key: string, fetchedAt = 1_000, own: readonly Launch[] = launches): SiteForecastSave {
-  return { key, launches: own, fetchedAt: ms(fetchedAt), raw: rawFor(key) };
+  return { key, launches: own, models: modelsFor(key, fetchedAt) };
+}
+
+/** The stored blob's entries by key. */
+function stored(map: Map<string, string>): Record<string, unknown> {
+  return JSON.parse(map.get(SITE_CACHE_KEY) ?? "{}") as Record<string, unknown>;
 }
 
 /** A map store that counts `set` calls. */
@@ -61,7 +89,7 @@ function storedKeys(map: Map<string, string>): string[] {
 /** Saves `keys` one commit each, a minute apart, so the first is the least recently used. */
 function fill(map: Map<string, string>, keys: readonly string[]): void {
   const cache = createSiteForecastCache(mapStore(map));
-  keys.forEach((key, i) => cache.open().commit({ saves: [save(key)], used: [], now: ms(i * 60_000) }));
+  keys.forEach((key, i) => cache.open().commit({ saves: [save(key)], used: [], now: ms(i * 60_000), maxAge: MAX_AGE }));
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -75,17 +103,17 @@ describe("SiteForecastCache", () => {
   it("aSavedEntryIsAHitInTheNextSnapshot", () => {
     const map = new Map<string, string>();
     const cache = createSiteForecastCache(mapStore(map));
-    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(5_000) });
+    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(5_000), maxAge: MAX_AGE });
     expect([...map.keys()]).toEqual([SITE_CACHE_KEY]);
     const hit = cache.open().get("main:a", launches);
-    expect(hit?.fetchedAt.epochMilliseconds).toBe(1_000);
-    expect(hit?.raw).toEqual(rawFor("main:a"));
-    const stored = JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, unknown>;
-    expect(stored["main:a"]).toEqual({
-      fetchedAt: 1_000,
+    expect(hit?.models).toEqual(modelsFor("main:a"));
+    expect(hit?.models.ecmwf?.fetchedAt.epochMilliseconds).toBe(1_000);
+    expect(hit?.models.ecmwf?.start.toString()).toBe("2026-11-07");
+    expect(hit?.models.ecmwf?.end.toString()).toBe("2026-11-08");
+    expect(stored(map)["main:a"]).toEqual({
       usedAt: 5_000,
       launchesKey: expect.any(String),
-      raw: rawFor("main:a"),
+      models: { ecmwf: storedModel("main:a", "ecmwf"), rrfs: storedModel("main:a", "rrfs") },
     });
   });
 
@@ -93,51 +121,105 @@ describe("SiteForecastCache", () => {
     // A site outside RRFS's area has only ECMWF's bodies.
     const map = new Map<string, string>();
     const cache = createSiteForecastCache(mapStore(map));
-    const ecmwf = { surface: "S", levels: "L", neighbors: "N" };
-    cache.open().commit({ saves: [{ ...save("main:a"), raw: { ecmwf } }], used: [], now: ms(5_000) });
+    const ecmwf = modelFor("main:a", "ecmwf");
+    cache.open().commit({ saves: [{ ...save("main:a"), models: { ecmwf } }], used: [], now: ms(5_000), maxAge: MAX_AGE });
     const hit = cache.open().get("main:a", launches);
-    expect(hit?.raw).toEqual({ ecmwf });
-    expect(hit?.raw).not.toHaveProperty("rrfs");
-    const stored = JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, { raw: unknown }>;
-    expect(stored["main:a"]?.raw).toEqual({ ecmwf });
+    expect(hit?.models).toEqual({ ecmwf });
+    expect(hit?.models).not.toHaveProperty("rrfs");
+    expect((stored(map)["main:a"] as { models: unknown }).models).toEqual({ ecmwf: storedModel("main:a", "ecmwf") });
   });
 
-  it("anEntryStoredAsEpochMillisecondsReadsBackAsTheSameInstantsAndRoundTripsUnchanged", () => {
-    // As written before times were Temporal values: epoch milliseconds.
+  it("anEntryStoredAsEpochMillisecondsAndDateTextReadsBackAsTheSameValuesAndRoundTripsUnchanged", () => {
+    // Times as epoch milliseconds, dates as their text, with a model's "no data" answer.
     const old = {
-      fetchedAt: 1_794_074_400_000,
       usedAt: 1_794_078_000_000,
       launchesKey: entryLaunchesKey(launches, sitePoints(launches)),
-      raw: { ecmwf: { surface: "s", levels: "l", neighbors: "n" } },
+      models: {
+        ecmwf: { fetchedAt: 1_794_074_400_000, ...STORED_DATES, raw: { surface: "s", levels: "l" } },
+        rrfs: { fetchedAt: 1_794_074_000_000, start: "2026-11-07", end: "2026-11-07", noData: true },
+      },
     };
     const map = new Map([[SITE_CACHE_KEY, JSON.stringify({ "main:old": old })]]);
     const cache = createSiteForecastCache(mapStore(map));
     const snapshot = cache.open();
     const hit = snapshot.get("main:old", launches);
-    expect(hit?.fetchedAt.toString()).toBe("2026-11-07T18:00:00Z");
-    expect(hit?.fetchedAt.epochMilliseconds).toBe(old.fetchedAt);
+    expect(hit?.models.ecmwf?.fetchedAt.toString()).toBe("2026-11-07T18:00:00Z");
+    expect(hit?.models).toEqual({
+      ecmwf: { fetchedAt: ms(1_794_074_400_000), ...DATES, raw: { surface: "s", levels: "l" } },
+      rrfs: { fetchedAt: ms(1_794_074_000_000), start: date("2026-11-07"), end: date("2026-11-07"), noData: true },
+    });
 
     // A write for another entry stores the old one exactly as it was.
-    snapshot.commit({ saves: [save("main:new", 1_794_081_600_000)], used: [], now: ms(1_794_081_600_000) });
-    const stored = JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, unknown>;
-    expect(stored["main:old"]).toEqual(old);
-    expect(stored["main:new"]).toEqual({
-      fetchedAt: 1_794_081_600_000,
-      usedAt: 1_794_081_600_000,
+    const at = 1_794_081_600_000;
+    snapshot.commit({ saves: [save("main:new", at)], used: [], now: ms(at), maxAge: MAX_AGE });
+    expect(stored(map)["main:old"]).toEqual(old);
+    expect(stored(map)["main:new"]).toEqual({
+      usedAt: at,
       launchesKey: expect.any(String),
-      raw: rawFor("main:new"),
+      models: { ecmwf: storedModel("main:new", "ecmwf", at), rrfs: storedModel("main:new", "rrfs", at) },
     });
 
     // A use more than an hour after `usedAt` moves it, still as epoch milliseconds.
-    cache.open().commit({ saves: [], used: ["main:old"], now: ms(old.usedAt + HOUR_MS + 1) });
-    const used = JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, unknown>;
-    expect(used["main:old"]).toEqual({ ...old, usedAt: old.usedAt + HOUR_MS + 1 });
+    cache.open().commit({ saves: [], used: ["main:old"], now: ms(old.usedAt + HOUR_MS + 1), maxAge: MAX_AGE });
+    expect(stored(map)["main:old"]).toEqual({ ...old, usedAt: old.usedAt + HOUR_MS + 1 });
+  });
+
+  it("aNoDataMarkerRoundTrips", () => {
+    const map = new Map<string, string>();
+    const cache = createSiteForecastCache(mapStore(map));
+    const models: CachedModels = {
+      ecmwf: modelFor("main:a", "ecmwf"),
+      rrfs: { fetchedAt: ms(1_000), ...DATES, noData: true },
+    };
+    cache.open().commit({ saves: [{ key: "main:a", launches, models }], used: [], now: ms(5_000), maxAge: MAX_AGE });
+    expect(cache.open().get("main:a", launches)?.models).toEqual(models);
+    expect((stored(map)["main:a"] as { models: unknown }).models).toEqual({
+      ecmwf: storedModel("main:a", "ecmwf"),
+      rrfs: { fetchedAt: 1_000, ...STORED_DATES, noData: true },
+    });
+  });
+
+  it("aSaveMergesItsModelsIntoTheEntryForTheSameLaunches", () => {
+    const cache = createSiteForecastCache(mapStore());
+    cache.open().commit({ saves: [save("main:a", 0)], used: [], now: ms(0), maxAge: MAX_AGE });
+    // Half an hour later, RRFS alone is fetched again.
+    const later = 30 * 60_000;
+    const rrfs = modelFor("main:a again", "rrfs", later);
+    cache.open().commit({ saves: [{ key: "main:a", launches, models: { rrfs } }], used: [], now: ms(later), maxAge: MAX_AGE });
+    expect(cache.open().get("main:a", launches)?.models).toEqual({ ecmwf: modelFor("main:a", "ecmwf", 0), rrfs });
+  });
+
+  it("aSaveForOtherLaunchesReplacesTheWholeEntry", () => {
+    const cache = createSiteForecastCache(mapStore());
+    cache.open().commit({ saves: [save("main:a", 0)], used: [], now: ms(0), maxAge: MAX_AGE });
+    const moved = [launch("a/1", 39.5, -107.3), launch("a/2", 38.9, -106.8)];
+    const rrfs = modelFor("main:a moved", "rrfs", 60_000);
+    cache.open().commit({ saves: [{ key: "main:a", launches: moved, models: { rrfs } }], used: [], now: ms(60_000), maxAge: MAX_AGE });
+    // ECMWF's bodies were laid out for the old launches, so they go.
+    expect(cache.open().get("main:a", moved)?.models).toEqual({ rrfs });
+    expect(cache.open().get("main:a", launches)).toBeUndefined();
+  });
+
+  it("aSaveDropsTheEntrysOtherModelsOnceTheyReachTheMaxAge", () => {
+    const cache = createSiteForecastCache(mapStore());
+    cache.open().commit({ saves: [save("main:a", 0)], used: [], now: ms(0), maxAge: MAX_AGE });
+    // RRFS is exactly the max age old when ECMWF alone is saved again.
+    const ecmwf = modelFor("main:a again", "ecmwf", MAX_AGE);
+    cache.open().commit({ saves: [{ key: "main:a", launches, models: { ecmwf } }], used: [], now: ms(MAX_AGE), maxAge: MAX_AGE });
+    expect(cache.open().get("main:a", launches)?.models).toEqual({ ecmwf });
+
+    // A minute short of the max age, it stays.
+    cache.open().commit({ saves: [save("main:b", 0)], used: [], now: ms(0), maxAge: MAX_AGE });
+    const at = MAX_AGE - 60_000;
+    const rrfs = modelFor("main:b again", "rrfs", at);
+    cache.open().commit({ saves: [{ key: "main:b", launches, models: { rrfs } }], used: [], now: ms(at), maxAge: MAX_AGE });
+    expect(cache.open().get("main:b", launches)?.models).toEqual({ ecmwf: modelFor("main:b", "ecmwf", 0), rrfs });
   });
 
   it("anUnknownKeyIsAMiss", () => {
     const cache = createSiteForecastCache(mapStore());
     expect(cache.open().get("main:a", launches)).toBeUndefined();
-    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0) });
+    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0), maxAge: MAX_AGE });
     expect(cache.open().get("main:b", launches)).toBeUndefined();
     expect(cache.open().get(dayKey(date("2026-11-12"), "a"), launches)).toBeUndefined();
   });
@@ -150,7 +232,7 @@ describe("SiteForecastCache", () => {
     ["a missing launch", [launch("a/1", 39.5, -107.3)]],
   ])("aChangedLaunchListIsAMiss: %s", (_name, other) => {
     const cache = createSiteForecastCache(mapStore());
-    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0) });
+    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0), maxAge: MAX_AGE });
     expect(cache.open().get("main:a", other)).toBeUndefined();
   });
 
@@ -166,8 +248,8 @@ describe("SiteForecastCache", () => {
     expect(entryLaunchesKey(own, { ...points, points: [...points.points, lower] })).not.toBe(key);
 
     const cache = createSiteForecastCache(mapStore());
-    cache.open().commit({ saves: [save("main:b", 1_000, own)], used: [], now: ms(0) });
-    expect(cache.open().get("main:b", own.map((l) => ({ ...l })))?.fetchedAt.epochMilliseconds).toBe(1_000);
+    cache.open().commit({ saves: [save("main:b", 1_000, own)], used: [], now: ms(0), maxAge: MAX_AGE });
+    expect(cache.open().get("main:b", own.map((l) => ({ ...l })))?.models.ecmwf?.fetchedAt.epochMilliseconds).toBe(1_000);
   });
 
   it.each(["not json {", "42", "[]", "null", '"text"'])("aCorruptBlobReadsAsEmpty: %s", (text) => {
@@ -176,42 +258,55 @@ describe("SiteForecastCache", () => {
     const cache = createSiteForecastCache(mapStore(map));
     const snapshot = cache.open();
     expect(snapshot.get("main:a", launches)).toBeUndefined();
-    snapshot.commit({ saves: [save("main:a")], used: [], now: ms(0) });
+    snapshot.commit({ saves: [save("main:a")], used: [], now: ms(0), maxAge: MAX_AGE });
     expect(storedKeys(map)).toEqual(["main:a"]);
   });
 
   const bodies = { surface: "s", levels: "l", neighbors: "n" };
-  const goodRaw = { ecmwf: bodies, rrfs: bodies };
-  const entryWith = (raw: unknown): unknown => ({ fetchedAt: 1, usedAt: 1, launchesKey: "k", raw });
-  /** An entry whose ECMWF bodies are `ecmwf`. */
-  const ecmwfWith = (ecmwf: unknown): unknown => entryWith({ ecmwf });
+  const goodModel = { fetchedAt: 1, ...STORED_DATES, raw: bodies };
+  const goodModels = { ecmwf: goodModel, rrfs: goodModel };
+  const entryWith = (models: unknown): unknown => ({ usedAt: 1, launchesKey: "k", models });
+  /** An entry whose ECMWF model has `fields` in place of the good ones. */
+  const ecmwfWith = (fields: Record<string, unknown>): unknown => entryWith({ ecmwf: { ...goodModel, ...fields } });
+  /** An entry whose ECMWF bodies are `raw`. */
+  const rawWith = (raw: unknown): unknown => ecmwfWith({ raw });
 
   it.each([
     ["not an object", 5],
-    ["no usedAt", { fetchedAt: 1, launchesKey: "k", raw: goodRaw }],
-    ["a string fetchedAt", { fetchedAt: "1", usedAt: 1, launchesKey: "k", raw: goodRaw }],
-    ["an ISO fetchedAt", { fetchedAt: "1970-01-01T00:00:00.001Z", usedAt: 1, launchesKey: "k", raw: goodRaw }],
-    ["a fractional usedAt", { fetchedAt: 1, usedAt: 1.5, launchesKey: "k", raw: goodRaw }],
-    ["an out-of-range fetchedAt", { fetchedAt: 1e20, usedAt: 1, launchesKey: "k", raw: goodRaw }],
-    ["no raw", { fetchedAt: 1, usedAt: 1, launchesKey: "k" }],
-    ["the v2 flat shape", { fetchedAt: 1, usedAt: 1, launchesKey: "k", launchRaw: "l", neighborRaw: "n" }],
-    ["a string raw", entryWith("s")],
-    ["an array raw", entryWith([])],
-    ["the v4 shape, one set of bodies for both models", entryWith(bodies)],
-    ["no ecmwf", entryWith({ rrfs: bodies })],
+    ["no usedAt", { launchesKey: "k", models: goodModels }],
+    ["a string usedAt", { usedAt: "1", launchesKey: "k", models: goodModels }],
+    ["an ISO usedAt", { usedAt: "1970-01-01T00:00:00.001Z", launchesKey: "k", models: goodModels }],
+    ["a fractional usedAt", { usedAt: 1.5, launchesKey: "k", models: goodModels }],
+    ["no launchesKey", { usedAt: 1, models: goodModels }],
+    ["no models", { usedAt: 1, launchesKey: "k" }],
+    ["the v5 shape, one fetch time for every model", { fetchedAt: 1, usedAt: 1, launchesKey: "k", raw: { ecmwf: bodies } }],
+    ["a string models", entryWith("s")],
+    ["an array models", entryWith([])],
     ["a string ecmwf", entryWith({ ecmwf: "s" })],
-    ["no surface", ecmwfWith({ levels: "l", neighbors: "n" })],
-    ["no levels", ecmwfWith({ surface: "s", neighbors: "n" })],
-    ["a non-string surface", ecmwfWith({ ...bodies, surface: 1 })],
-    ["an array levels", ecmwfWith({ ...bodies, levels: [] })],
-    ["a null neighbors", ecmwfWith({ ...bodies, neighbors: null })],
-    ["a null rrfs", entryWith({ ecmwf: bodies, rrfs: null })],
-    ["an rrfs with no levels", entryWith({ ecmwf: bodies, rrfs: { surface: "s", neighbors: "n" } })],
-    ["an rrfs with a numeric neighbors", entryWith({ ecmwf: bodies, rrfs: { ...bodies, neighbors: 1 } })],
+    ["the v5 model shape, bodies alone", entryWith({ ecmwf: bodies })],
+    ["no fetchedAt", ecmwfWith({ fetchedAt: undefined })],
+    ["a string fetchedAt", ecmwfWith({ fetchedAt: "1" })],
+    ["an ISO fetchedAt", ecmwfWith({ fetchedAt: "1970-01-01T00:00:00.001Z" })],
+    ["an out-of-range fetchedAt", ecmwfWith({ fetchedAt: 1e20 })],
+    ["no start", ecmwfWith({ start: undefined })],
+    ["a numeric start", ecmwfWith({ start: 20261107 })],
+    ["a short end", ecmwfWith({ end: "2026-11-8" })],
+    ["an end with a time", ecmwfWith({ end: "2026-11-08T00:00" })],
+    ["neither raw nor noData", ecmwfWith({ raw: undefined })],
+    ["a noData that isn't true", ecmwfWith({ raw: undefined, noData: "yes" })],
+    ["a string raw", rawWith("s")],
+    ["no surface", rawWith({ levels: "l", neighbors: "n" })],
+    ["no levels", rawWith({ surface: "s", neighbors: "n" })],
+    ["a non-string surface", rawWith({ ...bodies, surface: 1 })],
+    ["an array levels", rawWith({ ...bodies, levels: [] })],
+    ["a null neighbors", rawWith({ ...bodies, neighbors: null })],
+    ["a null rrfs", entryWith({ ecmwf: goodModel, rrfs: null })],
+    ["an rrfs with no levels", entryWith({ ecmwf: goodModel, rrfs: { ...goodModel, raw: { surface: "s", neighbors: "n" } } })],
+    ["an rrfs with a numeric neighbors", entryWith({ ecmwf: goodModel, rrfs: { ...goodModel, raw: { ...bodies, neighbors: 1 } } })],
   ])("anEntryOfTheWrongShapeIsAMissAndOthersSurvive: %s", (_name, bad) => {
     const map = new Map<string, string>();
     const cache = createSiteForecastCache(mapStore(map));
-    cache.open().commit({ saves: [save("main:good")], used: [], now: ms(0) });
+    cache.open().commit({ saves: [save("main:good")], used: [], now: ms(0), maxAge: MAX_AGE });
     const blob = JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, unknown>;
     map.set(SITE_CACHE_KEY, JSON.stringify({ ...blob, "main:bad": bad }));
 
@@ -219,7 +314,7 @@ describe("SiteForecastCache", () => {
     expect(snapshot.get("main:bad", launches)).toBeUndefined();
     expect(snapshot.get("main:good", launches)).toBeDefined();
     // The bad entry is dropped at the next write; it never breaks eviction.
-    snapshot.commit({ saves: [save("main:new")], used: [], now: ms(1) });
+    snapshot.commit({ saves: [save("main:new")], used: [], now: ms(1), maxAge: MAX_AGE });
     expect(storedKeys(map)).toEqual(["main:good", "main:new"]);
   });
 
@@ -227,10 +322,13 @@ describe("SiteForecastCache", () => {
     // Only a site's ring model is fetched with neighbors, so the others have none.
     const map = new Map<string, string>();
     const cache = createSiteForecastCache(mapStore(map));
-    const raw = { ecmwf: { surface: "S", levels: "L" }, rrfs: { surface: "RS", levels: "RL", neighbors: "RN" } };
-    cache.open().commit({ saves: [{ ...save("main:a"), raw }], used: [], now: ms(0) });
-    expect(cache.open().get("main:a", launches)?.raw).toEqual(raw);
-    expect(cache.open().get("main:a", launches)?.raw.ecmwf).not.toHaveProperty("neighbors");
+    const models: CachedModels = {
+      ecmwf: { fetchedAt: ms(0), ...DATES, raw: { surface: "S", levels: "L" } },
+      rrfs: modelFor("main:a", "rrfs", 0),
+    };
+    cache.open().commit({ saves: [{ ...save("main:a"), models }], used: [], now: ms(0), maxAge: MAX_AGE });
+    expect(cache.open().get("main:a", launches)?.models).toEqual(models);
+    expect((stored(map)["main:a"] as { models: { ecmwf: { raw: unknown } } }).models.ecmwf.raw).not.toHaveProperty("neighbors");
   });
 
   it("aStoreWhoseGetThrowsReadsAsEmpty", () => {
@@ -249,7 +347,7 @@ describe("SiteForecastCache", () => {
   it("aCommitWritesOnce", () => {
     const store = countingStore();
     const cache = createSiteForecastCache(store);
-    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0) });
+    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0), maxAge: MAX_AGE });
     const sets = store.sets;
     const snapshot = cache.open();
     snapshot.get("main:a", launches);
@@ -257,6 +355,7 @@ describe("SiteForecastCache", () => {
       saves: [save("main:b"), save("main:c"), save(dayKey(date("2026-11-12"), "d"))],
       used: ["main:a"],
       now: ms(2 * HOUR_MS),
+      maxAge: MAX_AGE,
     });
     expect(store.sets - sets).toBe(1);
   });
@@ -264,12 +363,12 @@ describe("SiteForecastCache", () => {
   it("aNoOpCommitMakesNoWrite", () => {
     const store = countingStore();
     const cache = createSiteForecastCache(store);
-    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0) });
+    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0), maxAge: MAX_AGE });
     const sets = store.sets;
 
-    cache.open().commit({ saves: [], used: [], now: ms(10 * HOUR_MS) });
-    cache.open().commit({ saves: [], used: ["main:a"], now: ms(HOUR_MS) });
-    cache.open().commit({ saves: [], used: ["main:missing"], now: ms(10 * HOUR_MS) });
+    cache.open().commit({ saves: [], used: [], now: ms(10 * HOUR_MS), maxAge: MAX_AGE });
+    cache.open().commit({ saves: [], used: ["main:a"], now: ms(HOUR_MS), maxAge: MAX_AGE });
+    cache.open().commit({ saves: [], used: ["main:missing"], now: ms(10 * HOUR_MS), maxAge: MAX_AGE });
     expect(store.sets).toBe(sets);
   });
 
@@ -277,10 +376,10 @@ describe("SiteForecastCache", () => {
     const map = new Map<string, string>();
     const store = countingStore(map);
     const cache = createSiteForecastCache(store);
-    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0) });
+    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0), maxAge: MAX_AGE });
     const sets = store.sets;
 
-    cache.open().commit({ saves: [], used: ["main:a"], now: ms(HOUR_MS + 1) });
+    cache.open().commit({ saves: [], used: ["main:a"], now: ms(HOUR_MS + 1), maxAge: MAX_AGE });
     expect(store.sets).toBe(sets + 1);
     const entry = (JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, { usedAt: number }>)["main:a"];
     expect(entry?.usedAt).toBe(HOUR_MS + 1);
@@ -291,21 +390,20 @@ describe("SiteForecastCache", () => {
     const cache = createSiteForecastCache(mapStore(map));
     const first = cache.open();
     const second = cache.open();
-    first.commit({ saves: [save("main:a")], used: [], now: ms(1_000) });
-    second.commit({ saves: [save("main:b")], used: [], now: ms(2_000) });
+    first.commit({ saves: [save("main:a")], used: [], now: ms(1_000), maxAge: MAX_AGE });
+    second.commit({ saves: [save("main:b")], used: [], now: ms(2_000), maxAge: MAX_AGE });
     expect(storedKeys(map)).toEqual(["main:a", "main:b"]);
   });
 
   it("aSaveLeavesOtherSitesEntriesUntouched", () => {
     const map = new Map<string, string>();
     const cache = createSiteForecastCache(mapStore(map));
-    cache.open().commit({ saves: [save("main:a", 1_000), save("main:b", 2_000)], used: [], now: ms(0) });
-    const before = JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, unknown>;
+    cache.open().commit({ saves: [save("main:a", 1_000), save("main:b", 2_000)], used: [], now: ms(0), maxAge: MAX_AGE });
+    const before = stored(map);
 
-    cache.open().commit({ saves: [save("main:a", 9_000)], used: [], now: ms(60_000) });
-    const after = JSON.parse(map.get(SITE_CACHE_KEY)!) as Record<string, unknown>;
-    expect(after["main:b"]).toEqual(before["main:b"]);
-    expect(cache.open().get("main:a", launches)?.fetchedAt.epochMilliseconds).toBe(9_000);
+    cache.open().commit({ saves: [save("main:a", 9_000)], used: [], now: ms(60_000), maxAge: MAX_AGE });
+    expect(stored(map)["main:b"]).toEqual(before["main:b"]);
+    expect(cache.open().get("main:a", launches)?.models).toEqual(modelsFor("main:a", 9_000));
   });
 
   it("theLeastRecentlyUsedGoFirstAtTheCap", () => {
@@ -316,7 +414,7 @@ describe("SiteForecastCache", () => {
 
     // Using s0 makes s1 the least recently used.
     const cache = createSiteForecastCache(mapStore(map));
-    cache.open().commit({ saves: [save(mainKey("new"))], used: [mainKey("s0")], now: ms(100 * HOUR_MS) });
+    cache.open().commit({ saves: [save(mainKey("new"))], used: [mainKey("s0")], now: ms(100 * HOUR_MS), maxAge: MAX_AGE });
     const stored = storedKeys(map);
     expect(stored).toHaveLength(MAX_CACHED_SITES);
     expect(stored).toContain(mainKey("s0"));
@@ -331,7 +429,7 @@ describe("SiteForecastCache", () => {
     fill(map, [...mains, dayKey(date("2026-11-12"), "d0"), dayKey(date("2026-11-13"), "d1")]);
 
     const cache = createSiteForecastCache(mapStore(map));
-    cache.open().commit({ saves: [save(mainKey("x")), save(mainKey("y"))], used: [], now: ms(100 * HOUR_MS) });
+    cache.open().commit({ saves: [save(mainKey("x")), save(mainKey("y"))], used: [], now: ms(100 * HOUR_MS), maxAge: MAX_AGE });
     const stored = storedKeys(map);
     expect(stored).toHaveLength(MAX_CACHED_SITES);
     expect(stored.filter((k) => k.startsWith("day:"))).toEqual([]);
@@ -344,7 +442,7 @@ describe("SiteForecastCache", () => {
     const many = Array.from({ length: MAX_CACHED_SITES + 5 }, (_, i) => save(dayKey(date("2026-11-12"), `s${i}`)));
 
     const cache = createSiteForecastCache(mapStore(map));
-    cache.open().commit({ saves: many, used: [mainKey("used")], now: ms(100 * HOUR_MS) });
+    cache.open().commit({ saves: many, used: [mainKey("used")], now: ms(100 * HOUR_MS), maxAge: MAX_AGE });
     const stored = storedKeys(map);
     expect(stored).toHaveLength(MAX_CACHED_SITES + 6);
     expect(stored).toContain(mainKey("used"));
@@ -357,7 +455,7 @@ describe("SiteForecastCache", () => {
     fill(map, keys);
 
     const cache = createSiteForecastCache(mapStore(map));
-    cache.open().commit({ saves: [save(mainKey("s0"))], used: [mainKey("s0")], now: ms(100 * HOUR_MS) });
+    cache.open().commit({ saves: [save(mainKey("s0"))], used: [mainKey("s0")], now: ms(100 * HOUR_MS), maxAge: MAX_AGE });
     expect(storedKeys(map)).toHaveLength(MAX_CACHED_SITES);
   });
 
@@ -377,7 +475,7 @@ describe("SiteForecastCache", () => {
     };
 
     const cache = createSiteForecastCache(store);
-    cache.open().commit({ saves: [save("main:new")], used: ["main:kept"], now: ms(100 * HOUR_MS) });
+    cache.open().commit({ saves: [save("main:new")], used: ["main:kept"], now: ms(100 * HOUR_MS), maxAge: MAX_AGE });
     expect(calls).toBe(2);
     expect(storedKeys(map)).toEqual(["main:e2", "main:e3", "main:kept", "main:new"]);
     expect(warn).not.toHaveBeenCalled();
@@ -396,7 +494,7 @@ describe("SiteForecastCache", () => {
     };
     const cache = createSiteForecastCache(store);
     expect(() =>
-      cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0) }),
+      cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0), maxAge: MAX_AGE }),
     ).not.toThrow();
     expect(calls).toBe(2);
     expect(warn).toHaveBeenCalledOnce();
@@ -409,11 +507,12 @@ describe("SiteForecastCache", () => {
       ["will-it-fly/forecast-v2", "old sites"],
       ["will-it-fly/forecast-v3", "sites without zones"],
       ["will-it-fly/forecast-v4", "both models in each request"],
+      ["will-it-fly/forecast-v5", "one fetch time for every model"],
       ["willItFly.travel.v1", "settings"],
     ]);
     createSiteForecastCache(mapStore(map));
     expect([...map.keys()]).toEqual(["willItFly.travel.v1"]);
-    expect(SITE_CACHE_KEY).toBe("will-it-fly/forecast-v5");
+    expect(SITE_CACHE_KEY).toBe("will-it-fly/forecast-v6");
   });
 
   it("aStoreWhoseRemoveThrowsStillGivesACache", () => {
@@ -425,7 +524,7 @@ describe("SiteForecastCache", () => {
       },
     };
     const cache = createSiteForecastCache(store);
-    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0) });
+    cache.open().commit({ saves: [save("main:a")], used: [], now: ms(0), maxAge: MAX_AGE });
     expect(cache.open().get("main:a", launches)).toBeDefined();
   });
 });

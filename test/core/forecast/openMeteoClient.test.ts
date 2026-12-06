@@ -9,11 +9,11 @@ import {
   siteModels,
   surfaceRequestURL,
 } from "../../../src/core/forecast/openMeteoClient";
-import type { TransportResponse } from "../../../src/core/forecast/openMeteoClient";
+import type { FetchOptions, FetchedSite, TransportResponse } from "../../../src/core/forecast/openMeteoClient";
 import { rateLimitScope } from "../../../src/core/forecast/fetchFailure";
 import type { ForecastRaw, ModelRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
 import type { LaunchForecast, ModelHour } from "../../../src/core/forecast/models";
-import { MODEL_NAMES } from "../../../src/core/forecast/forecastModels";
+import { MODEL_NAMES, ringModel } from "../../../src/core/forecast/forecastModels";
 import type { ModelName } from "../../../src/core/forecast/forecastModels";
 import type { Launch } from "../../../src/core/sites/site";
 import { DENVER } from "../../../src/core/time";
@@ -81,6 +81,27 @@ function locationsBody(count: number): string {
 /** A one-point site's ECMWF bodies where only `surface` matters: `levels` and the ring have the same hour. */
 function oneModel(surface: string): ModelRaw {
   return { surface, levels: locationsBody(1), neighbors: locationsBody(5) };
+}
+
+/** Each site's request as a load sends it: every model that covers it, and their ring model. */
+function requestsFor(sites: readonly (readonly Launch[])[]) {
+  return sites.map((launches) => {
+    const models = siteModels(launches);
+    return { launches, models, ring: ringModel(models) };
+  });
+}
+
+/** `fetchForecasts` for every model covering each site, with each site's slice parsed as a load parses it. */
+async function fetchParsed(
+  sites: readonly (readonly Launch[])[],
+  options: FetchOptions,
+): Promise<{ forecasts: LaunchForecast[]; raw: ForecastRaw[]; noData: FetchedSite["noData"][] }> {
+  const fetched = await fetchForecasts(requestsFor(sites), options);
+  return {
+    forecasts: fetched.flatMap(({ raw, noData }, i) => parseSiteForecasts(raw, sites[i] ?? [], noData)),
+    raw: fetched.map(({ raw }) => raw),
+    noData: fetched.map(({ noData }) => noData),
+  };
 }
 
 /** Each recorded site's forecasts, from its slice. */
@@ -727,7 +748,7 @@ describe("OpenMeteoClient", () => {
   it("fetchRoundTripWithStubTransport", async () => {
     const requested: string[] = [];
     const transport = bodiesTransport(recordedBodies(), requested);
-    const result = await fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport });
+    const result = await fetchParsed(recordedSites, { dates: RECORDED_DATES, transport });
     expect(requested).toEqual(loadURLs);
     // The sites are in RRFS's area, so only RRFS's ring is asked for.
     expect(requested).not.toContain(recordedURLs.ecmwf.neighbors);
@@ -737,6 +758,34 @@ describe("OpenMeteoClient", () => {
     expect(zeroSign(result.forecasts)).toEqual(zeroSign(parsed()));
   });
 
+  it("eachSiteIsAskedOnlyForItsModelsAndItsRingOnlyWithItsRingModel", async () => {
+    // Glenwood asks for ECMWF alone (no ring), Crested Butte for RRFS with its ring, and Boulder for
+    // both with RRFS's ring, as a load does when only some of a site's models are stale.
+    const [glenwood, butte, boulder] = recordedSites as [Launch[], Launch[], Launch[]];
+    const requests = [
+      { launches: glenwood, models: ["ecmwf"], ring: undefined },
+      { launches: butte, models: ["rrfs"], ring: "rrfs" },
+      { launches: boulder, models: ["ecmwf", "rrfs"], ring: "rrfs" },
+    ] as const;
+    const join = (ids: readonly string[], model: ModelName, kind: keyof ModelRaw): string =>
+      JSON.stringify(ids.flatMap((id) => JSON.parse(fixtureSlice(id)[model]?.[kind] ?? "") as unknown[]));
+    const ecmwfURLs = requestURLs("ecmwf", [glenwood, boulder], RECORDED_DATES);
+    const rrfsURLs = requestURLs("rrfs", [butte, boulder], RECORDED_DATES);
+    const bodies = new Map([
+      [ecmwfURLs.surface, join([GLENWOOD, BOULDER], "ecmwf", "surface")],
+      [ecmwfURLs.levels, join([GLENWOOD, BOULDER], "ecmwf", "levels")],
+      ...KINDS.map((kind) => [rrfsURLs[kind], join([BUTTE, BOULDER], "rrfs", kind)] as const),
+    ]);
+    const requested: string[] = [];
+    const result = await fetchForecasts(requests, { dates: RECORDED_DATES, transport: bodiesTransport(bodies, requested) });
+    expect(requested).toEqual([ecmwfURLs.surface, ecmwfURLs.levels, ...KINDS.map((kind) => rrfsURLs[kind])]);
+    expect(result).toEqual([
+      { raw: { ecmwf: fixtureSlice(GLENWOOD).ecmwf }, noData: [] },
+      { raw: { rrfs: fixtureSlice(BUTTE).rrfs }, noData: [] },
+      { raw: fixtureSlice(BOULDER), noData: [] },
+    ]);
+  });
+
   it("aBatchOutsideRRFSsAreaSendsNoRRFSRequest", async () => {
     const requested: string[] = [];
     const bodies = new Map([
@@ -744,7 +793,7 @@ describe("OpenMeteoClient", () => {
       [outsideLevelsURL.trim(), RECORDED_OUTSIDE.levels],
       [outsideNeighborsURL.trim(), RECORDED_OUTSIDE.neighbors],
     ]);
-    const result = await fetchForecasts([outside()], { dates: RECORDED_DATES, transport: bodiesTransport(bodies, requested) });
+    const result = await fetchParsed([outside()], { dates: RECORDED_DATES, transport: bodiesTransport(bodies, requested) });
     expect(requested).toEqual([...bodies.keys()]);
     expect(result.raw).toEqual([fixtureSlice(outsideSite().id)]);
     expect(result.raw[0]).not.toHaveProperty("rrfs");
@@ -775,7 +824,7 @@ describe("OpenMeteoClient", () => {
       ...KINDS.map((kind) => [rrfsURLs[kind], glenwood.rrfs![kind]!] as const),
     ]);
     const requested: string[] = [];
-    const result = await fetchForecasts(sites, { dates: RECORDED_DATES, transport: bodiesTransport(bodies, requested) });
+    const result = await fetchParsed(sites, { dates: RECORDED_DATES, transport: bodiesTransport(bodies, requested) });
     expect(requested).toEqual([...KINDS.map((k) => ecmwfURLs[k]), ...KINDS.map((k) => rrfsURLs[k])]);
     expect(queryParam(rrfsURLs.surface, "latitude")).toBe("39.5428");
     expect((queryParam(rrfsURLs.neighbors, "latitude") ?? "").split(",")).toHaveLength(5);
@@ -799,7 +848,7 @@ describe("OpenMeteoClient", () => {
   it("anRRFSResponseForTheWrongNumberOfLocationsIsUnexpectedShape", async () => {
     const bodies = recordedBodies();
     bodies.set(recordedURLs.rrfs.surface, locationsBody(2));
-    const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: bodiesTransport(bodies) }));
+    const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport: bodiesTransport(bodies) }));
     expect(err.kind).toBe("unexpectedShape");
     expect(err.detail).toBe("expected 3 surface, 3 levels and 15 neighbor locations from rrfs, got 2, 3 and 15");
   });
@@ -810,7 +859,7 @@ describe("OpenMeteoClient", () => {
       requested.push(url);
       return Promise.resolve({ status: 500, body: "" });
     };
-    await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport, baseURL: "http://localhost:9/" }));
+    await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport, baseURL: "http://localhost:9/" }));
     expect(requested).toHaveLength(loadURLs.length);
     expect(requested.every((u) => u.startsWith("http://localhost:9/v1/forecast?"))).toBe(true);
   });
@@ -822,7 +871,7 @@ describe("OpenMeteoClient", () => {
         Promise.resolve(
           url === failing ? { status: 503, body: "busy" } : { status: 200, body: bodies.get(url) ?? "" },
         );
-      const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+      const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
       expect(err.status).toBe(503);
     }
   });
@@ -836,7 +885,7 @@ describe("OpenMeteoClient", () => {
           ? { status: 400, body: '{"error":true,"reason":"Cannot initialize WeatherVariable from invalid String value"}' }
           : { status: 200, body: bodies.get(url) ?? "" },
       );
-    const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+    const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
     expect(err.kind).toBe("api");
     expect(err.detail).toBe("Cannot initialize WeatherVariable from invalid String value");
   });
@@ -857,8 +906,11 @@ describe("OpenMeteoClient", () => {
     it("aDroppedSurfaceRequestLoadsWithECMWFOnly", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const transport = failing([recordedURLs.rrfs.surface], noData);
-      const result = await fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport });
+      const result = await fetchParsed(recordedSites, { dates: RECORDED_DATES, transport });
       expect(result.raw.every((slice) => !("rrfs" in slice))).toBe(true);
+      // Each site says RRFS had no data, and so does each of its forecasts.
+      expect(result.noData).toEqual([["rrfs"], ["rrfs"], ["rrfs"]]);
+      expect(result.forecasts.map((f) => f.noData)).toEqual([["rrfs"], ["rrfs"], ["rrfs"]]);
       expect(result.forecasts).toHaveLength(3);
       // RRFS was their ring model, so they have no ring: no ECMWF ring request follows.
       expect(result.forecasts.map((f) => [f.series.rrfs, f.ring])).toEqual([
@@ -871,7 +923,7 @@ describe("OpenMeteoClient", () => {
 
     it("allThreeRRFSRequestsWithNoDataLoadWithECMWFOnly", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const result = await fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: failing(allRRFS, noData) });
+      const result = await fetchParsed(recordedSites, { dates: RECORDED_DATES, transport: failing(allRRFS, noData) });
       expect(result.raw.every((slice) => !("rrfs" in slice))).toBe(true);
       expect(result.forecasts.every((f) => f.series.rrfs === undefined && f.ring === undefined)).toBe(true);
       expect(result.forecasts.every((f) => seriesOf(f, "ecmwf").length > 0)).toBe(true);
@@ -887,7 +939,7 @@ describe("OpenMeteoClient", () => {
               ? { status: 502, body: "" }
               : { status: 200, body: bodies.get(url) ?? "" },
         );
-      const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+      const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
       expect(err.status).toBe(502);
     });
 
@@ -901,7 +953,7 @@ describe("OpenMeteoClient", () => {
               ? { status: 502, body: "" }
               : { status: 200, body: bodies.get(url) ?? "" },
         );
-      const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+      const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
       expect(err.kind).toBe("http");
       expect(err.status).toBe(502);
     });
@@ -916,7 +968,7 @@ describe("OpenMeteoClient", () => {
               ? { status: 429, body: "{}" }
               : { status: 200, body: bodies.get(url) ?? "" },
         );
-      const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+      const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
       expect(err.status).toBe(429);
     });
   });
@@ -925,19 +977,19 @@ describe("OpenMeteoClient", () => {
     const bodies = recordedBodies();
     const transport: Transport = (url) =>
       Promise.resolve(url === recordedURLs.ecmwf.levels ? { status: 502, body: "" } : { status: 200, body: bodies.get(url) ?? "" });
-    const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+    const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
     expect(err.status).toBe(502);
   });
 
   it("fetchMapsHTTPAndAPIErrors", async () => {
     const server: Transport = () => Promise.resolve({ status: 503, body: "busy" });
-    const http = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: server }));
+    const http = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport: server }));
     expect(http.kind).toBe("http");
     expect(http.status).toBe(503);
 
     const api: Transport = () =>
       Promise.resolve({ status: 400, body: '{"error":true,"reason":"nope"}' });
-    const apiErr = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: api }));
+    const apiErr = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport: api }));
     expect(apiErr.kind).toBe("api");
     expect(apiErr.detail).toBe("nope");
   });
@@ -945,7 +997,7 @@ describe("OpenMeteoClient", () => {
   it("rateLimitWithErrorJSONIsHTTP429", async () => {
     const limited: Transport = () =>
       Promise.resolve({ status: 429, body: '{"error":true,"reason":"Too many requests"}' });
-    const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: limited }));
+    const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport: limited }));
     expect(err.kind).toBe("http");
     expect(err.status).toBe(429);
     expect(err.message).toContain("429");
@@ -962,7 +1014,7 @@ describe("OpenMeteoClient", () => {
     for (const [reason, scope] of cases) {
       const transport: Transport = () =>
         Promise.resolve({ status: 429, body: JSON.stringify({ error: true, reason }) });
-      const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+      const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
       expect(err.status).toBe(429);
       expect(err.detail).toBe(reason);
       expect(rateLimitScope(err)).toBe(scope);
@@ -971,7 +1023,7 @@ describe("OpenMeteoClient", () => {
 
   it("rateLimitWithoutAJSONBodyIsRequestFailedAndMinutely", async () => {
     const transport: Transport = () => Promise.resolve({ status: 429, body: "<html>slow down</html>" });
-    const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+    const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
     expect(err.status).toBe(429);
     expect(err.detail).toBe("request failed");
     expect(rateLimitScope(err)).toBe("minute");
@@ -986,7 +1038,7 @@ describe("OpenMeteoClient", () => {
       }
       return Promise.resolve({ status: 200, body: bodies.get(url) ?? "" });
     };
-    const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+    const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
     expect(err.status).toBe(429);
   });
 
@@ -997,7 +1049,7 @@ describe("OpenMeteoClient", () => {
       if (url === recordedURLs.rrfs.neighbors) return Promise.resolve({ status: 429, body: "" });
       return Promise.resolve({ status: 200, body: bodies.get(url) ?? "" });
     };
-    const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+    const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
     expect(err.status).toBe(429);
   });
 
@@ -1008,7 +1060,7 @@ describe("OpenMeteoClient", () => {
       if (url === recordedURLs.ecmwf.levels) return Promise.resolve({ status: 429, body: "" });
       return Promise.resolve({ status: 200, body: bodies.get(url) ?? "" });
     };
-    const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+    const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport }));
     expect(err.status).toBe(429);
   });
 
@@ -1019,7 +1071,7 @@ describe("OpenMeteoClient", () => {
       return Promise.resolve(status === undefined ? { status: 200, body: bodies.get(url) ?? "" } : { status, body: "" });
     };
     const order = async (failures: [string, number][]) =>
-      (await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: failing(new Map(failures)) }))).status;
+      (await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport: failing(new Map(failures)) }))).status;
     expect(await order([[recordedURLs.ecmwf.levels, 502], [recordedURLs.ecmwf.surface, 503]])).toBe(503);
     // ECMWF's requests come before RRFS's.
     expect(await order([[recordedURLs.rrfs.surface, 504], [recordedURLs.ecmwf.levels, 502]])).toBe(502);
@@ -1029,7 +1081,7 @@ describe("OpenMeteoClient", () => {
   it("errorJSONWithStatus200StillThrowsApi", async () => {
     const odd: Transport = () =>
       Promise.resolve({ status: 200, body: '{"error":true,"reason":"odd"}' });
-    const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: odd }));
+    const err = await rejection(fetchParsed(recordedSites, { dates: RECORDED_DATES, transport: odd }));
     expect(err.kind).toBe("api");
     expect(err.status).toBeUndefined();
   });
@@ -1136,7 +1188,7 @@ describe("OpenMeteoClient", () => {
           return KINDS.map((kind) => [urls[kind], raw[kind] ?? ""] as const);
         }),
       );
-      return fetchForecasts(sites, { dates: RECORDED_DATES, transport: bodiesTransport(bodies) });
+      return fetchParsed(sites, { dates: RECORDED_DATES, transport: bodiesTransport(bodies) });
     };
 
     it("eachLaunchGetsItsOwnPointAndItsSitesRing", async () => {

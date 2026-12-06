@@ -2,12 +2,18 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   OpenMeteoError,
   REQUEST_URLS,
-  fetchForecasts,
+  levelsRequestURL,
   neighborRequestURL,
   parseSiteForecasts,
   surfaceRequestURL,
 } from "../../../src/core/forecast/openMeteoClient";
-import type { ForecastRaw, ModelRaw, Transport, TransportResponse } from "../../../src/core/forecast/openMeteoClient";
+import type {
+  ForecastDates,
+  ForecastRaw,
+  ModelRaw,
+  Transport,
+  TransportResponse,
+} from "../../../src/core/forecast/openMeteoClient";
 import { LoadAbortedError, RateLimitHoldError } from "../../../src/core/forecast/fetchFailure";
 import type { LaunchForecast } from "../../../src/core/forecast/models";
 import {
@@ -16,7 +22,7 @@ import {
   dayKey,
   mainKey,
 } from "../../../src/core/forecast/siteForecastCache";
-import type { SiteForecastCache } from "../../../src/core/forecast/siteForecastCache";
+import type { CachedModels, SiteForecastCache } from "../../../src/core/forecast/siteForecastCache";
 import type { RemovableStore } from "../../../src/core/keyValueStore";
 import { evaluateForecast } from "../../../src/core/recommendation/evaluateLaunch";
 import { withDistances } from "../../../src/core/recommendation/ranker";
@@ -35,7 +41,7 @@ import { SCORING_DEFAULTS } from "../../../src/core/scoring/defaults";
 import { MODEL_NAMES } from "../../../src/core/forecast/forecastModels";
 import type { ReasonKind } from "../../../src/core/scoring/hourEvaluator";
 import type { ModelName } from "../../../src/core/forecast/forecastModels";
-import { byTime, formatDate, hourKey } from "../../../src/core/time";
+import { byTime, formatDate, hourKey, parseDate, todayIn } from "../../../src/core/time";
 import { windowLabel } from "../../../src/core/scoring/windowFinder";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import { FLYING_ONLY_KINDS, TEST_ZONE, kinds, mapStore, testSite } from "../../support/builders";
@@ -108,12 +114,8 @@ const recordedURLs = (): string[] =>
     return model === "rrfs" ? [surface, levels, neighbors] : [surface, levels];
   });
 /** The open sites' forecasts from the recorded bodies, as a load parses them. */
-async function recordedForecasts(): Promise<LaunchForecast[]> {
-  const { forecasts } = await fetchForecasts(openSiteLaunches(), {
-    transport: fixtureTransport().transport,
-    dates: RECORDED_DATES,
-  });
-  return forecasts;
+function recordedForecasts(): LaunchForecast[] {
+  return openSites().flatMap(({ id, launches }) => parseSiteForecasts(fixtureSlice(id), launches));
 }
 
 function site(id: string): Site {
@@ -230,7 +232,37 @@ function deps(stub: Stub, cache: SiteForecastCache, now = NOW, timeZone = TEST_Z
   };
 }
 
-/** Saves the recorded slices of these sites (every open one by default) under `key`. */
+/**
+ * The days a load at `at` asks for under `key`: a day entry's own day, or the main entry's today and
+ * tomorrow in the test zone.
+ */
+function datesFor(key: string, at: Temporal.Instant): ForecastDates {
+  const day = key.startsWith("day:") ? parseDate(key.split(":")[1] ?? "") : undefined;
+  if (day !== undefined) return { start: day, end: day };
+  const today = todayIn(at, TEST_ZONE);
+  return { start: today, end: today.add({ days: 1 }) };
+}
+
+/** Each model of `raw` as fetched at `at` for `dates`. */
+function modelsOf(raw: ForecastRaw, at: Temporal.Instant, dates: ForecastDates): CachedModels {
+  const models: CachedModels = {};
+  for (const model of MODEL_NAMES) {
+    const bodies = raw[model];
+    if (bodies !== undefined) models[model] = { fetchedAt: at, ...dates, raw: bodies };
+  }
+  return models;
+}
+
+/** Saves `models` for one site under `key`, with a commit at `at`. */
+function seedModels(cache: SiteForecastCache, id: string, models: CachedModels, at: number, key = mainKey(id)): void {
+  const saves = [{ key, launches: site(id).launches, models }];
+  cache.open().commit({ saves, used: [], now: ms(at), maxAge: SCORING_DEFAULTS.cacheMaxAgeMs });
+}
+
+/**
+ * Saves the recorded slices of these sites (every open one by default) under `key`, each model fetched
+ * at `fetchedAt` for the days a load then asks for.
+ */
 function seed(
   cache: SiteForecastCache,
   fetchedAt: number,
@@ -239,13 +271,32 @@ function seed(
   slice: (id: string) => ForecastRaw = fixtureSlice,
 ): void {
   const at = ms(fetchedAt);
-  const saves = ids.map((id) => ({ key: key(id), launches: site(id).launches, fetchedAt: at, raw: slice(id) }));
-  cache.open().commit({ saves, used: [], now: at });
+  const saves = ids.map((id) => ({
+    key: key(id),
+    launches: site(id).launches,
+    models: modelsOf(slice(id), at, datesFor(key(id), at)),
+  }));
+  cache.open().commit({ saves, used: [], now: at, maxAge: SCORING_DEFAULTS.cacheMaxAgeMs });
 }
 
-/** The cached entry's fetch time, if any. */
+/** The cached entry's models, if any. */
+function cachedModels(cache: SiteForecastCache, id: string, key: (id: string) => string = mainKey, launches = site(id).launches): CachedModels | undefined {
+  return cache.open().get(key(id), launches)?.models;
+}
+
+/** The cached entry's bodies, per model with data. */
+function cachedRaw(cache: SiteForecastCache, id: string, launches = site(id).launches): ForecastRaw {
+  const raw: ForecastRaw = {};
+  for (const [model, cached] of Object.entries(cachedModels(cache, id, mainKey, launches) ?? never())) {
+    if ("raw" in cached) raw[model as ModelName] = cached.raw;
+  }
+  return raw;
+}
+
+/** The cached entry's fetch time: its oldest model's, if it has any. */
 function cachedAt(cache: SiteForecastCache, id: string, key: (id: string) => string = mainKey): number | undefined {
-  return cache.open().get(key(id), site(id).launches)?.fetchedAt.epochMilliseconds;
+  const times = Object.values(cachedModels(cache, id, key) ?? {}).map((m) => m.fetchedAt.epochMilliseconds);
+  return times.length === 0 ? undefined : Math.min(...times);
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -371,10 +422,8 @@ describe("getRecommendations", () => {
   it("savesTheFetchedResponsesToTheCache", async () => {
     const cache = newCache();
     await getRecommendations(request(), deps(fixtureTransport(), cache));
-    for (const { id, launches } of openSites()) {
-      const entry = cache.open().get(mainKey(id), launches);
-      expect(entry?.raw).toEqual(fixtureSlice(id));
-      expect(entry?.fetchedAt.epochMilliseconds).toBe(NOW);
+    for (const { id } of openSites()) {
+      expect(cachedModels(cache, id)).toEqual(modelsOf(fixtureSlice(id), ms(NOW), RECORDED_DATES));
     }
     // The closed site is never cached.
     expect(cache.open().get(mainKey(COPPER), site(COPPER).launches)).toBeUndefined();
@@ -391,12 +440,13 @@ describe("getRecommendations", () => {
     const result = await getRecommendations(request(), deps({ transport, urls: fixture.urls }, cache));
     expect(result.fallback).toBeUndefined();
     for (const { id, launches } of openSites()) {
-      const entry = cache.open().get(mainKey(id), launches);
-      expect(entry).toBeDefined();
-      expect(entry?.raw).not.toHaveProperty("rrfs");
+      // RRFS's "no data" answer is cached too, so it isn't asked again until it is too old.
+      expect(cachedModels(cache, id)?.rrfs).toEqual({ fetchedAt: ms(NOW), ...RECORDED_DATES, noData: true });
+      const raw = cachedRaw(cache, id);
+      expect(raw).not.toHaveProperty("rrfs");
       // RRFS was the ring model, so the site has no ring, and no ECMWF ring request follows.
-      expect(entry?.raw.ecmwf).not.toHaveProperty("neighbors");
-      const forecasts = parseSiteForecasts(entry?.raw ?? never(), launches);
+      expect(raw.ecmwf).not.toHaveProperty("neighbors");
+      const forecasts = parseSiteForecasts(raw, launches);
       expect(forecasts.every((f) => f.series.rrfs === undefined && f.ring === undefined)).toBe(true);
     }
     // ECMWF's surface and levels only (the stub sees just the non-RRFS requests).
@@ -518,10 +568,9 @@ describe("getRecommendations", () => {
     const saves = openSites().map(({ id, launches }) => ({
       key: mainKey(id),
       launches: launches.map((l) => ({ ...l, elevationFt: l.elevationFt + 1 })),
-      fetchedAt: ms(NOW - MIN_MS),
-      raw: fixtureSlice(id),
+      models: modelsOf(fixtureSlice(id), ms(NOW - MIN_MS), RECORDED_DATES),
     }));
-    cache.open().commit({ saves, used: [], now: ms(NOW - MIN_MS) });
+    cache.open().commit({ saves, used: [], now: ms(NOW - MIN_MS), maxAge: SCORING_DEFAULTS.cacheMaxAgeMs });
     const stub = fixtureTransport();
     await getRecommendations(request(), deps(stub, cache));
     expect(stub.urls).toHaveLength(BATCH_REQUESTS);
@@ -945,6 +994,151 @@ describe("getRecommendations per site", () => {
   });
 });
 
+/**
+ * Saves each open site's recorded slice with each model fetched at its own time (epoch ms) for the
+ * recorded days, or as a "no data" answer. A model left out isn't saved.
+ */
+function seedEach(
+  cache: SiteForecastCache,
+  fetchedAt: Partial<Record<ModelName, number | { noData: number }>>,
+  slice: (id: string) => ForecastRaw = fixtureSlice,
+): void {
+  for (const { id } of openSites()) {
+    const models: CachedModels = {};
+    for (const model of MODEL_NAMES) {
+      const at = fetchedAt[model];
+      const bodies = slice(id)[model];
+      if (typeof at === "object") models[model] = { fetchedAt: ms(at.noData), ...RECORDED_DATES, noData: true };
+      else if (at !== undefined && bodies !== undefined) models[model] = { fetchedAt: ms(at), ...RECORDED_DATES, raw: bodies };
+    }
+    seedModels(cache, id, models, NOW - 3 * 60 * MIN_MS);
+  }
+}
+
+/** The open sites' requests for one model's kinds, as a load sends them. */
+function modelURLs(model: ModelName, kinds: readonly (keyof ModelRaw)[]): string[] {
+  const urls = requestURLs(model, openSiteLaunches(), RECORDED_DATES);
+  return kinds.map((kind) => urls[kind]);
+}
+
+/** Each open site's cached models' fetch times. */
+function cachedTimes(cache: SiteForecastCache): Partial<Record<ModelName, number>>[] {
+  return openSites().map(({ id }) =>
+    Object.fromEntries(Object.entries(cachedModels(cache, id) ?? {}).map(([m, c]) => [m, c.fetchedAt.epochMilliseconds])),
+  );
+}
+
+describe("getRecommendations per model", () => {
+  it("aSiteWithECMWFStaleAndRRFSFreshFetchesECMWFOnly", async () => {
+    const cache = newCache();
+    seedEach(cache, { ecmwf: NOW - 61 * MIN_MS, rrfs: NOW - 10 * MIN_MS });
+    const stub = fixtureTransport();
+    const result = await getRecommendations(request({ model: "rrfs" }), deps(stub, cache));
+    // ECMWF is no site's ring model, so it has no neighbor request.
+    expect(stub.urls).toEqual(modelURLs("ecmwf", ["surface", "levels"]));
+    // The oldest model a site uses dates its forecast.
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 10 * MIN_MS);
+    expect(result.fallback).toBeUndefined();
+    const launches = result.sites.flatMap((rec) => rec.launches);
+    expect(launches).toHaveLength(3);
+    expect(launches.every((l) => l.model === "rrfs" && l.check === "ecmwf" && l.daylight.length > 0)).toBe(true);
+    // The fetched model is merged into each entry beside the fresh one.
+    expect(cachedTimes(cache)).toEqual(openSites().map(() => ({ ecmwf: NOW, rrfs: NOW - 10 * MIN_MS })));
+  });
+
+  it("aSiteWithRRFSStaleFetchesRRFSWithItsRing", async () => {
+    const cache = newCache();
+    seedEach(cache, { ecmwf: NOW - 10 * MIN_MS, rrfs: NOW - 61 * MIN_MS });
+    const stub = fixtureTransport();
+    const result = await getRecommendations(request({ model: "rrfs" }), deps(stub, cache));
+    expect(stub.urls).toEqual(modelURLs("rrfs", KINDS));
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 10 * MIN_MS);
+    expect(cachedTimes(cache)).toEqual(openSites().map(() => ({ ecmwf: NOW - 10 * MIN_MS, rrfs: NOW })));
+    for (const { id } of openSites()) expect(cachedRaw(cache, id)).toEqual(fixtureSlice(id));
+  });
+
+  it("aFreshRingModelWithoutItsRingIsFetchedAgain", async () => {
+    const cache = newCache();
+    const noRing = (id: string): ForecastRaw => {
+      const { ecmwf, rrfs = never() } = fixtureSlice(id);
+      return { ecmwf: ecmwf ?? never(), rrfs: { surface: rrfs.surface, levels: rrfs.levels } };
+    };
+    seedEach(cache, { ecmwf: NOW - 10 * MIN_MS, rrfs: NOW - 10 * MIN_MS }, noRing);
+    const stub = fixtureTransport();
+    await getRecommendations(request({ model: "rrfs" }), deps(stub, cache));
+    expect(stub.urls).toEqual(modelURLs("rrfs", KINDS));
+  });
+
+  it("refreshRefetchesOnlyTheModelsPastTheRefreshInterval", async () => {
+    const cache = newCache();
+    seedEach(cache, { ecmwf: NOW - 2 * MIN_MS, rrfs: NOW - 10 * MIN_MS });
+    const stub = fixtureTransport();
+    const result = await getRecommendations(request({ forceRefresh: true }), deps(stub, cache));
+    expect(stub.urls).toEqual(modelURLs("rrfs", KINDS));
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 2 * MIN_MS);
+  });
+
+  it("aFreshEntryFetchedForOtherDaysIsRefetched", async () => {
+    // Fetched ten minutes ago, before midnight: the same main key, but yesterday and today. Its
+    // bodies even cover today, yet they are another fetch's days.
+    const cache = newCache();
+    const yesterday = { start: date("2026-11-06"), end: date("2026-11-07") };
+    for (const { id } of openSites()) {
+      seedModels(cache, id, modelsOf(fixtureSlice(id), ms(NOW - 10 * MIN_MS), yesterday), NOW - 10 * MIN_MS);
+    }
+    const stub = fixtureTransport();
+    const result = await getRecommendations(request(), deps(stub, cache));
+    expect(stub.urls.sort()).toEqual(recordedURLs().sort());
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW);
+    for (const { id } of openSites()) {
+      expect(cachedModels(cache, id)).toEqual(modelsOf(fixtureSlice(id), ms(NOW), RECORDED_DATES));
+    }
+  });
+
+  it("aNoDataMarkerIsntAskedAgainWithinTheMaxAgeAndIsAfter", async () => {
+    const cache = newCache();
+    seedEach(cache, { ecmwf: NOW - 10 * MIN_MS, rrfs: { noData: NOW - 50 * MIN_MS } });
+    const stub = fixtureTransport();
+    const result = await getRecommendations(request({ model: "rrfs" }), deps(stub, cache));
+    expect(stub.urls).toEqual([]);
+    const launches = result.sites.flatMap((rec) => rec.launches);
+    expect(launches).toHaveLength(3);
+    // RRFS had no data there, which counts as not covering the area.
+    expect(launches.every((l) => l.model === "ecmwf" && l.check === undefined && l.fellBack === "area")).toBe(true);
+
+    // Once the marker is too old, RRFS alone is asked again; ECMWF is still fresh.
+    const later = NOW + 15 * MIN_MS;
+    const again = await getRecommendations(request({ model: "rrfs" }), deps(stub, cache, later));
+    expect(stub.urls).toEqual(modelURLs("rrfs", KINDS));
+    expect(again.sites.flatMap((rec) => rec.launches).every((l) => l.model === "rrfs" && l.fellBack === undefined)).toBe(true);
+    expect(cachedTimes(cache)).toEqual(openSites().map(() => ({ ecmwf: NOW - 10 * MIN_MS, rrfs: later })));
+  });
+
+  it("aFailureUsesAStaleCopyOfTheMissingModel", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cache = newCache();
+    seedEach(cache, { ecmwf: NOW - 10 * MIN_MS, rrfs: NOW - 3 * 60 * MIN_MS });
+    const stub = throwingTransport();
+    const result = await getRecommendations(request({ model: "rrfs" }), deps(stub, cache));
+    expect(stub.urls.map((u) => new URL(u).searchParams.get("models"))).toEqual(KINDS.map(() => "ncep_rrfs_conus"));
+    expect(result.fallback).toBe("other");
+    expect(result.unloaded).toBeUndefined();
+    expect(result.fetchedAt.epochMilliseconds).toBe(NOW - 3 * 60 * MIN_MS);
+    expect(result.sites.flatMap((rec) => rec.launches).every((l) => l.model === "rrfs")).toBe(true);
+  });
+
+  it("aFailureLeavesASiteWithNoCopyOfAMissingModelUnloaded", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cache = newCache();
+    seedEach(cache, { ecmwf: NOW - 10 * MIN_MS });
+    seed(cache, NOW - 10 * MIN_MS, [GLENWOOD]);
+    const result = await getRecommendations(request(), deps(throwingTransport(), cache));
+    // Glenwood has both models fresh; the others have no RRFS at all.
+    expect(idsOf(result.sites)).toEqual([COPPER, GLENWOOD].sort());
+    expect(result.unloaded).toEqual({ siteIds: [BUTTE, BOULDER], kind: "other" });
+  });
+});
+
 const MINUTELY = "Minutely API request limit exceeded. Please try again in one minute.";
 const RATE_LIMITED: TransportResponse = { status: 429, body: JSON.stringify({ error: true, reason: MINUTELY }) };
 
@@ -1249,10 +1443,9 @@ describe("getRecommendations in batches", () => {
     const fillers = Array.from({ length: MAX_CACHED_SITES }, (_, i) => ({
       key: mainKey(`filler/${i}`),
       launches: site(BOULDER).launches,
-      fetchedAt: ms(NOW - MIN_MS),
-      raw: fixtureSlice(BOULDER),
+      models: modelsOf(fixtureSlice(BOULDER), ms(NOW - MIN_MS), RECORDED_DATES),
     }));
-    cache.open().commit({ saves: fillers, used: [], now: ms(NOW + MIN_MS) });
+    cache.open().commit({ saves: fillers, used: [], now: ms(NOW + MIN_MS), maxAge: SCORING_DEFAULTS.cacheMaxAgeMs });
     const stub = batchTransport(singles(...nearestFirst));
     await getRecommendations(request({ siteIds: nearestFirst }), { ...deps(stub, cache), batchSize: 1 });
     expect(nearestFirst.map((id) => cachedAt(cache, id))).toEqual([NOW, NOW, NOW]);
@@ -1295,16 +1488,16 @@ describe("getRecommendations for a site with several launches", () => {
     expect(evaluated.map((l) => l.launch.id)).toEqual([upper.id, lower.id]);
     expect(evaluated.every((l) => l.daylight.length > 0)).toBe(true);
 
-    const cached = cache.open().get(mainKey(BOULDER), twoLaunch.launches) ?? never();
+    const cached = cachedRaw(cache, BOULDER, twoLaunch.launches);
     for (const model of MODEL_NAMES) {
-      const bodies = cached.raw[model] ?? never();
+      const bodies = cached[model] ?? never();
       expect(JSON.parse(bodies.surface)).toHaveLength(1);
       expect(JSON.parse(bodies.levels)).toHaveLength(1);
     }
     // Only RRFS, the ring model, has the ring.
-    expect(JSON.parse(cached.raw.rrfs?.neighbors ?? never())).toHaveLength(5);
-    expect(cached.raw.ecmwf).not.toHaveProperty("neighbors");
-    const [a, b] = parseSiteForecasts(cached.raw, twoLaunch.launches);
+    expect(JSON.parse(cached.rrfs?.neighbors ?? never())).toHaveLength(5);
+    expect(cached.ecmwf).not.toHaveProperty("neighbors");
+    const [a, b] = parseSiteForecasts(cached, twoLaunch.launches);
     expect(a?.series.ecmwf).toEqual(b?.series.ecmwf);
     expect(a?.series.rrfs).toEqual(b?.series.rrfs);
     expect(a?.ring).toBe(b?.ring);
@@ -1331,7 +1524,7 @@ describe("getRecommendations with RRFS primary", () => {
   }
 
   it("evaluatesEveryLaunchWithRRFSOnTheRecordedForecast", async () => {
-    const forecasts = await recordedForecasts();
+    const forecasts = recordedForecasts();
     let windows = 0;
     let differsFromECMWF = false;
     for (const day of [date("2026-11-07"), date("2026-11-08")]) {
@@ -1443,9 +1636,9 @@ describe("getRecommendations outside RRFS's area", () => {
         expect(row.check).toBeUndefined();
       }
 
-      const cached = cache.open().get(mainKey(LOS_TANQUES), losTanques.launches) ?? never();
-      expect(cached.raw).not.toHaveProperty("rrfs");
-      const [forecast] = parseSiteForecasts(cached.raw, losTanques.launches);
+      const cached = cachedRaw(cache, LOS_TANQUES, losTanques.launches);
+      expect(cached).not.toHaveProperty("rrfs");
+      const [forecast] = parseSiteForecasts(cached, losTanques.launches);
       expect(forecast?.series.rrfs).toBeUndefined();
       expect(forecast?.ring?.model).toBe("ecmwf");
     }
@@ -1479,8 +1672,7 @@ describe("getRecommendations outside RRFS's area", () => {
     expect(sent).toContain(neighborURL("rrfs", [BOULDER, GLENWOOD]));
     // Each site's ring is its ring model's, sliced by its place among that model's ring sites.
     for (const [id, model] of [[BOULDER, "rrfs"], [LOS_TANQUES, "ecmwf"], [GLENWOOD, "rrfs"]] as const) {
-      const cached = cache.open().get(mainKey(id), launchesOf(id)) ?? never();
-      const [forecast] = parseSiteForecasts(cached.raw, launchesOf(id));
+      const [forecast] = parseSiteForecasts(cachedRaw(cache, id, launchesOf(id)), launchesOf(id));
       const [recorded] = parseSiteForecasts(fixtureSlice(id), launchesOf(id));
       expect(forecast?.ring?.model).toBe(model);
       expect(forecast?.ring).toEqual(recorded?.ring);
@@ -1497,14 +1689,14 @@ describe("getRecommendations outside RRFS's area", () => {
 
 describe("resolveTargetDay", () => {
   it("uses the first forecast that has daylight days", async () => {
-    const [a, b] = await recordedForecasts();
+    const [a, b] = recordedForecasts();
     if (a === undefined || b === undefined) never();
     expect(resolveTargetDay([{ ...a, days: [] }, b], ms(NOW), date("2026-11-07"))?.toString()).toBe("2026-11-07");
     expect(resolveTargetDay([{ ...a, days: [] }, { ...b, days: [] }], ms(NOW), date("2026-11-07"))).toBeUndefined();
   });
 
   it("reads each forecast's sunrise in that forecast's zone", async () => {
-    const [a, b] = await recordedForecasts();
+    const [a, b] = recordedForecasts();
     if (a === undefined || b === undefined) never();
     // The recorded sunrises are in the morning in Denver. In Auckland they fall a calendar day later,
     // so no forecast has a sunrise on Denver's today.
