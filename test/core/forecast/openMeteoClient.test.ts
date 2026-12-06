@@ -511,18 +511,24 @@ describe("OpenMeteoClient", () => {
     }
   });
 
-  it("rrfsInAnotherZoneOrWithOtherLevelsHoursIsUnexpectedShape", () => {
+  it("rrfsInAnotherZoneIsBuiltInEcmwfsZone", () => {
     const toLA = (locs: Record<string, unknown>[]) => {
       locs[0]!["timezone"] = "America/Los_Angeles";
+      locs[0]!["utc_offset_seconds"] = -28800;
     };
     const surface = editGlenwood("rrfs", "surface", toLA);
     const rrfs = surface.rrfs!;
     const levels = JSON.parse(rrfs.levels) as Record<string, unknown>[];
     toLA(levels);
     const otherZone = { ...surface, rrfs: { ...rrfs, levels: JSON.stringify(levels) } };
-    expect(shapeError(() => parseSiteForecasts(otherZone, recordedSites[0]!)).detail).toBe(
-      "rrfs point location 0 has a different time zone from ecmwf's",
-    );
+    const f = parseSiteForecasts(otherZone, recordedSites[0]!)[0]!;
+    const whole = parsed()[0]!;
+    expect(f.rrfs).toHaveLength(whole.rrfs.length);
+    expect(new Set(f.rrfs.map((h) => h.time.timeZoneId))).toEqual(new Set([DENVER]));
+    expect(f.rrfs.map((h) => h.time.epochMilliseconds)).toEqual(whole.rrfs.map((h) => h.time.epochMilliseconds));
+  });
+
+  it("rrfsWithOtherLevelsHoursIsUnexpectedShape", () => {
     const otherHours = editGlenwood("rrfs", "levels", (locs) => moveTimes(locs[0], 3600));
     expect(shapeError(() => parseSiteForecasts(otherHours, recordedSites[0]!)).detail).toBe(
       "rrfs point location 0 has different times in the surface and levels responses",

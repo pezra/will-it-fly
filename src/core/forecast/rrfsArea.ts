@@ -32,7 +32,8 @@ const ORIGIN = project(FIRST_CELL);
 /**
  * Whether Open-Meteo's `ncep_rrfs_conus` (RRFS) covers a point: inside the HRRR 3 km Lambert grid
  * (1799 by 1059 cells from 21.138123 N, 122.719528 W), less a 5-cell (15 km) inset at every edge.
- * Checked against Open-Meteo's answers for 16 places on 2026-12-05.
+ * Checked against Open-Meteo's answers on 2026-12-05 for the places in
+ * test/core/forecast/rrfsArea.test.ts.
  */
 export function inRrfsArea(coordinate: Coordinate): boolean {
   const { x, y } = project(coordinate);

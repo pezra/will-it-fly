@@ -192,7 +192,16 @@ export function evaluateLaunch(
   defaults: ScoringDefaults = SCORING_DEFAULTS,
 ): LaunchEvaluation {
   const daylightDay = daylightDayFor(forecast.days, day);
-  if (daylightDay === undefined) return { launch, model, fellBack: undefined, daylight: [], window: undefined };
+  if (daylightDay === undefined) {
+    const outOfArea = model === "rrfs" && !forecast.inRrfsArea;
+    return {
+      launch,
+      model: outOfArea ? "ecmwf" : model,
+      fellBack: outOfArea ? "area" : undefined,
+      daylight: [],
+      window: undefined,
+    };
+  }
   const fellBack = rrfsFallback(launch, forecast, daylightDay, now, model, defaults);
   const primary = fellBack === undefined ? model : "ecmwf";
   const evaluated = evaluateForecastIndexed(site, launch, forecast, primary, defaults);

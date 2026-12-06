@@ -339,6 +339,14 @@ describe("evaluateLaunch with RRFS primary", () => {
       expect(e.daylight.every((row) => row.check === undefined)).toBe(true);
     });
 
+    it("saysAreaEvenWhenTheForecastHasNoDayForTheRequestedDate", () => {
+      const noDays = forecast({ ecmwf: range(0, 11).map(hour), rrfs: [], days: [], inRrfsArea: false });
+      const e = evaluateLaunch(site, launch, noDays, key, t(0).toInstant(), "rrfs");
+      expect(e.model).toBe("ecmwf");
+      expect(e.fellBack).toBe("area");
+      expect(e.window).toBeUndefined();
+    });
+
     it("saysAreaEvenWithNoWindowHoursLeft", () => {
       const e = evaluateLaunch(site, launch, outside(), key, t(12).add({ minutes: 1 }).toInstant(), "rrfs");
       expect(e.fellBack).toBe("area");

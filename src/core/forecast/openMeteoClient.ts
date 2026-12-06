@@ -298,11 +298,8 @@ export async function fetchForecasts(
     }),
   );
 
-  const kept = units.filter((unit) => {
-    const noData = OPEN_METEO_MODELS[unit.model].mayLackData && isDroppable(unit);
-    if (noData) console.warn(`Open-Meteo has no ${unit.model.toUpperCase()} data for ${unit.sites.length} site(s); using ECMWF only`);
-    return !noData;
-  });
+  const dropped = units.filter((unit) => OPEN_METEO_MODELS[unit.model].mayLackData && isDroppable(unit));
+  const kept = units.filter((unit) => !dropped.includes(unit));
   const reasons = kept.flatMap(rejections);
   if (reasons.length > 0) {
     throw (
@@ -310,6 +307,10 @@ export async function fetchForecasts(
       reasons.find((reason) => !isNoData(reason)) ??
       reasons[0]
     );
+  }
+
+  for (const unit of dropped) {
+    console.warn(`Open-Meteo has no ${unit.model.toUpperCase()} data for ${unit.sites.length} site(s); using ECMWF only`);
   }
 
   const slices = new Map<ModelName, Map<number, ModelLocations>>();
@@ -345,12 +346,16 @@ async function fetchUnit(
   dates: ForecastDates,
   baseURL: string,
 ): Promise<ModelUnit> {
-  const send = (build: typeof surfaceRequestURL) => load(transport, build(model, sites, dates, baseURL));
-  const [surface, levels, neighbors] = await Promise.allSettled([
-    send(surfaceRequestURL),
-    send(levelsRequestURL),
-    send(neighborRequestURL),
-  ]);
+  const settled = await Promise.allSettled(
+    REQUEST_URLS.map(([, build]) => load(transport, build(model, sites, dates, baseURL))),
+  );
+  const results: Partial<Record<RequestKind, PromiseSettledResult<string>>> = {};
+  REQUEST_URLS.forEach(([kind], i) => {
+    const result = settled[i];
+    if (result !== undefined) results[kind] = result;
+  });
+  const { surface, levels, neighbors } = results;
+  if (surface === undefined || levels === undefined || neighbors === undefined) throw new Error("a request kind was not sent");
   return { model, indexes, sites, results: { surface, levels, neighbors } };
 }
 
@@ -545,7 +550,13 @@ interface PointForecast {
 }
 
 /** `model`'s series at point `p` of a site, on `shared` when its hours are the same. */
-function pointForecast(model: ModelName, locs: ModelLocations, p: number, shared: Axis | undefined): PointForecast {
+function pointForecast(
+  model: ModelName,
+  locs: ModelLocations,
+  p: number,
+  shared: Axis | undefined,
+  zoneOverride?: TimeZone,
+): PointForecast {
   const where = `${model} point location ${p}`;
   const surfaceLoc = toLocation(locs.surface[p], `${model} surface location ${p}`);
   const levelLoc = toLocation(locs.levels[p], `${model} levels location ${p}`);
@@ -565,7 +576,7 @@ function pointForecast(model: ModelName, locs: ModelLocations, p: number, shared
   if (levelLoc.timeZone !== timeZone) {
     throw shape(`${where} has different time zones in the surface and levels responses`);
   }
-  const axis = axisFor(shared, times, timeZone);
+  const axis = axisFor(shared, times, zoneOverride ?? timeZone);
   return {
     axis,
     hours: axis.times.map((time, i) => modelHour(time, i, surface, levelSeries)),
@@ -592,7 +603,8 @@ function ringWinds(model: ModelName, neighbors: readonly unknown[], site: Axis):
  * The site's times are built once, from ECMWF's first point's hours in that point's zone, and every
  * series of the site with the same hours (its other points, RRFS's and the rings) shares those
  * `ZonedDateTime`s. A series with other hours, as across a zone line, gets its own, and is joined by
- * time as before. An RRFS point must be in its ECMWF point's zone.
+ * time as before. An RRFS point's hours are in its ECMWF point's zone, whatever zone its own cell
+ * reports: the unix times are instants, and the two models' cells can fall either side of a zone line.
  */
 export function parseSiteForecasts(raw: ForecastRaw, launches: readonly Launch[]): LaunchForecast[] {
   const rrfs = raw.rrfs === undefined ? undefined : modelLocations(raw.rrfs);
@@ -611,11 +623,7 @@ function siteForecasts(
   const first = pointForecast("ecmwf", ecmwf, 0, undefined);
   const siteAxis = first.axis;
   const ecmwfPoints = [first, ...points.slice(1).map((_, p) => pointForecast("ecmwf", ecmwf, p + 1, siteAxis))];
-  const rrfsPoints = rrfs === undefined ? undefined : ecmwfPoints.map(({ axis }, p) => {
-    const point = pointForecast("rrfs", rrfs, p, axis);
-    if (point.axis.zone !== axis.zone) throw shape(`rrfs point location ${p} has a different time zone from ecmwf's`);
-    return point;
-  });
+  const rrfsPoints = rrfs === undefined ? undefined : ecmwfPoints.map(({ axis }, p) => pointForecast("rrfs", rrfs, p, axis, axis.zone));
 
   const [ecmwfCenter = [], ...ecmwfRing] = ringWinds("ecmwf", ecmwf.neighbors, siteAxis);
   const [rrfsCenter = [], ...rrfsRing] = rrfs === undefined ? [] : ringWinds("rrfs", rrfs.neighbors, siteAxis);
