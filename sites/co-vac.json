@@ -1,0 +1,508 @@
+{
+  "sites": [
+    {
+      "id": "appi/roldanillo-los-tanques",
+      "name": "Roldanillo - Los Tanques",
+      "sourceURL": "https://flyappi.org/flysite/1487/",
+      "notes": "Rules: helmet, reserve, radio, license and a wing suited to your level. The Pacific wind can reach the area from 11:00 but usually arrives around 13:00, making launching hard and flying unsafe. Launch takes more than 10 wings on grass, with a toilet; it's up a steep stair from the road, and locals often offer to carry gear up for a small fee. Landing at 'la pista' or in Roldanillo town.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. The Roldanillo flyzone (APPI-verified) lists only this takeoff; APPI's other Roldanillo takeoffs are separate sites. Terrain faces 161 (also 90), within the rose. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/roldanillo-los-tanques/main",
+          "name": "Los Tanques",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.4763, "longitude": -76.1535 },
+          "elevationFt": 5702,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks NE, E, SE (none marked as best), used as ok 45-135",
+          "directions": {
+            "ok": [ { "from": 45, "to": 135 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "'la pista'", "latitude": 4.4137, "longitude": -76.1236 }, { "name": "Roldanillo - pueblo", "latitude": 4.4124, "longitude": -76.1495 } ]
+    },
+    {
+      "id": "appi/roldanillo-el-pico",
+      "name": "Roldanillo - El Pico",
+      "sourceURL": "https://flyappi.org/flyzone/1493/",
+      "notes": "The site most flown by local pilots, a few kilometers from Roldanillo on the road to La Tulia. A strong tailwind sets in at some point in the early afternoon. Access: on weekends and in high season pilots arrange jeeps to launch; otherwise take the La Tulia jeep from the terminal on the main square (every 40 minutes), get off at the trail and walk about 15 minutes up. Aguapanelas has room for many wings and was the competition launch for the 2017 PWC Superfinal. Rules: helmet, sound gear, radio and phone. Cloudbase Colombia has local information.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. APPI's El Pico flyzone holds both takeoffs, about 800 m apart, and El Pico is first because the flyzone is named for it. Aguapanelas has no orientation on APPI, so its direction is the terrain's (an estimate). El Pico's terrain face is 32, within the rose. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/roldanillo-el-pico/el-pico",
+          "name": "El Pico",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.4067, "longitude": -76.2034 },
+          "elevationFt": 5984,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks NE, E, SE (none marked as best), used as ok 45-135",
+          "directions": {
+            "ok": [ { "from": 45, "to": 135 } ],
+            "ideal": []
+          }
+        },
+        {
+          "id": "appi/roldanillo-el-pico/aguapanelas",
+          "name": "Aguapanelas",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.4052, "longitude": -76.2104 },
+          "elevationFt": 6122,
+          "elevationSource": "open-meteo",
+          "directionsSource": "terrain: APPI gives no orientation; contours drop to the ESE-SE, script face 130 (also 60), ok 130 +/-45, ideal 130 +/-15",
+          "directions": {
+            "ok": [ { "from": 85, "to": 175 } ],
+            "ideal": [ { "from": 115, "to": 145 } ]
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Roldanillo - El Pico", "latitude": 4.4062, "longitude": -76.1536 }, { "name": "'la Pista'", "latitude": 4.4126, "longitude": -76.1242 } ]
+    },
+    {
+      "id": "appi/roldanillo-aguapanela",
+      "name": "Roldanillo - Aguapanela",
+      "sourceURL": "https://flyappi.org/take_off/8517/",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. This takeoff belongs to no flyzone and has no description. It is about 1.1 km from El Pico's Aguapanelas takeoff; Peter Williams (2026-12-03) confirmed it is a launch of its own. The terrain at the pin faces 96, dropping most to the E and SE and little to the S and SW, so only the SE part of the rose agrees with it; the rose was kept as the source. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/roldanillo-aguapanela/main",
+          "name": "Aguapanela",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.3956, "longitude": -76.2132 },
+          "elevationFt": 6102,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks SE, S, SW (none marked as best), used as ok 135-225",
+          "directions": {
+            "ok": [ { "from": 135, "to": 225 } ],
+            "ideal": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "appi/roldanillo-el-trebol",
+      "name": "Roldanillo - El Trébol",
+      "sourceURL": "https://flyappi.org/take_off/8518/",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. This takeoff belongs to no flyzone and has no description. Terrain faces 72 (also 0). The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/roldanillo-el-trebol/main",
+          "name": "El Trébol",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.4074, "longitude": -76.1951 },
+          "elevationFt": 5449,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks E, SE (none marked as best), used as ok 90-135",
+          "directions": {
+            "ok": [ { "from": 90, "to": 135 } ],
+            "ideal": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "appi/roldanillo-el-torre",
+      "name": "Roldanillo - El Torre",
+      "sourceURL": "https://flyappi.org/take_off/8516/",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. This takeoff belongs to no flyzone and has no description. APPI's rose marks S and SW, but the ground rises in those directions at the pin, which is low (about 3500 ft) and faces 57 on the terrain. Peter Williams (2026-12-03) confirmed the position and gave the direction as WNW-ESE; that arc is half the circle either way, and it is taken through north, where the terrain drops. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/roldanillo-el-torre/main",
+          "name": "El Torre",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.3952, "longitude": -76.1784 },
+          "elevationFt": 3520,
+          "elevationSource": "open-meteo",
+          "directionsSource": "Peter Williams (2026-12-03): ok WNW-ESE, through north (292.5-112.5); APPI's rose marks S, SW",
+          "directions": {
+            "ok": [ { "from": 292.5, "to": 112.5 } ],
+            "ideal": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "appi/la-union",
+      "name": "La Union",
+      "sourceURL": "https://flyappi.org/flyzone/1494/",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. APPI has no description beyond an import from Leonardo. Terrain faces 173 (also 10). The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/la-union/main",
+          "name": "La Union",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.5653, "longitude": -76.1017 },
+          "elevationFt": 4911,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks SE, S (none marked as best), used as ok 135-180",
+          "directions": {
+            "ok": [ { "from": 135, "to": 180 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "La Union", "latitude": 4.5489, "longitude": -76.0953 } ]
+    },
+    {
+      "id": "appi/piedechinche-south-face",
+      "name": "Piedechinche South Face",
+      "sourceURL": "https://flyappi.org/flyzone/1477/",
+      "notes": "Mostly used by hang gliders. Access by 4WD on a dirt road, about an hour from the LZ. Airspace (Pal Takats's airspace page, which APPI links to): fly only inside the 'Zona Parapente' areas, which top out at 1370, 2290 or 3200 m AMSL depending on the sector; leaving them puts you in TMA Cali, TMA Pereira, the Cartago/Pereira CTR or the SKE/SKR training and military areas. TMA Cali and TMA Pereira are missing from Naviter and FlyXC airspace files; XCTrack (Colombia) and airspace.xcontest.org have them. SKR5 Norte near Buga is closed to paragliders. Stay away from the anti-narcotics base at the southeast corner of Tuluá and stay east of the highway there.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo and the limits are the default. Terrain faces 255, within the rose. The P2 rating is Peter Williams's (2026-12-03). The XC note is Peter Williams's (2026-12-03).",
+      "rating": "P2",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/piedechinche-south-face/main",
+          "name": "Piedechinche South Face",
+          "kind": "foot",
+          "coordinate": { "latitude": 3.6466, "longitude": -76.1697 },
+          "elevationFt": 6752,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks SW, W, NW (none marked as best), used as ok 225-315",
+          "directions": {
+            "ok": [ { "from": 225, "to": 315 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Piedechinche South face", "latitude": 3.6236, "longitude": -76.195 } ]
+    },
+    {
+      "id": "appi/piedechinche-seven",
+      "name": "Piedechinche 'Seven' N°7",
+      "sourceURL": "https://flyappi.org/flyzone/1523/",
+      "notes": "The main launch at Piedechinche: large and grassy, with a bar on weekends. The last part of the road is 4WD only. Maximum altitude 2400 m. Airspace (Pal Takats's airspace page, which APPI links to): fly only inside the 'Zona Parapente' areas, which top out at 1370, 2290 or 3200 m AMSL depending on the sector; leaving them puts you in TMA Cali, TMA Pereira, the Cartago/Pereira CTR or the SKE/SKR training and military areas. TMA Cali and TMA Pereira are missing from Naviter and FlyXC airspace files; XCTrack (Colombia) and airspace.xcontest.org have them. SKR5 Norte near Buga is closed to paragliders. Stay away from the anti-narcotics base at the southeast corner of Tuluá and stay east of the highway there.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo and the limits are the default. Terrain faces 214 (also 320). The P2 rating is Peter Williams's (2026-12-03). The XC note is Peter Williams's (2026-12-03).",
+      "rating": "P2",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/piedechinche-seven/main",
+          "name": "Seven",
+          "kind": "foot",
+          "coordinate": { "latitude": 3.6359, "longitude": -76.1773 },
+          "elevationFt": 5794,
+          "elevationSource": "open-meteo",
+          "directionsSource": "facing: APPI wind rose marks only W, used as the facing, ok 270 +/-45",
+          "directions": {
+            "ok": [ { "from": 225, "to": 315 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Piedechinche", "latitude": 3.6238, "longitude": -76.1951 } ]
+    },
+    {
+      "id": "appi/destino-aventura",
+      "name": "Destino Aventura",
+      "sourceURL": "https://flyappi.org/take_off/8525/",
+      "notes": "Airspace (Pal Takats's airspace page, which APPI links to): fly only inside the 'Zona Parapente' areas, which top out at 1370, 2290 or 3200 m AMSL depending on the sector; leaving them puts you in TMA Cali, TMA Pereira, the Cartago/Pereira CTR or the SKE/SKR training and military areas. TMA Cali and TMA Pereira are missing from Naviter and FlyXC airspace files; XCTrack (Colombia) and airspace.xcontest.org have them. SKR5 Norte near Buga is closed to paragliders. Stay away from the anti-narcotics base at the southeast corner of Tuluá and stay east of the highway there.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. This takeoff belongs to no flyzone. It is about 350 m from Piedechinche 'Seven' and may share its access. Terrain faces 229 (also 300). The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/destino-aventura/main",
+          "name": "Destino Aventura",
+          "kind": "foot",
+          "coordinate": { "latitude": 3.6326, "longitude": -76.1769 },
+          "elevationFt": 5696,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks SW, W, NW (none marked as best), used as ok 225-315",
+          "directions": {
+            "ok": [ { "from": 225, "to": 315 } ],
+            "ideal": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "appi/bello-horizonte",
+      "name": "Bello Horizonte",
+      "sourceURL": "https://flyappi.org/flyzone/1486/",
+      "notes": "Register at launch and pay a daily fee. Access by jeep from the 'Dedalos' LZ. A grass launch for 5-8 wings at a time; mind the public structures on the right. Also used for winch towing. Forecast: windfinder.com/forecast/piedechinche. Airspace (Pal Takats's airspace page, which APPI links to): fly only inside the 'Zona Parapente' areas, which top out at 1370, 2290 or 3200 m AMSL depending on the sector; leaving them puts you in TMA Cali, TMA Pereira, the Cartago/Pereira CTR or the SKE/SKR training and military areas. TMA Cali and TMA Pereira are missing from Naviter and FlyXC airspace files; XCTrack (Colombia) and airspace.xcontest.org have them. SKR5 Norte near Buga is closed to paragliders. Stay away from the anti-narcotics base at the southeast corner of Tuluá and stay east of the highway there.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. Terrain faces 293, within the rose. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/bello-horizonte/main",
+          "name": "Bello Horizonte",
+          "kind": "foot",
+          "coordinate": { "latitude": 3.621, "longitude": -76.1685 },
+          "elevationFt": 5938,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks SW, W, NW, N (none marked as best), used as ok 225-0",
+          "directions": {
+            "ok": [ { "from": 225, "to": 0 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Bello Horizonte", "latitude": 3.6238, "longitude": -76.1947 } ]
+    },
+    {
+      "id": "appi/barlovento",
+      "name": "Barlovento",
+      "sourceURL": "https://flyappi.org/flyzone/1529/",
+      "notes": "Barlovento Buitrera: a large grass launch with top landing possible. Good thermals all day, but only when the flats and foothills get sun. Access: from Palmira toward Pradera, then the Aguaclara mountain road to Acuarela del Sol; 4x4 required. Theft is possible when packing up, especially around Palmira. Ask local pilots for site information.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. Terrain faces 313, within the rose. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/barlovento/main",
+          "name": "Barlovento",
+          "kind": "foot",
+          "coordinate": { "latitude": 3.4706, "longitude": -76.1828 },
+          "elevationFt": 6293,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks SW, W, NW, N (none marked as best), used as ok 225-0",
+          "directions": {
+            "ok": [ { "from": 225, "to": 0 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Acuarela del Sol", "latitude": 3.4853, "longitude": -76.2159 } ]
+    },
+    {
+      "id": "appi/florida",
+      "name": "Florida",
+      "sourceURL": "https://flyappi.org/flyzone/1519/",
+      "notes": "Large grass launch with top landing possible; a daily fee is charged. Good thermals all day, but only when the flats and foothills get sun. Access: from Florida take the only mountain road east toward La Diana; the last part needs 4WD, and low range when wet. Theft is possible when packing up, especially around Pedrera to the north. Bail-out LZ below launch.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. Terrain faces 309, within the rose. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/florida/main",
+          "name": "Florida",
+          "kind": "foot",
+          "coordinate": { "latitude": 3.3273, "longitude": -76.1829 },
+          "elevationFt": 5909,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks SW, W, NW (none marked as best), used as ok 225-315",
+          "directions": {
+            "ok": [ { "from": 225, "to": 315 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Florida", "latitude": 3.3252, "longitude": -76.225 }, { "name": "Bail-out LZ", "latitude": 3.3233, "longitude": -76.205 } ]
+    },
+    {
+      "id": "appi/golondrinas",
+      "name": "Golondrinas",
+      "sourceURL": "https://flyappi.org/flyzone/1479/",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. APPI has no description. Terrain faces 47. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/golondrinas/main",
+          "name": "Golondrinas",
+          "kind": "foot",
+          "coordinate": { "latitude": 3.4956, "longitude": -76.5424 },
+          "elevationFt": 4774,
+          "elevationSource": "open-meteo",
+          "directionsSource": "facing: APPI wind rose marks only E, used as the facing, ok 90 +/-45",
+          "directions": {
+            "ok": [ { "from": 45, "to": 135 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Golondrinas", "latitude": 3.4894, "longitude": -76.522 } ]
+    },
+    {
+      "id": "appi/calima",
+      "name": "Calima",
+      "sourceURL": "https://flyappi.org/flyzone/1500/",
+      "notes": "Above Lake Calima, with quick access from the north side of the lake through the Calima Darién park. A large, clean launch on a hill over 500 m high. Best flying is in the morning. Fedeaéreos flight rules apply.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. Terrain faces 157, within the rose.",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "launches": [
+        {
+          "id": "appi/calima/main",
+          "name": "Calima",
+          "kind": "foot",
+          "coordinate": { "latitude": 3.9247, "longitude": -76.517 },
+          "elevationFt": 6795,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks E, SE (none marked as best), used as ok 90-135",
+          "directions": {
+            "ok": [ { "from": 90, "to": 135 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Calima", "latitude": 3.9115, "longitude": -76.4887 } ]
+    },
+    {
+      "id": "appi/cerro-azul",
+      "name": "Cerro Azul",
+      "sourceURL": "https://flyappi.org/flyzone/1550/",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. APPI has no description or orientation, so the direction is the terrain's (an estimate). The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/cerro-azul/main",
+          "name": "Cerro Azul",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.2896, "longitude": -76.266 },
+          "elevationFt": 5797,
+          "elevationSource": "open-meteo",
+          "directionsSource": "terrain: APPI gives no orientation; contours drop to the ESE, script face 113, ok 112.5 +/-45, ideal 112.5 +/-15",
+          "directions": {
+            "ok": [ { "from": 67.5, "to": 157.5 } ],
+            "ideal": [ { "from": 97.5, "to": 127.5 } ]
+          }
+        }
+      ],
+      "landingZones": [ { "name": "huazano", "latitude": 4.2441, "longitude": -76.2497 } ]
+    },
+    {
+      "id": "appi/villa-maria-reserve",
+      "name": "Villa Maria Reserve",
+      "sourceURL": "https://flyappi.org/take_off/8497/",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. This takeoff belongs to no flyzone and APPI says only that it came from Leonardo. It has no orientation, so the direction is the terrain's (an estimate). The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/villa-maria-reserve/main",
+          "name": "Villa Maria Reserve",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.0674, "longitude": -76.0956 },
+          "elevationFt": 5187,
+          "elevationSource": "open-meteo",
+          "directionsSource": "terrain: APPI gives no orientation; contours drop to the WSW, script face 242, ok 240 +/-45, ideal 240 +/-15",
+          "directions": {
+            "ok": [ { "from": 195, "to": 285 } ],
+            "ideal": [ { "from": 225, "to": 255 } ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "appi/villa-luca",
+      "name": "Villa Luca, Ansermanuevo",
+      "sourceURL": "https://flyappi.org/flyzone/1537/",
+      "notes": "Launch is beside the road, up the stairs near the kiosk; reach it by jeep from the Zero Gravity LZ. Ask for Cosi, or for 'el ratón' (Parapente Risaralda) about the rules. Late flights are possible, and the Pacific wind sometimes doesn't show up at all.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. Terrain faces 126; the ground rises to the SW of the pin, so the SW end of the rose may not work. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/villa-luca/main",
+          "name": "Villa Luca",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.8066, "longitude": -76.0123 },
+          "elevationFt": 4541,
+          "elevationSource": "open-meteo",
+          "directionsSource": "APPI wind rose marks SE, S, SW (none marked as best), used as ok 135-225",
+          "directions": {
+            "ok": [ { "from": 135, "to": 225 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Zero gravity", "latitude": 4.8015, "longitude": -75.995 } ]
+    },
+    {
+      "id": "appi/wayra",
+      "name": "Wayra, Ansermanuevo",
+      "sourceURL": "https://flyappi.org/flyzone/1478/",
+      "notes": "An easy grass launch in a fenced field with a house. Go with local pilots, or take a jeep from the main square, which leaves you a steep 5-minute walk below launch. Local pilots mostly fly on weekends. Ansermanuevo is reached by bus via Cartago (15 km east), or directly from Cali.",
+      "curationNotes": "From APPI's flysite pages, whose takeoffs and flyzones APPI imported from XContest and marks unverified. APPI gives no elevation, limits or rating: elevation is from Open-Meteo, the limits are the default, and the site is Unrated. Terrain faces 106 (also 190). APPI's accommodation contacts from 2012 were left out. The XC note is Peter Williams's (2026-12-03).",
+      "rating": "Unrated",
+      "status": { "state": "open" },
+      "limits": { "minMph": 0, "maxMph": 15, "gustFactorMph": 5 },
+      "limitsSource": "default",
+      "xc": {"notes": "Peter Williams (2026-12-03): all the sites in and along the Cauca valley are XC sites."},
+      "launches": [
+        {
+          "id": "appi/wayra/main",
+          "name": "Wayra",
+          "kind": "foot",
+          "coordinate": { "latitude": 4.8139, "longitude": -76.0063 },
+          "elevationFt": 4839,
+          "elevationSource": "open-meteo",
+          "directionsSource": "facing: APPI wind rose marks only SE, used as the facing, ok 135 +/-45",
+          "directions": {
+            "ok": [ { "from": 90, "to": 180 } ],
+            "ideal": []
+          }
+        }
+      ],
+      "landingZones": [ { "name": "Wayra, Ansermanuevo", "latitude": 4.801, "longitude": -75.9911 }, { "name": "Zero gravity", "latitude": 4.8014, "longitude": -75.9932 } ]
+    }
+  ]
+}

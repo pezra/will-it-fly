@@ -3,6 +3,7 @@
     { "id": "rmhpa", "name": "RMHPA", "url": "https://www.rmhpa.org/" },
     { "id": "pawnee", "name": "pawneeparagliding.com", "url": "https://pawneeparagliding.com/" },
     { "id": "bhgc", "name": "BHGC", "url": "https://www.bhgc.org/" },
+    { "id": "appi", "name": "APPI", "url": "https://flyappi.org/" },
     { "id": "manual", "name": "Peter Williams", "url": "https://github.com/pezra/will-it-fly" }
   ]
 }
