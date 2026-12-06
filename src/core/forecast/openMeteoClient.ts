@@ -255,9 +255,12 @@ export interface FetchOptions {
  * for the sites that model is fetched for (see `siteModels`), all at once, and cuts the responses into
  * one slice per site. The forecasts are as `parseSiteForecasts` reads the slices.
  *
+ * An RRFS batch whose failures are all "No data is available" (Open-Meteo has no RRFS for that
+ * location) is dropped: its sites load with ECMWF only, as sites outside RRFS's area do.
+ *
  * Every request settles before this fails. If any got a 429 that's the error thrown, because the
  * 429 decides the hold, however the others failed. Otherwise the first failure in request order
- * (ECMWF's surface, levels and neighbors, then RRFS's) is thrown.
+ * (ECMWF's surface, levels and neighbors, then RRFS's) is thrown, a "no data" answer last.
  */
 export async function fetchForecasts(
   sites: readonly (readonly Launch[])[],
@@ -266,24 +269,36 @@ export async function fetchForecasts(
   const baseURL = options.baseURL ?? DEFAULT_BASE_URL;
   const models = sites.map(siteModels);
   // Each model's sites, as indexes into `sites`, for the models with any.
-  const batches = REQUEST_ORDER.flatMap((model) => {
+  const allBatches = REQUEST_ORDER.flatMap((model) => {
     const indexes = sites.flatMap((_, i) => (models[i]?.includes(model) === true ? [i] : []));
     return indexes.length === 0 ? [] : [{ model, indexes, sites: indexes.map((i) => sites[i] ?? []) }];
   });
-  const results = await Promise.allSettled(
-    batches.flatMap(({ model, sites: modelSites }) =>
+  const kinds = REQUEST_URLS.length;
+  const settled = await Promise.allSettled(
+    allBatches.flatMap(({ model, sites: modelSites }) =>
       REQUEST_URLS.map(([, build]) => load(options.transport, build(model, modelSites, options.dates, baseURL))),
     ),
   );
-  const reasons = results.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
+  // An RRFS batch whose every failure is "No data is available" loads with ECMWF only.
+  const dropped = allBatches.map(({ model, sites: modelSites }, b) => {
+    const failures = rejections(settled.slice(b * kinds, (b + 1) * kinds));
+    const noData = model === "rrfs" && failures.length > 0 && failures.every(isNoData);
+    if (noData) console.warn(`Open-Meteo has no RRFS data for ${modelSites.length} site(s); using ECMWF only`);
+    return noData;
+  });
+  const reasons = rejections(settled.filter((_, i) => dropped[Math.floor(i / kinds)] !== true));
   if (reasons.length > 0) {
-    throw reasons.find((reason) => reason instanceof OpenMeteoError && reason.status === 429) ?? reasons[0];
+    throw (
+      reasons.find((reason) => reason instanceof OpenMeteoError && reason.status === 429) ??
+      reasons.find((reason) => !isNoData(reason)) ??
+      reasons[0]
+    );
   }
-  const bodies = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const batches = allBatches.filter((_, b) => !dropped[b]);
+  const bodies = settled.flatMap((r, i) => (r.status === "fulfilled" && !dropped[Math.floor(i / kinds)] ? [r.value] : []));
 
   const perSite: Partial<Record<ModelName, ModelLocations>>[] = sites.map(() => ({}));
   batches.forEach(({ model, indexes, sites: modelSites }, b) => {
-    const kinds = REQUEST_URLS.length;
     const [surface = "", levels = "", neighbors = ""] = bodies.slice(b * kinds, (b + 1) * kinds);
     const slices = splitModel(model, { surface, levels, neighbors }, modelSites);
     indexes.forEach((siteIndex, k) => {
@@ -302,6 +317,15 @@ export async function fetchForecasts(
       rrfs === undefined ? { ecmwf: modelRaw(ecmwf) } : { ecmwf: modelRaw(ecmwf), rrfs: modelRaw(rrfs) },
     ),
   };
+}
+
+function rejections(results: readonly PromiseSettledResult<string>[]): unknown[] {
+  return results.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
+}
+
+/** Open-Meteo's answer for a location outside a model's grid. */
+function isNoData(reason: unknown): boolean {
+  return reason instanceof OpenMeteoError && reason.kind === "api" && reason.detail.includes("No data is available");
 }
 
 /**

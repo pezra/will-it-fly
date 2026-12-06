@@ -369,6 +369,24 @@ describe("getRecommendations", () => {
     expect(cache.open().get(mainKey(COPPER), site(COPPER).launches)).toBeUndefined();
   });
 
+  it("aBatchWithNoRRFSDataLoadsWithECMWFOnlyAndIsCached", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const fixture = fixtureTransport();
+    const transport: Transport = (url) =>
+      url.includes("models=ncep_rrfs_conus")
+        ? Promise.resolve({ status: 400, body: '{"error":true,"reason":"No data is available for this location"}' })
+        : fixture.transport(url);
+    const cache = newCache();
+    const result = await getRecommendations(request(), deps({ transport, urls: fixture.urls }, cache));
+    expect(result.fallback).toBeUndefined();
+    for (const { id, launches } of openSites()) {
+      const entry = cache.open().get(mainKey(id), launches);
+      expect(entry).toBeDefined();
+      expect(entry?.raw).not.toHaveProperty("rrfs");
+      expect(parseSiteForecasts(entry?.raw ?? never(), launches).every((f) => !f.inRrfsArea)).toBe(true);
+    }
+  });
+
   it("aFreshCacheMeansNoFetch", async () => {
     const cache = newCache();
     seed(cache, NOW - 59 * MIN_MS);

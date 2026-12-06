@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fetchForecasts,
   levelsRequestURL,
@@ -9,6 +9,7 @@ import {
   siteModels,
   surfaceRequestURL,
 } from "../../../src/core/forecast/openMeteoClient";
+import type { TransportResponse } from "../../../src/core/forecast/openMeteoClient";
 import { rateLimitScope } from "../../../src/core/forecast/fetchFailure";
 import type { ForecastRaw, ModelRaw, Transport } from "../../../src/core/forecast/openMeteoClient";
 import type { LaunchForecast } from "../../../src/core/forecast/models";
@@ -762,7 +763,7 @@ describe("OpenMeteoClient", () => {
   });
 
   it("anRRFS400FailsTheFetch", async () => {
-    // Until the "no data" exception, any RRFS 400 fails the batch like any other failure.
+    // Only "No data is available" is excepted; any other RRFS 400 fails the batch.
     const bodies = recordedBodies();
     const transport: Transport = (url) =>
       Promise.resolve(
@@ -773,6 +774,80 @@ describe("OpenMeteoClient", () => {
     const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
     expect(err.kind).toBe("api");
     expect(err.detail).toBe("Cannot initialize WeatherVariable from invalid String value");
+  });
+
+  describe("RRFS no data", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const NO_DATA = '{"error":true,"reason":"No data is available for this location"}';
+
+    /** The recorded bodies, with `failing` URLs answered by `answer` instead. */
+    function failing(urls: readonly string[], answer: TransportResponse): Transport {
+      const bodies = recordedBodies();
+      return (url) => Promise.resolve(urls.includes(url) ? answer : { status: 200, body: bodies.get(url) ?? "" });
+    }
+    const noData: TransportResponse = { status: 400, body: NO_DATA };
+    const allRRFS = KINDS.map((kind) => recordedURLs.rrfs[kind]);
+
+    it("aDroppedSurfaceRequestLoadsWithECMWFOnly", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const transport = failing([recordedURLs.rrfs.surface], noData);
+      const result = await fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport });
+      expect(result.raw.every((slice) => !("rrfs" in slice))).toBe(true);
+      expect(result.forecasts).toHaveLength(3);
+      expect(result.forecasts.map((f) => [f.inRrfsArea, f.rrfs.length])).toEqual([[false, 0], [false, 0], [false, 0]]);
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("3"));
+    });
+
+    it("allThreeRRFSRequestsWithNoDataLoadWithECMWFOnly", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const result = await fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport: failing(allRRFS, noData) });
+      expect(result.raw.every((slice) => !("rrfs" in slice))).toBe(true);
+      expect(result.forecasts.every((f) => !f.inRrfsArea && f.ecmwf.length > 0)).toBe(true);
+    });
+
+    it("noDataPlusAnotherRRFSFailureFails", async () => {
+      const bodies = recordedBodies();
+      const transport: Transport = (url) =>
+        Promise.resolve(
+          url === recordedURLs.rrfs.surface
+            ? { status: 400, body: NO_DATA }
+            : url === recordedURLs.rrfs.levels
+              ? { status: 502, body: "" }
+              : { status: 200, body: bodies.get(url) ?? "" },
+        );
+      const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+      expect(err.status).toBe(502);
+    });
+
+    it("noDataPlusAnECMWFFailureFailsWithTheECMWFError", async () => {
+      const bodies = recordedBodies();
+      const transport: Transport = (url) =>
+        Promise.resolve(
+          url === recordedURLs.rrfs.surface
+            ? { status: 400, body: NO_DATA }
+            : url === recordedURLs.ecmwf.levels
+              ? { status: 502, body: "" }
+              : { status: 200, body: bodies.get(url) ?? "" },
+        );
+      const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+      expect(err.kind).toBe("http");
+      expect(err.status).toBe(502);
+    });
+
+    it("noDataPlusA429ElsewhereIsThe429", async () => {
+      const bodies = recordedBodies();
+      const transport: Transport = (url) =>
+        Promise.resolve(
+          url === recordedURLs.rrfs.surface
+            ? { status: 400, body: NO_DATA }
+            : url === recordedURLs.ecmwf.neighbors
+              ? { status: 429, body: "{}" }
+              : { status: 200, body: bodies.get(url) ?? "" },
+        );
+      const err = await rejection(fetchForecasts(recordedSites, { dates: RECORDED_DATES, transport }));
+      expect(err.status).toBe(429);
+    });
   });
 
   it("anECMWFFailureFailsTheFetchWhenRRFSSucceeds", async () => {
