@@ -3,6 +3,7 @@ import { tryParseJSON } from "../json";
 import { offset } from "../sites/coordinate";
 import { elevationM } from "../sites/site";
 import type { Coordinate, Launch } from "../sites/site";
+import { MODEL_NAMES } from "../scoring/hourEvaluator";
 import type { ModelName } from "../scoring/hourEvaluator";
 import { isTimeZone } from "../time";
 import type { TimeZone } from "../time";
@@ -55,7 +56,7 @@ export interface TransportResponse {
 }
 export type Transport = (url: string) => Promise<TransportResponse>;
 
-/** One model's three response bodies, for a load's sites or one site's slice of them. */
+/** One model's three response bodies, for a set of sites or one site's slice of them. */
 export interface ModelRaw {
   /** The surface variables at each site's points (see `sitePoints`). */
   surface: string;
@@ -84,22 +85,35 @@ export const NEIGHBOR_BEARINGS: readonly number[] = [0, 90, 180, 270];
 /** Center point plus N, E, S, W. */
 export const NEIGHBOR_POINTS_PER_SITE = 1 + NEIGHBOR_BEARINGS.length;
 
-type RequestKind = keyof ModelRaw;
+export type RequestKind = keyof ModelRaw;
+
+/** How a model is requested from Open-Meteo. */
+interface OpenMeteoModel {
+  /** The Open-Meteo model id each request asks for. */
+  ids: Readonly<Record<RequestKind, string>>;
+  /** Whether its surface request also asks for sunrise and sunset. Exactly one model must, and every site has it. */
+  daylight: boolean;
+  /** Whether Open-Meteo may answer "No data is available" for a location outside its grid. */
+  mayLackData: boolean;
+}
 
 /**
- * The Open-Meteo model each of a model's requests asks for. ECMWF's surface values come from
- * `ecmwf_ifs` and its pressure levels from `ecmwf_ifs025`.
+ * Per-model request configuration. In `MODEL_NAMES` order, which is the order a load sends models'
+ * requests in and the order their failures rank in. ECMWF's surface values come from `ecmwf_ifs` and
+ * its pressure levels from `ecmwf_ifs025`.
  */
-const OPEN_METEO_MODELS: Readonly<Record<ModelName, Readonly<Record<RequestKind, string>>>> = {
-  ecmwf: { surface: "ecmwf_ifs", levels: "ecmwf_ifs025", neighbors: "ecmwf_ifs" },
-  rrfs: { surface: "ncep_rrfs_conus", levels: "ncep_rrfs_conus", neighbors: "ncep_rrfs_conus" },
+const OPEN_METEO_MODELS: Readonly<Record<ModelName, OpenMeteoModel>> = {
+  ecmwf: {
+    ids: { surface: "ecmwf_ifs", levels: "ecmwf_ifs025", neighbors: "ecmwf_ifs" },
+    daylight: true,
+    mayLackData: false,
+  },
+  rrfs: {
+    ids: { surface: "ncep_rrfs_conus", levels: "ncep_rrfs_conus", neighbors: "ncep_rrfs_conus" },
+    daylight: false,
+    mayLackData: true,
+  },
 };
-
-/** The order a load sends each model's requests in, which is also the order its failures rank in. */
-const REQUEST_ORDER: readonly ModelName[] = ["ecmwf", "rrfs"];
-
-/** The model whose surface request also asks for sunrise and sunset. Every site has it. */
-const DAYLIGHT_MODEL: ModelName = "ecmwf";
 
 const SURFACE_VARIABLES = [
   "temperature_2m",
@@ -154,8 +168,8 @@ export function surfaceRequestURL(
   dates: ForecastDates,
   baseURL = DEFAULT_BASE_URL,
 ): string {
-  const models = OPEN_METEO_MODELS[model].surface;
-  return makeURL(baseURL, forecastPoints(sites), SURFACE_VARIABLES, models, model === DAYLIGHT_MODEL, dates);
+  const config = OPEN_METEO_MODELS[model];
+  return makeURL(baseURL, forecastPoints(sites), SURFACE_VARIABLES, config.ids.surface, config.daylight, dates);
 }
 
 /** One model's pressure-level variables at the same points as `surfaceRequestURL`. */
@@ -165,8 +179,8 @@ export function levelsRequestURL(
   dates: ForecastDates,
   baseURL = DEFAULT_BASE_URL,
 ): string {
-  const models = OPEN_METEO_MODELS[model].levels;
-  return makeURL(baseURL, forecastPoints(sites), LEVEL_HOURLY_VARIABLES, models, false, dates);
+  const { levels } = OPEN_METEO_MODELS[model].ids;
+  return makeURL(baseURL, forecastPoints(sites), LEVEL_HOURLY_VARIABLES, levels, false, dates);
 }
 
 function forecastPoints(sites: readonly (readonly Launch[])[]): Point[] {
@@ -200,12 +214,12 @@ export function neighborRequestURL(
   baseURL = DEFAULT_BASE_URL,
 ): string {
   const points = sites.flatMap((launches) => ringPoints(launches).map((coord) => ({ coord, elevation: "nan" })));
-  const models = OPEN_METEO_MODELS[model].neighbors;
-  return makeURL(baseURL, points, ["wind_speed_10m", "wind_direction_10m"], models, false, dates);
+  const { neighbors } = OPEN_METEO_MODELS[model].ids;
+  return makeURL(baseURL, points, ["wind_speed_10m", "wind_direction_10m"], neighbors, false, dates);
 }
 
 /** Each kind's URL builder, in the order a load sends them. */
-const REQUEST_URLS: readonly [RequestKind, typeof surfaceRequestURL][] = [
+export const REQUEST_URLS: readonly (readonly [RequestKind, typeof surfaceRequestURL])[] = [
   ["surface", surfaceRequestURL],
   ["levels", levelsRequestURL],
   ["neighbors", neighborRequestURL],
@@ -250,13 +264,21 @@ export interface FetchOptions {
   dates: ForecastDates;
 }
 
+/** One model's requests for its sites, as indexes into the load's sites, settled together. */
+interface ModelUnit {
+  model: ModelName;
+  indexes: number[];
+  sites: (readonly Launch[])[];
+  results: Readonly<Record<RequestKind, PromiseSettledResult<string>>>;
+}
+
 /**
  * `sites` holds each site's launches. Sends a surface, a levels and a neighbor request per model, each
  * for the sites that model is fetched for (see `siteModels`), all at once, and cuts the responses into
  * one slice per site. The forecasts are as `parseSiteForecasts` reads the slices.
  *
- * An RRFS batch whose failures are all "No data is available" (Open-Meteo has no RRFS for that
- * location) is dropped: its sites load with ECMWF only, as sites outside RRFS's area do.
+ * A model's requests whose failures are all "No data is available", for a model that may lack data
+ * (RRFS), are dropped: its sites load with ECMWF only, as sites outside RRFS's area do.
  *
  * Every request settles before this fails. If any got a 429 that's the error thrown, because the
  * 429 decides the hold, however the others failed. Otherwise the first failure in request order
@@ -267,26 +289,21 @@ export async function fetchForecasts(
   options: FetchOptions,
 ): Promise<FetchResult> {
   const baseURL = options.baseURL ?? DEFAULT_BASE_URL;
-  const models = sites.map(siteModels);
-  // Each model's sites, as indexes into `sites`, for the models with any.
-  const allBatches = REQUEST_ORDER.flatMap((model) => {
-    const indexes = sites.flatMap((_, i) => (models[i]?.includes(model) === true ? [i] : []));
-    return indexes.length === 0 ? [] : [{ model, indexes, sites: indexes.map((i) => sites[i] ?? []) }];
-  });
-  const kinds = REQUEST_URLS.length;
-  const settled = await Promise.allSettled(
-    allBatches.flatMap(({ model, sites: modelSites }) =>
-      REQUEST_URLS.map(([, build]) => load(options.transport, build(model, modelSites, options.dates, baseURL))),
-    ),
+  const siteModelNames = sites.map(siteModels);
+  const units = await Promise.all(
+    MODEL_NAMES.flatMap((model) => {
+      const indexes = sites.flatMap((_, i) => (siteModelNames[i]?.includes(model) === true ? [i] : []));
+      if (indexes.length === 0) return [];
+      return [fetchUnit(model, indexes, indexes.map((i) => sites[i] ?? []), options.transport, options.dates, baseURL)];
+    }),
   );
-  // An RRFS batch whose every failure is "No data is available" loads with ECMWF only.
-  const dropped = allBatches.map(({ model, sites: modelSites }, b) => {
-    const failures = rejections(settled.slice(b * kinds, (b + 1) * kinds));
-    const noData = model === "rrfs" && failures.length > 0 && failures.every(isNoData);
-    if (noData) console.warn(`Open-Meteo has no RRFS data for ${modelSites.length} site(s); using ECMWF only`);
-    return noData;
+
+  const kept = units.filter((unit) => {
+    const noData = OPEN_METEO_MODELS[unit.model].mayLackData && isDroppable(unit);
+    if (noData) console.warn(`Open-Meteo has no ${unit.model.toUpperCase()} data for ${unit.sites.length} site(s); using ECMWF only`);
+    return !noData;
   });
-  const reasons = rejections(settled.filter((_, i) => dropped[Math.floor(i / kinds)] !== true));
+  const reasons = kept.flatMap(rejections);
   if (reasons.length > 0) {
     throw (
       reasons.find((reason) => reason instanceof OpenMeteoError && reason.status === 429) ??
@@ -294,22 +311,22 @@ export async function fetchForecasts(
       reasons[0]
     );
   }
-  const batches = allBatches.filter((_, b) => !dropped[b]);
-  const bodies = settled.flatMap((r, i) => (r.status === "fulfilled" && !dropped[Math.floor(i / kinds)] ? [r.value] : []));
 
-  const perSite: Partial<Record<ModelName, ModelLocations>>[] = sites.map(() => ({}));
-  batches.forEach(({ model, indexes, sites: modelSites }, b) => {
-    const [surface = "", levels = "", neighbors = ""] = bodies.slice(b * kinds, (b + 1) * kinds);
-    const slices = splitModel(model, { surface, levels, neighbors }, modelSites);
+  const slices = new Map<ModelName, Map<number, ModelLocations>>();
+  for (const { model, indexes, sites: modelSites, results } of kept) {
+    const split = splitModel(model, { surface: bodyOf(results.surface), levels: bodyOf(results.levels), neighbors: bodyOf(results.neighbors) }, modelSites);
+    const bySite = new Map<number, ModelLocations>();
     indexes.forEach((siteIndex, k) => {
-      const site = perSite[siteIndex];
-      const slice = slices[k];
-      if (site !== undefined && slice !== undefined) site[model] = slice;
+      const slice = split[k];
+      if (slice === undefined) throw shape(`${model} has no slice for site ${siteIndex}`);
+      bySite.set(siteIndex, slice);
     });
-  });
-  const parts = perSite.map(({ ecmwf, rrfs }) => {
+    slices.set(model, bySite);
+  }
+  const parts = sites.map((_, i) => {
+    const ecmwf = slices.get("ecmwf")?.get(i);
     if (ecmwf === undefined) throw shape("a site has no ECMWF response");
-    return { ecmwf, rrfs };
+    return { ecmwf, rrfs: slices.get("rrfs")?.get(i) };
   });
   return {
     forecasts: parts.flatMap(({ ecmwf, rrfs }, i) => siteForecasts(ecmwf, rrfs, sites[i] ?? [])),
@@ -319,8 +336,41 @@ export async function fetchForecasts(
   };
 }
 
-function rejections(results: readonly PromiseSettledResult<string>[]): unknown[] {
-  return results.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
+/** Sends one model's three requests at once, in `REQUEST_URLS` order, and settles them as one. */
+async function fetchUnit(
+  model: ModelName,
+  indexes: number[],
+  sites: (readonly Launch[])[],
+  transport: Transport,
+  dates: ForecastDates,
+  baseURL: string,
+): Promise<ModelUnit> {
+  const send = (build: typeof surfaceRequestURL) => load(transport, build(model, sites, dates, baseURL));
+  const [surface, levels, neighbors] = await Promise.allSettled([
+    send(surfaceRequestURL),
+    send(levelsRequestURL),
+    send(neighborRequestURL),
+  ]);
+  return { model, indexes, sites, results: { surface, levels, neighbors } };
+}
+
+/** The unit's failures, in request order. */
+function rejections({ results }: ModelUnit): unknown[] {
+  return [results.surface, results.levels, results.neighbors].flatMap((r) =>
+    r.status === "rejected" ? [r.reason as unknown] : [],
+  );
+}
+
+/** Whether the unit failed, and only because Open-Meteo has no data for its locations. */
+function isDroppable(unit: ModelUnit): boolean {
+  const failures = rejections(unit);
+  return failures.length > 0 && failures.every(isNoData);
+}
+
+/** A settled request's body. Only called once no failure remains. */
+function bodyOf(result: PromiseSettledResult<string>): string {
+  if (result.status === "rejected") throw result.reason as unknown;
+  return result.value;
 }
 
 /** Open-Meteo's answer for a location outside a model's grid. */
@@ -598,7 +648,7 @@ function siteForecasts(
   });
 }
 
-/** Sunrise and sunset, from ECMWF's surface response (see `DAYLIGHT_MODEL`). */
+/** Sunrise and sunset, from ECMWF's surface response (the model with `daylight` set). */
 function daylightDays(daily: SeriesMap | undefined, zone: TimeZone): DaylightDay[] {
   const rise = daily?.["sunrise"];
   const set = daily?.["sunset"];

@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   OpenMeteoError,
+  REQUEST_URLS,
   fetchForecasts,
   parseSiteForecasts,
   surfaceRequestURL,
@@ -45,7 +46,6 @@ import {
   RECORDED,
   RECORDED_DATES,
   RECORDED_OUTSIDE,
-  REQUEST_KINDS,
   fixtureResponse,
   fixtureSites,
   fixtureSlice,
@@ -66,7 +66,7 @@ const ms = (n: number): Temporal.Instant => Temporal.Instant.fromEpochMillisecon
 
 /** The requests a batch of sites in RRFS's area sends: a surface, a levels and a neighbor request per model. */
 const BATCH_REQUESTS = 6;
-const KINDS = REQUEST_KINDS.map(([kind]) => kind);
+const KINDS = REQUEST_URLS.map(([kind]) => kind);
 
 function never(): never {
   throw new Error("expected a value");
@@ -1554,7 +1554,7 @@ function slicesTransport(ids: readonly string[], slice: (id: string, start: stri
     urls.push(url);
     const start = new URL(url).searchParams.get("start_date") ?? never();
     for (const model of MODEL_NAMES) {
-      for (const [kind, build] of REQUEST_KINDS) {
+      for (const [kind, build] of REQUEST_URLS) {
         if (withoutDates(url) !== withoutDates(build(model, launches, RECORDED_DATES))) continue;
         const body = JSON.stringify(
           ids.flatMap((id) => JSON.parse((slice(id, start)[model] ?? never())[kind]) as unknown[]),

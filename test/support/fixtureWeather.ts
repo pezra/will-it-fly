@@ -1,4 +1,5 @@
 import {
+  REQUEST_URLS,
   levelsRequestURL,
   neighborRequestURL,
   siteModels,
@@ -46,13 +47,6 @@ export const RECORDED_OUTSIDE: ModelRaw = {
   levels: outsideLevelsJSON,
   neighbors: outsideNeighborsJSON,
 };
-
-/** Each kind of request a model sends, with its URL builder, in the order a load sends them. */
-export const REQUEST_KINDS = [
-  ["surface", surfaceRequestURL],
-  ["levels", levelsRequestURL],
-  ["neighbors", neighborRequestURL],
-] as const;
 
 /** A model's three request URLs for these sites. */
 export function requestURLs(model: ModelName, sites: readonly (readonly Launch[])[], dates: ForecastDates): ModelRaw {
@@ -181,7 +175,7 @@ export function fixtureResponse(sites: readonly Site[], ids: readonly string[], 
   for (const model of MODEL_NAMES) {
     const modelSites = launches.filter((l) => l.length > 0 && siteModels(l).includes(model));
     if (modelSites.length === 0) continue;
-    for (const [kind, build] of REQUEST_KINDS) {
+    for (const [kind, build] of REQUEST_URLS) {
       if (request === withoutDates(build(model, modelSites, RECORDED_DATES))) return fixtureBodies(ids)[model]?.[kind];
     }
   }
