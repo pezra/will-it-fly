@@ -68,6 +68,17 @@ export const FORECAST_MODELS: Readonly<Record<ModelName, ForecastModel>> = {
   },
 };
 
+/**
+ * The last day after today `model` is predicted to cover: its range in whole days, less a day of
+ * slack for the run delay and a site's zone being behind the device's.
+ */
+export function lastDayAhead(model: ForecastModel): number {
+  return Math.floor(model.range.total({ unit: "days" })) - 1;
+}
+
+/** How many days after today can be asked for: the farthest any model reaches (`lastDayAhead`). */
+export const MAX_DAYS_AHEAD = Math.max(...MODEL_NAMES.map((name) => lastDayAhead(FORECAST_MODELS[name])));
+
 /** The entries `map` has, as `[model, value]` pairs in `MODEL_NAMES` order. */
 export function presentModels<T>(map: Partial<Record<ModelName, T>>): [ModelName, T][] {
   return MODEL_NAMES.flatMap((model): [ModelName, T][] => {

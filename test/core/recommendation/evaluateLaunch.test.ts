@@ -6,7 +6,7 @@ import { modelOrder } from "../../../src/core/forecast/forecastModels";
 import type { ModelName } from "../../../src/core/forecast/forecastModels";
 import { findBestWindow } from "../../../src/core/scoring/windowFinder";
 import type { FlyingWindow } from "../../../src/core/scoring/windowFinder";
-import type { HourResult, ReasonKind } from "../../../src/core/scoring/hourEvaluator";
+import type { HourResult } from "../../../src/core/scoring/hourEvaluator";
 import type { Launch, Site } from "../../../src/core/sites/site";
 import { byTime, formatHour } from "../../../src/core/time";
 import { METERS_PER_FOOT } from "../../../src/core/units";
@@ -87,7 +87,7 @@ describe("evaluateForecast", () => {
     const { ecmwf, rrfs } = evaluated(site, launch, f, "ecmwf");
     expect(iso(ecmwf.map((r) => r.time))).toEqual(iso([t(0), t(1), t(2), t(3)]));
     expect(iso(rrfs.map((r) => r.time))).toEqual(iso([t(0), t(2), t(3)]));
-    expect(ecmwf.map((r) => kinds(r).includes("rrfsSeesStorms"))).toEqual([false, false, true, false]);
+    expect(ecmwf.map((r) => kinds(r).includes("checkSeesStorms"))).toEqual([false, false, true, false]);
   });
 
   it("runsTheStormLookaheadByTimeAcrossAGap", () => {
@@ -291,7 +291,7 @@ describe("evaluateLaunch with RRFS primary", () => {
       expect(iso(e.daylight.map((row) => row.time))).toEqual(iso(ecmwf.daylight.map((row) => row.time)));
       expectSameWindow(e.window, ecmwf.window);
       // ECMWF is evaluated again as the primary model, so it sees RRFS's storm at hour 2.
-      expect(kinds(e.daylight[2]?.primary.result as HourResult)).toContain("rrfsSeesStorms");
+      expect(kinds(e.daylight[2]?.primary.result as HourResult)).toContain("checkSeesStorms");
     });
   }
 
@@ -465,21 +465,22 @@ describe("the other model sees storms", () => {
       rrfs: [hour(0), hour(1), hour(2), hour(3), stormHour(4), hour(5)],
     },
   });
-  const has = (results: HourResult[], kind: ReasonKind): boolean => results.some((r) => kinds(r).includes(kind));
+  const sees = (results: HourResult[], label: string): boolean =>
+    results.some((r) => r.reasons.some((x) => x.kind === "checkSeesStorms" && x.text === `${label} sees storms`));
 
   it("isOnlyOnRRFSWhenRRFSIsPrimary", () => {
     const { ecmwf, rrfs } = evaluated(site, launch, f, "rrfs");
-    expect(has(rrfs, "ecmwfSeesStorms")).toBe(true);
-    expect(has(rrfs, "rrfsSeesStorms")).toBe(false);
-    expect(has(ecmwf, "ecmwfSeesStorms")).toBe(false);
-    expect(has(ecmwf, "rrfsSeesStorms")).toBe(false);
+    expect(sees(rrfs, "ECMWF")).toBe(true);
+    expect(sees(rrfs, "RRFS")).toBe(false);
+    expect(sees(ecmwf, "ECMWF")).toBe(false);
+    expect(sees(ecmwf, "RRFS")).toBe(false);
   });
 
   it("isOnlyOnECMWFWhenECMWFIsPrimary", () => {
     const { ecmwf, rrfs } = evaluated(site, launch, f, "ecmwf");
-    expect(has(ecmwf, "rrfsSeesStorms")).toBe(true);
-    expect(has(ecmwf, "ecmwfSeesStorms")).toBe(false);
-    expect(has(rrfs, "ecmwfSeesStorms")).toBe(false);
-    expect(has(rrfs, "rrfsSeesStorms")).toBe(false);
+    expect(sees(ecmwf, "RRFS")).toBe(true);
+    expect(sees(ecmwf, "ECMWF")).toBe(false);
+    expect(sees(rrfs, "ECMWF")).toBe(false);
+    expect(sees(rrfs, "RRFS")).toBe(false);
   });
 });

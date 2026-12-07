@@ -12,7 +12,7 @@ import type {
 } from "../forecast/siteForecastCache";
 import { SCORING_DEFAULTS } from "../scoring/defaults";
 import type { ScoringDefaults } from "../scoring/defaults";
-import { FORECAST_MODELS, ringModel } from "../forecast/forecastModels";
+import { FORECAST_MODELS, MAX_DAYS_AHEAD, ringModel } from "../forecast/forecastModels";
 import type { ModelName } from "../forecast/forecastModels";
 import { daylightDayFor, targetDay } from "../scoring/windowFinder";
 import type { SiteProvider } from "../sites/siteProvider";
@@ -70,8 +70,11 @@ export interface RecommendationDeps {
  */
 export const FETCH_BATCH_SITES = 10;
 
-/** How many days after today can be asked for. The global models run about 15 days out. */
-export const MAX_DAYS_AHEAD = 14;
+/**
+ * How many days after today can be asked for: the farthest any model reaches. On the days past the
+ * other models' ranges, sites get only the longest-running one.
+ */
+export { MAX_DAYS_AHEAD };
 
 /** Thrown for a requested day before today or more than `MAX_DAYS_AHEAD` days after it. */
 export class DayOutOfRangeError extends Error {

@@ -68,7 +68,7 @@ A site's launches are close together, so they share the forecast for the site's 
 
 The models are tried in a priority order: the model you pick first, then the others in the default order, RRFS > ECMWF > GFS. For each launch and day, the **primary model** is the first model in that order that covers the day: it has at least three quarters (0.75) of the day's window hours, which are the daylight hours, from the current hour if it's today, that any model has. An hour counts as covered when the model has it with wind and precipitation. With no window hours left, the first model with a forecast for the launch stays primary, and if no model covers the day, the first model with a forecast is primary. The primary model's hours decide the calls, scores, reasons and windows. The **check model** is the first other model in the order with a forecast for the launch, however little of the day it covers; it's used for model agreement and storm detection. Both are evaluated with the same rules and thresholds; only the roles differ. A launch never mixes models within a day.
 
-Each site is fetched with the first two models in the order that cover it and are expected to reach the day. RRFS covers the US, southern Canada and northern Mexico, and runs only about 3½ days ahead (through the day after tomorrow); ECMWF and GFS cover everywhere, ECMWF for about 15 days and GFS about 16. So with RRFS chosen, a site outside RRFS's area, or a day beyond its range, gets ECMWF, checked by GFS. In RRFS's area, on a day RRFS covers too little of, ECMWF decides and RRFS's hours, where it has them, still check it.
+Each site is fetched with the first two models in the order that cover it and are expected to reach the day. RRFS covers the US, southern Canada and northern Mexico, and runs only about 3½ days ahead (through the day after tomorrow); ECMWF and GFS cover everywhere, ECMWF for about 15 days and GFS about 16. So with RRFS chosen, a site outside RRFS's area, or a day beyond its range, gets ECMWF, checked by GFS. In RRFS's area, on a day RRFS covers too little of, ECMWF decides and RRFS's hours, where it has them, still check it. The date picker reaches as far as the longest-running model, 15 days out; that day only GFS reaches, so every site gets GFS alone, with no check model.
 
 Precipitation and gusts are reported for the hour *before* each timestamp, so flying hour h uses the larger of hour h and h+1. Everything else uses hour h.
 
@@ -98,7 +98,7 @@ These things produce warnings and lower the score:
 | Rule | Threshold |
 |---|---|
 | Storms coming | within 2 h before an hour with a precipitation no-go and CAPE ≥ 200 J/kg |
-| Other model sees storms (RRFS sees storms / ECMWF sees storms / GFS sees storms) | the check model has a precipitation no-go for this hour |
+| Check model sees storms (e.g. "GFS sees storms") | the check model has a precipitation no-go for this hour |
 | Overdevelopment risk | CAPE ≥ 500 J/kg |
 | Wind aloft | ≥ 25 mph |
 | Near max | launch wind within 2 mph of the site max |
@@ -171,7 +171,7 @@ These produce warnings and lower the score:
 | Rule | Threshold |
 |---|---|
 | Storms coming | within 2 h before an hour with a precipitation no-go and CAPE ≥ 200 J/kg |
-| Other model sees storms (RRFS sees storms / ECMWF sees storms / GFS sees storms) | the check model has a precipitation no-go for this hour |
+| Check model sees storms (e.g. "GFS sees storms") | the check model has a precipitation no-go for this hour |
 | Overdevelopment risk | CAPE ≥ 500 J/kg |
 | High gusts possible | gust factor (each hour's gust minus that hour's 10 m wind, the larger of h and h+1) > 8 mph |
 | Near max | launch wind within 2 mph of the site max |

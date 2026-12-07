@@ -1901,7 +1901,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
             "ecmwf": {
               "call": "flyable",
               "kinds": [
-                "rrfsSeesStorms",
+                "checkSeesStorms",
                 "neighborOffDirection",
               ],
               "score": 66.5,
@@ -1922,7 +1922,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
             "ecmwf": {
               "call": "flyable",
               "kinds": [
-                "rrfsSeesStorms",
+                "checkSeesStorms",
                 "neighborOffDirection",
                 "sledder",
               ],
@@ -1982,7 +1982,7 @@ exports[`ECMWF-primary characterization > pins the variant (RRFS gap and RRFS st
         "id": "rmhpa/glenwood-lookout-mtn/north",
         "window": {
           "cautions": [
-            "rrfsSeesStorms",
+            "checkSeesStorms",
             "neighborOffDirection",
           ],
           "confidence": "low",

@@ -46,9 +46,7 @@ export const REASON_KIND_ORDER = [
   "neighborOffDirectionStrong",
   // Caution
   "stormsComing",
-  "rrfsSeesStorms",
-  "ecmwfSeesStorms",
-  "gfsSeesStorms",
+  "checkSeesStorms",
   "overdevelopment",
   "aloftWind",
   "nearMaxWind",
@@ -100,9 +98,7 @@ export const REASON_SEVERITY: Readonly<Record<ReasonKind, Severity>> = Object.fr
   neighborWindStrong: "noGo",
   neighborOffDirectionStrong: "noGo",
   stormsComing: "caution",
-  rrfsSeesStorms: "caution",
-  ecmwfSeesStorms: "caution",
-  gfsSeesStorms: "caution",
+  checkSeesStorms: "caution",
   overdevelopment: "caution",
   aloftWind: "caution",
   nearMaxWind: "caution",
@@ -205,13 +201,6 @@ export interface HourContext {
   pointAboveLaunchM: number;
   site: Site;
 }
-
-/** The reason a primary model's hour gets when this check model has a precipitation no-go. */
-const SEES_STORMS: Readonly<Record<ModelName, ReasonKind>> = {
-  rrfs: "rrfsSeesStorms",
-  ecmwf: "ecmwfSeesStorms",
-  gfs: "gfsSeesStorms",
-};
 
 function windText(w: Wind): string {
   return `${compass(w.dirDeg)} ${mph(w.speedMph)}`;
@@ -472,7 +461,7 @@ function surfaceReasons(
   const check = ctx.check;
   if (check?.hour !== undefined) {
     if (precipNoGoMm(check.hour, check.next, defaults) !== undefined) {
-      reasons.push(reason(SEES_STORMS[check.model], `${FORECAST_MODELS[check.model].label} sees storms`));
+      reasons.push(reason("checkSeesStorms", `${FORECAST_MODELS[check.model].label} sees storms`));
     }
   }
 

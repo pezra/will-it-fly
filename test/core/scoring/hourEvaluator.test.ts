@@ -168,11 +168,9 @@ describe("ReasonKind", () => {
     expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
   });
 
-  it("puts ECMWF sees storms right after RRFS sees storms, and GFS sees storms after it", () => {
-    expect(REASON_KIND_ORDER.indexOf("ecmwfSeesStorms")).toBe(REASON_KIND_ORDER.indexOf("rrfsSeesStorms") + 1);
-    expect(REASON_KIND_ORDER.indexOf("gfsSeesStorms")).toBe(REASON_KIND_ORDER.indexOf("ecmwfSeesStorms") + 1);
-    expect(REASON_SEVERITY.ecmwfSeesStorms).toBe("caution");
-    expect(REASON_SEVERITY.gfsSeesStorms).toBe("caution");
+  it("puts check model sees storms right after storms coming, as a caution", () => {
+    expect(REASON_KIND_ORDER.indexOf("checkSeesStorms")).toBe(REASON_KIND_ORDER.indexOf("stormsComing") + 1);
+    expect(REASON_SEVERITY.checkSeesStorms).toBe("caution");
   });
 
   it("puts each off-direction nearby kind right after the inconsistent-wind kind of the same severity", () => {
@@ -277,17 +275,17 @@ describe("caution rules", () => {
     [
       "RRFS sees storms",
       { check: { model: "rrfs", hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
-      "rrfsSeesStorms",
+      "checkSeesStorms",
     ],
     [
       "ECMWF sees storms",
       { model: "rrfs", check: { model: "ecmwf", hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
-      "ecmwfSeesStorms",
+      "checkSeesStorms",
     ],
     [
       "GFS sees storms",
       { check: { model: "gfs", hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
-      "gfsSeesStorms",
+      "checkSeesStorms",
     ],
   ];
   for (const [name, o, kind] of cases) {
@@ -1235,19 +1233,19 @@ describe("the other model sees storms", () => {
   it("caps the ECMWF hour at flyable, not no-go", () => {
     const r = evalWith({ check: { model: "rrfs", hour: stormy, next: undefined } });
     expect(r.call).toBe("flyable");
-    expect(kinds(r)).toContain("rrfsSeesStorms");
+    expect(kinds(r)).toContain("checkSeesStorms");
   });
 
   it("uses RRFS's h+1 too", () => {
     const next = nextWith((h) => (h.precipMm = 0.25)).build();
     const r = evalWith({ check: { model: "rrfs", hour: perfectHour().build(), next } });
-    expect(kinds(r)).toContain("rrfsSeesStorms");
+    expect(kinds(r)).toContain("checkSeesStorms");
   });
 
   it("is raised on precipitation only, not on RRFS gusts", () => {
     const gusty = hourWith((h) => (h.gustMph = 45)).build();
     const r = evalWith({ check: { model: "rrfs", hour: gusty, next: undefined } });
-    expect(kinds(r)).not.toContain("rrfsSeesStorms");
+    expect(kinds(r)).not.toContain("checkSeesStorms");
     expect(r.call).toBe("good");
   });
 
@@ -1258,31 +1256,25 @@ describe("the other model sees storms", () => {
 
   it("is ECMWF sees storms when RRFS is evaluated against ECMWF", () => {
     const r = evalWith({ model: "rrfs", check: { model: "ecmwf", hour: stormy, next: undefined } });
-    expect(kinds(r)).not.toContain("rrfsSeesStorms");
-    expect(kinds(r)).toContain("ecmwfSeesStorms");
-    expect(r.reasons.find((x) => x.kind === "ecmwfSeesStorms")?.text).toBe("ECMWF sees storms");
+    expect(r.reasons.filter((x) => x.kind === "checkSeesStorms").map((x) => x.text)).toEqual(["ECMWF sees storms"]);
     expect(r.call).toBe("flyable");
   });
 
   it("is GFS sees storms when GFS is the check", () => {
     const r = evalWith({ check: { model: "gfs", hour: stormy, next: undefined } });
-    expect(kinds(r)).toContain("gfsSeesStorms");
-    expect(kinds(r)).not.toContain("rrfsSeesStorms");
-    expect(r.reasons.find((x) => x.kind === "gfsSeesStorms")?.text).toBe("GFS sees storms");
+    expect(r.reasons.filter((x) => x.kind === "checkSeesStorms").map((x) => x.text)).toEqual(["GFS sees storms"]);
     expect(r.call).toBe("flyable");
   });
 
   it("is never ECMWF sees storms when evaluating ECMWF", () => {
     const r = evalWith({ check: { model: "rrfs", hour: stormy, next: undefined } });
-    expect(kinds(r)).not.toContain("ecmwfSeesStorms");
-    expect(r.reasons.find((x) => x.kind === "rrfsSeesStorms")?.text).toBe("RRFS sees storms");
+    expect(r.reasons.filter((x) => x.kind === "checkSeesStorms").map((x) => x.text)).toEqual(["RRFS sees storms"]);
   });
 
   it("is not applied without the other model", () => {
     for (const model of ["ecmwf", "rrfs"] as const) {
       const r = evalWith({ model });
-      expect(kinds(r)).not.toContain("rrfsSeesStorms");
-      expect(kinds(r)).not.toContain("ecmwfSeesStorms");
+      expect(kinds(r)).not.toContain("checkSeesStorms");
       expect(r.call).toBe("good");
     }
   });
@@ -1839,7 +1831,7 @@ describe("kiting sites", () => {
       [
         "RRFS sees storms",
         { check: { model: "rrfs", hour: hourWith((h) => (h.precipMm = 2)).build(), next: undefined } },
-        "rrfsSeesStorms",
+        "checkSeesStorms",
         "flyable",
       ],
       ["CAPE n/a", { hour: hourWith((h) => (h.capeJkg = undefined)) }, "capeUnavailable", "good"],

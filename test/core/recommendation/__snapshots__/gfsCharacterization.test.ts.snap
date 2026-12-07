@@ -299,7 +299,7 @@ exports[`GFS characterization > pins GFS chosen for the recorded forecast for 20
               "kinds": [
                 "precipitation",
                 "windTooWeak",
-                "ecmwfSeesStorms",
+                "checkSeesStorms",
                 "overdevelopment",
                 "lowCloud",
                 "notCurated",
@@ -325,7 +325,7 @@ exports[`GFS characterization > pins GFS chosen for the recorded forecast for 20
               "kinds": [
                 "precipitation",
                 "windTooWeak",
-                "ecmwfSeesStorms",
+                "checkSeesStorms",
                 "overdevelopment",
                 "lowCloud",
                 "notCurated",
@@ -349,7 +349,7 @@ exports[`GFS characterization > pins GFS chosen for the recorded forecast for 20
               "call": "noGo",
               "kinds": [
                 "precipitation",
-                "ecmwfSeesStorms",
+                "checkSeesStorms",
                 "overdevelopment",
                 "lowCloud",
                 "notCurated",
@@ -374,7 +374,7 @@ exports[`GFS characterization > pins GFS chosen for the recorded forecast for 20
               "call": "noGo",
               "kinds": [
                 "precipitation",
-                "ecmwfSeesStorms",
+                "checkSeesStorms",
                 "lowCloud",
                 "notCurated",
                 "sledder",
@@ -400,7 +400,7 @@ exports[`GFS characterization > pins GFS chosen for the recorded forecast for 20
               "call": "noGo",
               "kinds": [
                 "precipitation",
-                "ecmwfSeesStorms",
+                "checkSeesStorms",
                 "lowCloud",
                 "notCurated",
                 "sledder",
@@ -1282,7 +1282,7 @@ exports[`GFS characterization > pins GFS chosen for the recorded forecast for 20
               "kinds": [
                 "precipitation",
                 "windTooWeak",
-                "ecmwfSeesStorms",
+                "checkSeesStorms",
                 "lowCloud",
                 "notCurated",
                 "sledder",
@@ -1307,7 +1307,7 @@ exports[`GFS characterization > pins GFS chosen for the recorded forecast for 20
               "call": "noGo",
               "kinds": [
                 "windTooWeak",
-                "ecmwfSeesStorms",
+                "checkSeesStorms",
                 "lowCloud",
                 "notCurated",
                 "sledder",
@@ -1332,7 +1332,7 @@ exports[`GFS characterization > pins GFS chosen for the recorded forecast for 20
               "call": "noGo",
               "kinds": [
                 "windTooWeak",
-                "ecmwfSeesStorms",
+                "checkSeesStorms",
                 "lowCloud",
                 "notCurated",
                 "sledder",
@@ -1357,7 +1357,7 @@ exports[`GFS characterization > pins GFS chosen for the recorded forecast for 20
               "call": "noGo",
               "kinds": [
                 "windTooWeak",
-                "ecmwfSeesStorms",
+                "checkSeesStorms",
                 "lowCloud",
                 "notCurated",
                 "sledder",
@@ -1575,7 +1575,7 @@ exports[`GFS characterization > pins Los Tanques with RRFS chosen for 2026-11-07
               "kinds": [
                 "precipitation",
                 "windTooWeak",
-                "gfsSeesStorms",
+                "checkSeesStorms",
                 "overdevelopment",
                 "lowCloud",
                 "notCurated",
@@ -1601,7 +1601,7 @@ exports[`GFS characterization > pins Los Tanques with RRFS chosen for 2026-11-07
               "kinds": [
                 "precipitation",
                 "windTooWeak",
-                "gfsSeesStorms",
+                "checkSeesStorms",
                 "overdevelopment",
                 "notCurated",
                 "sledder",
@@ -1626,7 +1626,7 @@ exports[`GFS characterization > pins Los Tanques with RRFS chosen for 2026-11-07
               "kinds": [
                 "precipitation",
                 "windTooWeak",
-                "gfsSeesStorms",
+                "checkSeesStorms",
                 "overdevelopment",
                 "notCurated",
               ],
@@ -1650,7 +1650,7 @@ exports[`GFS characterization > pins Los Tanques with RRFS chosen for 2026-11-07
               "kinds": [
                 "precipitation",
                 "windTooWeak",
-                "gfsSeesStorms",
+                "checkSeesStorms",
                 "lowCloud",
                 "notCurated",
                 "sledder",
@@ -1675,7 +1675,7 @@ exports[`GFS characterization > pins Los Tanques with RRFS chosen for 2026-11-07
               "kinds": [
                 "precipitation",
                 "windTooWeak",
-                "gfsSeesStorms",
+                "checkSeesStorms",
                 "overdevelopment",
                 "lowCloud",
                 "notCurated",
@@ -1727,7 +1727,7 @@ exports[`GFS characterization > pins Los Tanques with RRFS chosen for 2026-11-08
               "kinds": [
                 "precipitation",
                 "windTooWeak",
-                "gfsSeesStorms",
+                "checkSeesStorms",
                 "overdevelopment",
                 "lowCloud",
                 "notCurated",
@@ -1968,7 +1968,7 @@ exports[`GFS characterization > pins Los Tanques with RRFS chosen for 2026-11-08
               "call": "noGo",
               "kinds": [
                 "windTooWeak",
-                "gfsSeesStorms",
+                "checkSeesStorms",
                 "overdevelopment",
                 "notCurated",
                 "sledder",

@@ -29,6 +29,7 @@ import { withDistances } from "../../../src/core/recommendation/ranker";
 import {
   DayOutOfRangeError,
   FETCH_BATCH_SITES,
+  MAX_DAYS_AHEAD,
   getRecommendations,
   resolveTargetDay,
 } from "../../../src/core/recommendation/recommendationService";
@@ -720,7 +721,7 @@ describe("getRecommendations", () => {
   it("aDayOutsideTheRangeIsRejectedWithoutFetching", async () => {
     const stub = fixtureTransport();
     const cache = newCache();
-    for (const day of [date("2026-11-06"), date("2026-11-22")]) {
+    for (const day of [date("2026-11-06"), date("2026-11-23")]) {
       await expect(
         getRecommendations(request({ day }), deps(stub, cache)),
       ).rejects.toBeInstanceOf(DayOutOfRangeError);
@@ -733,6 +734,17 @@ describe("getRecommendations", () => {
     // Past RRFS's range, so ECMWF and GFS are asked, with ECMWF's ring.
     expect(stub.urls).toHaveLength(PAST_RRFS_REQUESTS);
     expect(stub.urls.every((u) => u.includes("start_date=2026-11-21&end_date=2026-11-21"))).toBe(true);
+  });
+
+  it("theLastDayIsFetchedWithGFSAlone", async () => {
+    // 15 days out is past ECMWF's range too, so only GFS is asked, and it is the ring model. There's
+    // no recorded GFS ring, so the requests fail and only what is asked is checked.
+    expect(MAX_DAYS_AHEAD).toBe(15);
+    const day = date("2026-11-22");
+    const stub = throwingTransport();
+    await expect(getRecommendations(request({ day }), deps(stub, newCache()))).rejects.toThrow("offline");
+    const gfs = requestURLs("gfs", openSiteLaunches(), { start: day, end: day });
+    expect(stub.urls).toEqual([gfs.surface, gfs.levels, gfs.neighbors]);
   });
 
   it("withALocationAddsDistancesToTheFirstLaunch", async () => {
@@ -2114,14 +2126,14 @@ describe("getRecommendations in the device's zone", () => {
   });
 
   it("theDayRangeFollowsTheDevicesDate", async () => {
-    // NOW is 2026-11-08 03:00 in Tokyo, so the days are Nov 8 to Nov 22.
+    // NOW is 2026-11-08 03:00 in Tokyo, so the days are Nov 8 to Nov 23.
     const stub = slicesTransport(openIds(), onDays);
-    for (const day of [date("2026-11-07"), date("2026-11-23")]) {
+    for (const day of [date("2026-11-07"), date("2026-11-24")]) {
       const error = await getRecommendations(request({ day }), deps(stub, newCache(), NOW, "Asia/Tokyo")).catch(
         (e: unknown) => e,
       );
       expect(error).toBeInstanceOf(DayOutOfRangeError);
-      expect((error as Error).message).toContain(`from ${formatDate(date("2026-11-08"))} to ${formatDate(date("2026-11-22"))}`);
+      expect((error as Error).message).toContain(`from ${formatDate(date("2026-11-08"))} to ${formatDate(date("2026-11-23"))}`);
     }
     expect(stub.urls).toEqual([]);
     for (const day of [date("2026-11-08"), date("2026-11-22")]) {
@@ -2129,6 +2141,13 @@ describe("getRecommendations in the device's zone", () => {
       expect(result.day.toString()).toBe(day.toString());
       expect(result.today.toString()).toBe("2026-11-08");
     }
+    // Nov 23 is asked for too (GFS alone, whose ring isn't recorded, so the fetch fails).
+    const last = await getRecommendations(
+      request({ day: date("2026-11-23") }),
+      deps(throwingTransport(), newCache(), NOW, "Asia/Tokyo"),
+    ).catch((e: unknown) => e);
+    expect(last).not.toBeInstanceOf(DayOutOfRangeError);
+    expect((last as Error).message).toBe("offline");
   });
 
   it("aMainEntryIsReusedUntilTheDevicesDateLeavesIt", async () => {

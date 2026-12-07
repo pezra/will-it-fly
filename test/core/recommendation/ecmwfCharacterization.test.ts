@@ -212,7 +212,7 @@ describe("ECMWF-primary characterization", () => {
     expect(boulder?.best?.window.confidence).toBe("primaryOnly");
 
     const stormy = (glenwood?.launches[0]?.daylight ?? []).filter((row) =>
-      sides(row).ecmwf.reasons.some((r) => r.kind === "rrfsSeesStorms"),
+      sides(row).ecmwf.reasons.some((r) => r.kind === "checkSeesStorms"),
     );
     expect(stormy.length).toBeGreaterThan(0);
     expect(stormy.every((row) => sides(row).ecmwf.call !== "noGo")).toBe(true);

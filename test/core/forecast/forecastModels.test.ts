@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { FORECAST_MODELS, MODEL_NAMES, modelOrder, ringModel } from "../../../src/core/forecast/forecastModels";
+import {
+  FORECAST_MODELS,
+  MAX_DAYS_AHEAD,
+  MODEL_NAMES,
+  lastDayAhead,
+  modelOrder,
+  ringModel,
+} from "../../../src/core/forecast/forecastModels";
 import { coversSite } from "../../../src/core/forecast/openMeteoClient";
 import { inRrfsArea } from "../../../src/core/forecast/rrfsArea";
 import { testLaunch } from "../../support/builders";
@@ -13,6 +20,18 @@ describe("modelOrder", () => {
       expect(order[0]).toBe(chosen);
       expect(order.slice(1)).toEqual(MODEL_NAMES.filter((name) => name !== chosen));
     }
+  });
+});
+
+describe("lastDayAhead", () => {
+  it("isTheRangeInWholeDaysLessADay", () => {
+    expect(lastDayAhead(FORECAST_MODELS.rrfs)).toBe(2);
+    expect(lastDayAhead(FORECAST_MODELS.ecmwf)).toBe(14);
+    expect(lastDayAhead(FORECAST_MODELS.gfs)).toBe(15);
+  });
+
+  it("givesMaxDaysAheadAsTheFarthestModel", () => {
+    expect(MAX_DAYS_AHEAD).toBe(15);
   });
 });
 

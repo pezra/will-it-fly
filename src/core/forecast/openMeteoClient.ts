@@ -6,7 +6,7 @@ import type { Coordinate, Launch } from "../sites/site";
 import { isTimeZone } from "../time";
 import type { TimeZone } from "../time";
 import { PRESSURE_LEVELS } from "./models";
-import { FORECAST_MODELS, MODEL_NAMES, modelOrder, presentModels, ringModel } from "./forecastModels";
+import { FORECAST_MODELS, MODEL_NAMES, lastDayAhead, modelOrder, presentModels, ringModel } from "./forecastModels";
 import type { ForecastModel, ModelName, RequestKind } from "./forecastModels";
 import { sitePoints } from "./sitePoints";
 import type {
@@ -138,12 +138,10 @@ function coversPoints(model: ForecastModel, launches: readonly Launch[]): boolea
 
 /**
  * Whether `model` is predicted to cover the days through `lastDate`, asked on the device's `today`:
- * through today plus its range in whole days, less a day of slack for the run delay and a site's zone
- * being behind the device's.
+ * through today plus its `lastDayAhead`.
  */
 function inRange(model: ForecastModel, lastDate: Temporal.PlainDate, today: Temporal.PlainDate): boolean {
-  const days = Math.floor(model.range.total({ unit: "days" })) - 1;
-  return Temporal.PlainDate.compare(lastDate, today.add({ days })) <= 0;
+  return Temporal.PlainDate.compare(lastDate, today.add({ days: lastDayAhead(model) })) <= 0;
 }
 
 /**
