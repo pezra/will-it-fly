@@ -18,11 +18,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
 const chromeBin = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-// Requests per load: surface, levels and neighbors for each of ECMWF and RRFS, sent in parallel
-// (every site in the e2e catalog and the start are in RRFS's area). A retry sends them all again.
-const REQUEST_KINDS = ["surface", "levels", "neighbors"];
-const MODELS = ["ecmwf", "rrfs"];
-const REQUESTS = REQUEST_KINDS.length * MODELS.length;
+// Requests per load, sent in parallel. Every site in the e2e catalog and the start are in RRFS's area,
+// so a US load fetches RRFS and ECMWF; only RRFS, the finest grid, gets the neighbors ring. A retry
+// sends them all again.
+const US_SET = ["surface:rrfs", "levels:rrfs", "neighbors:rrfs", "surface:ecmwf", "levels:ecmwf"];
+// A start outside RRFS's area fetches ECMWF and GFS; ECMWF is the finest grid there.
+const OUTSIDE_SET = ["surface:ecmwf", "levels:ecmwf", "neighbors:ecmwf", "surface:gfs", "levels:gfs"];
+const REQUESTS = US_SET.length;
 // The hold after a 429 (RATE_LIMIT_HOLD_MS), in ms, and the most auto-retries in a row.
 const HOLD_MS = 70_000;
 const AUTO_RETRIES = 3;
@@ -120,6 +122,12 @@ async function launchChrome(debugPort, profile) {
   throw new Error("Chrome did not start");
 }
 
+// Los Tanques, Colombia: outside RRFS's area.
+const COLOMBIA_START = {
+  start: { kind: "place", name: "e2e Colombia", coordinate: { latitude: 4.4763, longitude: -76.1535 } },
+  maxHours: 2,
+  kiteMinutes: 30,
+};
 const STORED_START = {
   start: { kind: "place", name: "e2e", coordinate: { latitude: 40.015, longitude: -105.27 } },
   maxHours: 2,
@@ -363,6 +371,26 @@ const scenarios = {
       await sleep(4_000);
       check("429-give-up: nothing more is sent", sets() === 1 + AUTO_RETRIES, `${sets()} sets`);
     });
+  },
+
+  async outside(appPort) {
+    await scenario("outside", "ok", appPort, async (c) => {
+      const loaded = await c.waitFor(listLoaded, 20_000);
+      check("outside: the list loads", !!loaded, loaded ? `at ${fmt(loaded.t)}` : snippet(c.last()));
+      await sleep(1_500);
+      const reqs = c.stub.forecastRequests();
+      const sent = reqs.map((r) => `${r.kind}:${r.model}`).sort();
+      check("outside: no RRFS request", !reqs.some((r) => r.model === "rrfs"), sent.join(","));
+      // The sites in range may fill more than one batch; each batch sends the whole set.
+      const batches = reqs.length / OUTSIDE_SET.length;
+      const perKind = (k) => reqs.filter((r) => `${r.kind}:${r.model}` === k).length;
+      check("outside: every batch sends ECMWF surface/levels/neighbors and GFS surface/levels, nothing else",
+        Number.isInteger(batches) && batches >= 1 && OUTSIDE_SET.every((k) => perKind(k) === batches) && reqs.every((r) => r.outcome === "200"),
+        reqs.map((r) => `${r.kind}:${r.model}:${r.outcome}`).join(" "));
+      const options = JSON.parse(await c.cdp.run(`JSON.stringify([...document.querySelectorAll('select[aria-label="Forecast model"] option')].map((o) => o.value))`));
+      check("outside: the model menu offers exactly ECMWF and GFS", [...options].sort().join(",") === "ecmwf,gfs", JSON.stringify(options));
+      check("outside: no \"Couldn't\" text in any sample", !c.samples.some(has("Couldn't")));
+    }, COLOMBIA_START);
   },
 
   async "503"(appPort) {

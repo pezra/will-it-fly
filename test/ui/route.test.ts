@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MODEL_NAMES } from "../../src/core/scoring/hourEvaluator";
-import type { ModelName } from "../../src/core/scoring/hourEvaluator";
+import { MODEL_NAMES } from "../../src/core/forecast/forecastModels";
+import type { ModelName } from "../../src/core/forecast/forecastModels";
 import { activeMode, listHref, parseRoute, resolveRoute, routeHref, siteHref } from "../../src/ui/route";
 import type { Site } from "../../src/core/sites/site";
 import type { SiteLookup } from "../../src/ui/siteLookup";

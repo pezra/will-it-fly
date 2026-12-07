@@ -3,7 +3,8 @@ import type { ModelRaw, Transport } from "../../../src/core/forecast/openMeteoCl
 import { createSiteForecastCache } from "../../../src/core/forecast/siteForecastCache";
 import { getRecommendations } from "../../../src/core/recommendation/recommendationService";
 import type { DaylightRow, RecommendationResult } from "../../../src/core/recommendation/types";
-import type { HourResult, ModelName } from "../../../src/core/scoring/hourEvaluator";
+import type { HourResult } from "../../../src/core/scoring/hourEvaluator";
+import type { ModelName } from "../../../src/core/forecast/forecastModels";
 import type { Site } from "../../../src/core/sites/site";
 import ecmwfLevelsURL from "../../fixtures/openmeteo-ecmwf-levels.url.txt?raw";
 import ecmwfNeighborsURL from "../../fixtures/openmeteo-ecmwf-neighbors.url.txt?raw";
@@ -38,13 +39,15 @@ beforeAll(async () => {
 
 type Hourly = Record<string, (number | string | null)[]>;
 type Responses = { hourly: Hourly }[];
+/** The models the recorded sites use on the recorded days. */
+type PairModel = "ecmwf" | "rrfs";
 /** Each model's surface and levels bodies. */
-type LaunchBodies = Record<ModelName, Pick<ModelRaw, "surface" | "levels">>;
+type LaunchBodies = Record<PairModel, Pick<ModelRaw, "surface" | "levels">>;
 /**
  * One site's hourly series from each model's surface and levels responses (the sites are in the
  * order Glenwood, Crested Butte, Boulder).
  */
-type Location = Record<ModelName, { surface: Hourly; levels: Hourly }>;
+type Location = Record<PairModel, { surface: Hourly; levels: Hourly }>;
 
 /** The recorded surface and levels responses. */
 const RECORDED_LAUNCHES: LaunchBodies = {
@@ -54,7 +57,7 @@ const RECORDED_LAUNCHES: LaunchBodies = {
 
 /** The recorded surface and levels responses, with edits to the sites' hours. */
 function editedLaunches(edit: (locations: Location[]) => void): LaunchBodies {
-  const parse = (model: ModelName) => ({
+  const parse = (model: PairModel) => ({
     surface: JSON.parse(RECORDED[model].surface) as Responses,
     levels: JSON.parse(RECORDED[model].levels) as Responses,
   });
@@ -209,7 +212,7 @@ describe("ECMWF-primary characterization", () => {
     expect(boulder?.best?.window.confidence).toBe("primaryOnly");
 
     const stormy = (glenwood?.launches[0]?.daylight ?? []).filter((row) =>
-      sides(row).ecmwf.reasons.some((r) => r.kind === "rrfsSeesStorms"),
+      sides(row).ecmwf.reasons.some((r) => r.kind === "checkSeesStorms"),
     );
     expect(stormy.length).toBeGreaterThan(0);
     expect(stormy.every((row) => sides(row).ecmwf.call !== "noGo")).toBe(true);

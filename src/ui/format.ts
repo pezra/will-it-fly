@@ -5,10 +5,12 @@ import { OpenMeteoError } from "../core/forecast/openMeteoClient";
 import type { DriveTime } from "../core/travel/driveTime";
 import type { TravelStage } from "../core/travel/inRange";
 import type { Confidence } from "../core/scoring/modelAgreement";
-import type { RrfsFallback, SiteRecommendation } from "../core/recommendation/types";
-import type { HourCall, HourCondition, ModelName, Reason } from "../core/scoring/hourEvaluator";
+import type { Fallback, SiteRecommendation } from "../core/recommendation/types";
+import type { HourCall, HourCondition, Reason } from "../core/scoring/hourEvaluator";
+import { FORECAST_MODELS } from "../core/forecast/forecastModels";
+import type { ModelName } from "../core/forecast/forecastModels";
 import { SCORING_DEFAULTS } from "../core/scoring/defaults";
-import { CHECK_MODEL, MODEL_LABEL, effectiveIdealArcs } from "../core/scoring/hourEvaluator";
+import { effectiveIdealArcs } from "../core/scoring/hourEvaluator";
 import type { Coordinate, DegreeArc, Launch, Site, SiteKind, SiteSource } from "../core/sites/site";
 import { effectiveLimits } from "../core/sites/site";
 import { formatDate, sameDay } from "../core/time";
@@ -247,7 +249,7 @@ export function confidenceLabel(confidence: Confidence, model: ModelName): strin
     case "low":
       return "low confidence";
     case "primaryOnly":
-      return `${MODEL_LABEL[model]} only`;
+      return `${FORECAST_MODELS[model].label} only`;
   }
 }
 
@@ -275,53 +277,58 @@ export function driveLabel(driveTime: DriveTime): string {
 }
 
 /**
- * The list's note when RRFS was asked for and some of the shown sites used ECMWF instead. A site
- * counts when any of its launches fell back; sites with no launch evaluations (closed ones) aren't
- * counted at all. Undefined for ECMWF and when nothing fell back.
+ * The list's note when some of the shown sites use another model than `chosen`, the model the
+ * result was loaded with. A site counts when any of its launches fell back (named from the first
+ * such launch); sites with no launch evaluations (closed ones) aren't counted at all. The used
+ * model is "other models" when the sites used different ones. Undefined when nothing fell back.
  */
 export function fallbackLine(
-  model: ModelName,
+  chosenModel: ModelName,
   shown: readonly SiteRecommendation[],
 ): string | undefined {
-  if (model !== "rrfs") return undefined;
   const evaluated = shown.filter((rec) => rec.launches.length > 0);
-  const reasons = evaluated.flatMap((rec) => {
-    const reason = rec.launches.find((l) => l.fellBack !== undefined)?.fellBack;
-    return reason === undefined ? [] : [reason];
+  const fallen = evaluated.flatMap((rec) => {
+    const launch = rec.launches.find((l) => l.fellBack !== undefined);
+    return launch?.fellBack === undefined ? [] : [{ reason: launch.fellBack, model: launch.model }];
   });
-  const fellBack = reasons.length;
-  if (fellBack === 0) return undefined;
-  const kinds = new Set(reasons);
-  const reason = kinds.size > 1 ? "mixed" : (reasons[0] as RrfsFallback);
+  const first = fallen[0];
+  if (first === undefined) return undefined;
+  const fellBack = fallen.length;
+  const chosen = FORECAST_MODELS[chosenModel].label;
+  const used = fallen.every((f) => f.model === first.model) ? FORECAST_MODELS[first.model].label : "other models";
+  const kinds = new Set(fallen.map((f) => f.reason));
+  const reason: Fallback | "mixed" = kinds.size > 1 ? "mixed" : first.reason;
   if (fellBack === evaluated.length) {
-    if (reason === "range") return "RRFS doesn't cover this day, so it uses ECMWF.";
-    if (reason === "mixed") return "RRFS doesn't cover these sites on this day, so they use ECMWF.";
+    if (reason === "range") return `${chosen} doesn't cover this day, so it uses ${used}.`;
+    if (reason === "mixed") return `${chosen} doesn't cover these sites on this day, so they use ${used}.`;
     return fellBack === 1
-      ? "RRFS doesn't cover this site, so it uses ECMWF."
-      : "RRFS doesn't cover these sites, so they use ECMWF.";
+      ? `${chosen} doesn't cover this site, so it uses ${used}.`
+      : `${chosen} doesn't cover these sites, so they use ${used}.`;
   }
-  const sites = `${fellBack} ${fellBack === 1 ? "site uses" : "sites use"} ECMWF`;
-  if (reason === "range") return `${sites} (RRFS doesn't cover this day).`;
-  if (reason === "mixed") return `${sites} (RRFS doesn't cover them on this day).`;
-  return `${sites} (RRFS doesn't cover ${fellBack === 1 ? "it" : "them"}).`;
+  const sites = `${fellBack} ${fellBack === 1 ? "site uses" : "sites use"} ${used}`;
+  if (reason === "range") return `${sites} (${chosen} doesn't cover this day).`;
+  if (reason === "mixed") return `${sites} (${chosen} doesn't cover them on this day).`;
+  return `${sites} (${chosen} doesn't cover ${fellBack === 1 ? "it" : "them"}).`;
 }
 
 /**
- * The model behind a site's call: its best launch's, else the one model every launch used (all of
- * them fell back, say), else the requested one.
+ * The site page's "Forecast model" text: the models behind the site's call, "ECMWF, checked by GFS"
+ * or "ECMWF only". They are its best launch's pair, else the pairs its launches used, each once in
+ * launch order and joined with "; ", else (no launches) `chosen` alone.
  */
-export function siteModel(rec: SiteRecommendation, requested: ModelName): ModelName {
-  if (rec.best !== undefined) return rec.best.model;
-  const models = new Set(rec.launches.map((l) => l.model));
-  const [only] = models;
-  return models.size === 1 && only !== undefined ? only : requested;
-}
-
-/** The site page's note on a launch that fell back from RRFS to ECMWF. */
-export function launchFallbackNote(reason: RrfsFallback): string {
-  return reason === "area"
-    ? "RRFS doesn't cover this area, so this launch uses ECMWF."
-    : "RRFS doesn't cover this day here, so this launch uses ECMWF.";
+export function modelFact(rec: SiteRecommendation, chosen: ModelName): string {
+  const pairText = (model: ModelName, check: ModelName | undefined): string =>
+    check === undefined
+      ? `${FORECAST_MODELS[model].label} only`
+      : `${FORECAST_MODELS[model].label}, checked by ${FORECAST_MODELS[check].label}`;
+  if (rec.best !== undefined) {
+    const bestId = rec.best.launch.id;
+    const evaluation = rec.launches.find((l) => l.launch.id === bestId);
+    return pairText(rec.best.model, evaluation?.check);
+  }
+  if (rec.launches.length === 0) return pairText(chosen, undefined);
+  const pairs = rec.launches.map((l) => pairText(l.model, l.check));
+  return [...new Set(pairs)].join("; ");
 }
 
 /** One column of the hourly table: what it shows, and which model's data it reads. */
@@ -335,19 +342,20 @@ export interface HourlyColumn {
 }
 
 /**
- * The hourly table's columns, in order, for a launch whose primary model is `model`: the primary
- * model first, then the check model. CAPE, cloud base and TI come from the primary model. A kiting
- * site has no cloud base or TI column.
+ * The hourly table's columns, in order, for a launch whose primary model is `model` and check model
+ * `check`: the primary model first, then the check model. With no check model, its columns stay
+ * (empty) under a generic "Check" header. CAPE, cloud base and TI come from the primary model. A
+ * kiting site has no cloud base or TI column.
  */
-export function hourlyColumns(model: ModelName, kind: SiteKind): readonly HourlyColumn[] {
-  const primary = MODEL_LABEL[model];
-  const check = MODEL_LABEL[CHECK_MODEL[model]];
+export function hourlyColumns(model: ModelName, check: ModelName | undefined, kind: SiteKind): readonly HourlyColumn[] {
+  const primary = FORECAST_MODELS[model].label;
+  const checkLabel = check === undefined ? "Check" : FORECAST_MODELS[check].label;
   const columns: HourlyColumn[] = [
     { header: "Time", value: "time" },
     { header: primary, value: "call", side: "primary" },
     { header: "Wind / gust / dir", value: "wind", side: "primary", withGust: true },
-    { header: check, value: "call", side: "check" },
-    { header: `${check} wind / dir`, value: "wind", side: "check" },
+    { header: checkLabel, value: "call", side: "check" },
+    { header: `${checkLabel} wind / dir`, value: "wind", side: "check" },
     { header: "CAPE J/kg", value: "cape", side: "primary" },
   ];
   if (kind === "flying") {

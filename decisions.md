@@ -2,9 +2,19 @@
 
 Architectural decisions that would be costly to reverse. Newest first.
 
+## Forecast models are picked by priority order, and each site fetches its first two (2026-12-07, `40-region-specific-check-models`)
+
+Models are metadata records (coverage, range, grid size, daylight), and roles are configuration: per launch and day the primary is the first model in the order (the chosen one, then RRFS > ECMWF > GFS) covering three quarters of the window hours, and the check is the first other model with a forecast. RRFS covers only North America for 3½ days, and GFS is the one global Open-Meteo model with every field the scorer reads. Each site fetches only its first two models in area and range, with the ring from the finer grid, and the per-model cache (`forecast-v6`) keeps a switch to at most one more model.
+
+### Rejected
+- A fixed check model per region: each new model is another special case.
+- Fetching every model that covers a site: every US load pays for GFS it rarely uses.
+- ICON as the worldwide check: no boundary layer height.
+- Requiring the check to cover the day: a partial RRFS would stop checking ECMWF.
+
 ## One Open-Meteo request per model, RRFS only inside its grid (2026-12-05, `per-model-forecast-requests`)
 
-Each batch sends ECMWF's surface, levels and neighbor requests for every site, and RRFS's for the sites whose forecast and ring points are all inside the HRRR 3 km grid, 15 km in from its edges. A two-model request suffixes each location's series with the model only where both models have data; elsewhere Open-Meteo drops RRFS silently and returns plain keys, so reading it rested on undocumented, per-location behavior. One model per request gives plain keys everywhere. An RRFS request with any point off its grid fails for every point, so the client has to know the grid, and a site is in or out as a whole. If RRFS still answers "No data is available", the batch loads with ECMWF only. The cost: Open-Meteo charges at least one call per location per request, so the two-variable neighbor ring costs twice what it did, about 14.5 weighted calls per US site instead of 9.6.
+Each batch sends ECMWF's surface, levels and neighbor requests for every site, and RRFS's for the sites whose forecast and ring points are all inside the HRRR 3 km grid, 15 km in from its edges. A two-model request suffixes each location's series with the model only where both models have data; elsewhere Open-Meteo drops RRFS silently and returns plain keys, so reading it rested on undocumented, per-location behavior. One model per request gives plain keys everywhere. An RRFS request with any point off its grid fails for every point, so the client has to know the grid, and a site is in or out as a whole. If RRFS still answers "No data is available", the batch loads with ECMWF only. Each site now fetches only its first two models by priority order, and only the finer-grid one gets a neighbor ring (updated 2026-12-07, `40-region-specific-check-models`). The cost: Open-Meteo charges at least one call per location per request, so the two-variable neighbor ring costs twice what it did, about 14.5 weighted calls per US site instead of 9.6.
 
 ### Rejected
 - Keeping two-model requests and reading plain keys as ECMWF: it rests on Open-Meteo's undocumented habit and adds a third way to name a key.
@@ -146,18 +156,18 @@ A site page has no mode in its URL, so if the mode decided the rules a park coul
 
 ## The primary model is a per-request choice, evaluated by role (2026-11-09, `primary-model-switch`)
 
-The request names a primary model (ECMWF or RRFS). Each launch is evaluated with that model deciding and the other as the cross-check, and every result past the hour evaluator (daylight rows, windows, agreement, confidence) is shaped by role, not by model name. With RRFS asked for, a launch falls back to ECMWF for the whole day when RRFS covers less than 75% of the day's window hours. A site outside RRFS's area always uses ECMWF (updated 2026-12-05, `per-model-forecast-requests`).
+The request names a primary model (ECMWF or RRFS). Each launch is evaluated with that model deciding and the other as the cross-check, and every result past the hour evaluator (daylight rows, windows, agreement, confidence) is shaped by role, not by model name. With RRFS asked for, a launch falls back to ECMWF for the whole day when RRFS covers less than 75% of the day's window hours. A site outside RRFS's area always uses ECMWF (updated 2026-12-05, `per-model-forecast-requests`). Superseded in part by "Forecast models are picked by priority order": the roles now come from a priority order over three models, and the check is the first other model with a forecast.
 
 RRFS is better in some places but stops about 3½ days out. It is a straight swap of roles, so one set of rules serves both models. Role-named fields make the compiler find every reader that assumed ECMWF decides. A whole-day fallback keeps a window's hours and its agreement on one model. The threshold is 75% rather than half, because RRFS usually ends late morning on day +3, which is about half a November day, and keeping RRFS then hides afternoon windows.
 
 ### Rejected
 - Model-named rows plus a "which is primary" key. Any reader that forgot the key would quietly keep showing ECMWF.
 - Falling back hour by hour. Windows and agreement would mix models.
-- One generic "other model sees storms" reason kind. A kind has fixed text and severity, and two kinds cost one line each.
+- One generic "other model sees storms" reason kind. A kind has fixed text and severity, and two kinds cost one line each. Reversed 2026-12-07: with models as data, a kind per model meant editing the scorer for every new model.
 
 ## The model choice is in the URL, with a device default only the control writes (2026-11-09, `primary-model-switch`)
 
-Every app URL carries `?model=` in the hash, and a URL without one is rewritten in place to a default saved on the device (`willItFly.model.v1`). Only the model control writes that default. The model is part of the weather load key, so a switch re-evaluates from the cached forecast, which holds both models, and shows loading rather than the old model's result.
+Every app URL carries `?model=` in the hash, and a URL without one is rewritten in place to a default saved on the device (`willItFly.model.v1`). Only the model control writes that default. The model is part of the weather load key, so a switch re-evaluates from the cached forecast, which holds both models, and shows loading rather than the old model's result. A switch now fetches at most one more model (updated 2026-12-07, `40-region-specific-check-models`).
 
 A shared link, Back and a reload must keep the model, and the home screen icon has no model in its URL. Unlike the start point, the model isn't private, so the URL is fine for it. Opening someone else's link shouldn't change what your app opens with.
 

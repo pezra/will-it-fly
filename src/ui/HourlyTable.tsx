@@ -98,7 +98,7 @@ function Cell({ column, row }: { column: HourlyColumn; row: DaylightRow }) {
 
 /**
  * One launch's daylight hours, the primary model's columns first and the check model's after
- * them, both named from the launch's model. Scrolls sideways on a phone with the time column
+ * them, named from the launch's two models. Scrolls sideways on a phone with the time column
  * pinned. Reasons for each hour follow the table.
  */
 export function HourlyTable({
@@ -110,8 +110,8 @@ export function HourlyTable({
   kind: SiteKind;
   deviceZone: TimeZone;
 }) {
-  const { launch, daylight, model } = evaluation;
-  const columns = hourlyColumns(model, kind);
+  const { launch, daylight, model, check } = evaluation;
+  const columns = hourlyColumns(model, check, kind);
   const first = daylight[0];
   if (first === undefined) return <p class="note">No daylight hours left in this forecast.</p>;
   const suffix = zoneSuffix(first.time, deviceZone);

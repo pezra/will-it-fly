@@ -9,10 +9,12 @@
 //              every later request is answered like `ok`
 //   429-after-first  the first set is answered like `ok`; every later request gets a 429 (Minutely)
 //   503        answers 503
-//   hang-once  the FIRST request of each kind and model (surface, levels, neighbors; ecmwf, rrfs) never answers
+//   hang-once  the FIRST request of each kind and model (surface, levels, neighbors; ecmwf, rrfs, gfs) never answers
 //              (socket kept open); every later request is answered like `ok`
 //   hang       every request never answers
-// A set is the six requests of one batch (three kinds, for each of ECMWF and RRFS), which arrive in
+// A set is the requests of one batch: for a US start, RRFS surface/levels/neighbors and ECMWF
+// surface/levels (five); for a start outside RRFS's area, ECMWF surface/levels/neighbors and GFS
+// surface/levels (GFS never gets a neighbors request, so there is no such fixture). They arrive in
 // any order, so requests are counted per kind and model: the n-th request of each kind and model
 // belongs to set n. Each request's log entry has `set` and
 // `locations` (how many points the URL asks for). `setMode(mode)` changes the mode while running.
@@ -47,11 +49,12 @@ function denverMidnight(day) {
   throw new Error(`no Denver midnight for ${day}`);
 }
 
-/** ecmwf (`ecmwf_ifs`, `ecmwf_ifs025`) or rrfs (`ncep_rrfs_conus`), from the `models` parameter. */
+/** ecmwf (`ecmwf_ifs`, `ecmwf_ifs025`), rrfs (`ncep_rrfs_conus`) or gfs (`gfs_global`), from the `models` parameter. */
 function modelOf(query) {
   const models = query.get("models") ?? "";
   if (models.startsWith("ecmwf_ifs")) return "ecmwf";
   if (models === "ncep_rrfs_conus") return "rrfs";
+  if (models === "gfs_global") return "gfs";
   throw new Error(`stub: unknown models=${models}`);
 }
 

@@ -1,6 +1,6 @@
 import { firstLaunchCoordinate } from "../recommendation/ranker";
 import type { RecommendationResult } from "../recommendation/types";
-import type { ModelName } from "../scoring/hourEvaluator";
+import type { ModelName } from "../forecast/forecastModels";
 import type { Coordinate, Site } from "../sites/site";
 import type { TravelTimes } from "./applyTravel";
 import { startKey } from "./driveTime";

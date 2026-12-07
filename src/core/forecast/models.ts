@@ -1,3 +1,5 @@
+import type { ModelName } from "./forecastModels";
+
 export type PressureLevel = 700 | 600 | 500;
 
 export const PRESSURE_LEVELS: readonly PressureLevel[] = [700, 600, 500];
@@ -34,16 +36,15 @@ export interface NeighborWind {
 }
 
 /**
- * 10 m wind series for the neighbor request's center point (the site's highest launch, snapped to
- * the nearest grid cell). Compare neighbors against this, not against the surface request's wind.
+ * A site's neighbor ring from one model: the 10 m winds at the neighbor request's center point (the
+ * site's highest launch, snapped to the nearest grid cell) and at each neighbor. Compare neighbors
+ * against `center`, not against the surface request's wind.
  */
-export interface NeighborCenter {
-  ecmwf: NeighborWind[];
-  rrfs: NeighborWind[];
-}
-
-export interface NeighborForecast extends NeighborCenter {
-  bearingDeg: number;
+export interface SiteRing {
+  /** The model the ring is from: the finest-grid model fetched for the site (see `ringModel`). */
+  model: ModelName;
+  center: NeighborWind[];
+  neighbors: { bearingDeg: number; winds: NeighborWind[] }[];
 }
 
 /** One day's sunrise and sunset, in the forecast point's zone. */
@@ -56,15 +57,11 @@ export interface LaunchForecast {
   launchID: string;
   /** The elevation of the point these series are for: the launch's, or the higher launch's it shares. */
   pointElevationFt: number;
-  ecmwf: ModelHour[];
-  /** Empty when `inRrfsArea` is false. */
-  rrfs: ModelHour[];
-  neighborCenter: NeighborCenter;
-  neighbors: NeighborForecast[];
+  /** Each fetched model's series. A model not fetched for the site, or that had no data, is absent. */
+  series: Partial<Record<ModelName, ModelHour[]>>;
+  /** The site's ring, shared by its launches. Undefined when its ring model wasn't fetched with a ring. */
+  ring: SiteRing | undefined;
+  /** The models fetched for the site that Open-Meteo had no data for, so they have no series. */
+  noData: readonly ModelName[];
   days: DaylightDay[];
-  /**
-   * Whether Open-Meteo's RRFS covers the site: the area check put it in (see `siteModels`), so RRFS
-   * was fetched for it. When false, every RRFS series is empty.
-   */
-  inRrfsArea: boolean;
 }

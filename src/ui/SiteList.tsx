@@ -3,7 +3,7 @@ import type { FetchFailureKind } from "../core/forecast/fetchFailure";
 import type { Recommendations } from "./useRecommendations";
 import { EXAMPLE_PLACE, offersExample } from "./useTravel";
 import type { Travel } from "./useTravel";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import type { ModelName } from "../core/forecast/forecastModels";
 import { missingSiteIds } from "../core/travel/inRange";
 import { DayTitle } from "./DayTitle";
 import { ForecastStatus } from "./ForecastStatus";
@@ -94,17 +94,22 @@ function ExampleButton({ travel }: { travel: Travel }) {
 
 /**
  * `day` is the route's day, undefined for the default day; `model` is the route's model, kept by
- * every link, and `setModel` switches it. Lists `travel.shown`, the sites of `travel.mode`.
+ * every link, and `setModel` switches it. `effectiveModel` is the one the forecast loaded with. Lists `travel.shown`, the sites of `travel.mode`.
  */
 export function SiteList({
   travel,
   day,
   model,
+  effectiveModel,
+  modelMenu,
   setModel,
 }: {
   travel: Travel;
   day: Temporal.PlainDate | undefined;
   model: ModelName;
+  /** The model the forecast loads with, and the models whose menu entries are offered. */
+  effectiveModel: ModelName;
+  modelMenu: readonly ModelName[];
   setModel: (model: ModelName) => void;
 }) {
   const { state, location, now, timeZone, refresh, retry, retryAt, autoRetry, rateLimitReason } = travel.recs;
@@ -135,6 +140,8 @@ export function SiteList({
           key="travel"
           travel={travel}
           model={model}
+          effectiveModel={effectiveModel}
+          modelMenu={modelMenu}
           setModel={setModel}
           routeDay={day}
         />
@@ -179,6 +186,8 @@ export function SiteList({
         key="travel"
         travel={travel}
         model={model}
+        effectiveModel={effectiveModel}
+        modelMenu={modelMenu}
         setModel={setModel}
         routeDay={day}
       />

@@ -7,7 +7,7 @@ import type { SiteForecastCache } from "../../src/core/forecast/siteForecastCach
 import { firstLaunchCoordinate } from "../../src/core/recommendation/ranker";
 import { getRecommendations } from "../../src/core/recommendation/recommendationService";
 import type { RecommendationResult } from "../../src/core/recommendation/types";
-import type { ModelName } from "../../src/core/scoring/hourEvaluator";
+import type { ModelName } from "../../src/core/forecast/forecastModels";
 import type { Coordinate, Site, SiteKind } from "../../src/core/sites/site";
 import { applyTravel } from "../../src/core/travel/applyTravel";
 import type { TravelTimes } from "../../src/core/travel/applyTravel";
@@ -163,8 +163,11 @@ function countingWeather(sites: readonly Site[]): { transport: Transport; fetche
   return { transport, fetched, urls };
 }
 
-/** The requests one batch of sites in RRFS's area sends: a surface, a levels and a neighbor request per model. */
-const BATCH_REQUESTS = 6;
+/**
+ * The requests one batch of sites in RRFS's area sends: a surface and a levels request per model, and
+ * a neighbor request for RRFS, their ring model.
+ */
+const BATCH_REQUESTS = 5;
 
 /** The `latitude=` values an Open-Meteo request asked for. */
 function latitudes(url: string): number[] {

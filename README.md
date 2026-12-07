@@ -24,13 +24,13 @@ Fly and Kite switch the list. Fly lists paragliding sites and never lists a kiti
 
 The drive time starts at 2 h from your location, with 1, 2, 3 or 4 h to choose from. Kite mode offers 15 min, 30 min or 1 h instead, and starts at 30 min. Each mode remembers its own drive time, and both use the same start point. The search box shows the place you start from. Search for a town or address to start from there instead, and "Use my location" switches back to your location once a place is chosen. Start point and drive time are remembered on this device.
 
-The forecast model is ECMWF or RRFS. The one you pick makes the call for every site, and the other checks it. The model menu shows which is in use. The choice is in the link, so a link you share, Back and a reload all keep it, and your last choice is remembered on this device. RRFS only covers the US, southern Canada and northern Mexico, and only runs about 3½ days ahead. With RRFS chosen, sites outside that area and days beyond that range use ECMWF, and the list and the site page say so.
+The forecast model is RRFS, ECMWF or GFS. The menu lists them in that order and hides the ones that don't cover your start point, since RRFS only covers the US, southern Canada and northern Mexico. The one you pick decides first. If it doesn't cover a site or a day, the next model in that order that does decides instead, and the list says so. Each site's page shows the two models it used. The choice is in the link, so a link you share, Back and a reload all keep it, and your last choice is remembered on this device. A link to a model that doesn't cover your start keeps that model, but the app uses the next one that does, and the menu shows it. [Forecasts](#forecasts) has the rules.
 
 Without a start point the list is empty and asks you to set one, since there is nothing to measure from. When the list is empty, because there is no start point or no site within the drive time, "Check out how this looks for a location with sites" sets Boulder as the start point so you can see the app at work.
 
 The app loads the sites for the area around the start as it needs them. If part of that area couldn't load, the list shows the sites that did, says "Couldn't load sites for part of this area." and offers Retry, and it doesn't offer Boulder, since it can't tell whether a site is in range. A site's page that can't load its site says so, with Retry. If the app was updated while the page was open, both ask you to reload instead.
 
-The list labels a site with tow launches "Tow" or "Foot & tow"; foot-only sites show no label. Tap a site to see its launches (its page says whether each is a foot or tow launch), the hour by hour conditions from both models (the one making the call first), and the reasons for each hour's call. Refresh fetches a new forecast, unless the last one is under 5 minutes old. The list fills in as forecasts arrive, nearest sites first. If Open-Meteo, the weather service, limits requests, the sites that loaded stay on screen and the rest are retried by themselves about a minute later. A daily or hourly limit isn't retried, and the list shows Open-Meteo's own message instead. Each site's forecast is reused for an hour, and the age shown is that of the oldest one on screen. Hours are in each site's local time, labeled with its zone (PST, say) when that differs from your device's.
+The list labels a site with tow launches "Tow" or "Foot & tow"; foot-only sites show no label. Tap a site to see its launches (its page says whether each is a foot or tow launch), the two models it uses ("Forecast model"), the hour by hour conditions from both (the one making the call first), and the reasons for each hour's call. Refresh fetches a new forecast, unless the last one is under 5 minutes old. The list fills in as forecasts arrive, nearest sites first. If Open-Meteo, the weather service, limits requests, the sites that loaded stay on screen and the rest are retried by themselves about a minute later. A daily or hourly limit isn't retried, and the list shows Open-Meteo's own message instead. Each site's forecast is reused for an hour, and the age shown is that of the oldest one on screen. Hours are in each site's local time, labeled with its zone (PST, say) when that differs from your device's.
 
 A site's page can also show "Site notes" from its guide and "Curation notes", which say how the site's data was taken from that guide.
 
@@ -58,16 +58,17 @@ Every number below lives in `SCORING_DEFAULTS` (`src/core/scoring/defaults.ts`).
 
 ### Forecasts
 
-Each open launch gets two forecasts from Open-Meteo:
+Each open launch gets forecasts from two of three models, from Open-Meteo:
 
-- **ECMWF** (`ecmwf_ifs` for surface fields and boundary layer height, `ecmwf_ifs025` for the 700, 600 and 500 hPa levels).
 - **RRFS** (`ncep_rrfs_conus`, the 3 km successor to HRRR). It's the default primary model.
+- **ECMWF** (`ecmwf_ifs` for surface fields and boundary layer height, `ecmwf_ifs025` for the 700, 600 and 500 hPa levels).
+- **GFS** (`gfs_global`, about 13 km, for every field).
 
 A site's launches are close together, so they share the forecast for the site's highest launch, at its coordinate and elevation. A launch more than 1,000 ft below the highest gets its own forecast at its own elevation.
 
-Either model can be the **primary model**, with RRFS as the default. The primary model's hours decide the calls, scores, reasons and windows. The other is the **check model**, used for model agreement and storm detection. Both are evaluated with the same rules and thresholds; only the roles swap.
+The models are tried in a priority order: the model you pick first, then the others in the default order, RRFS > ECMWF > GFS. For each launch and day, the **primary model** is the first model in that order that covers the day: it has at least three quarters (0.75) of the day's window hours, which are the daylight hours, from the current hour if it's today, that any model has. An hour counts as covered when the model has it with wind and precipitation. With no window hours left, the first model with a forecast for the launch stays primary, and if no model covers the day, the first model with a forecast is primary. The primary model's hours decide the calls, scores, reasons and windows. The **check model** is the first other model in the order with a forecast for the launch, however little of the day it covers; it's used for model agreement and storm detection. Both are evaluated with the same rules and thresholds; only the roles differ. A launch never mixes models within a day.
 
-RRFS covers the US, southern Canada and northern Mexico. A site outside that area always uses ECMWF, which decides alone with no check model, so its confidence is "ECMWF only". RRFS also runs only about 3½ days ahead. With RRFS primary, a launch falls back to ECMWF for the day when RRFS covers less than three quarters (0.75) of the day's window hours: daylight, from the current hour if it's today. An hour counts as covered when RRFS has it with wind and precipitation. With no window hours left, RRFS stays primary. A launch never mixes models within a day.
+Each site is fetched with the first two models in the order that cover it and are expected to reach the day. RRFS covers the US, southern Canada and northern Mexico, and runs only about 3½ days ahead (through the day after tomorrow); ECMWF and GFS cover everywhere, ECMWF for about 15 days and GFS about 16. So with RRFS chosen, a site outside RRFS's area, or a day beyond its range, gets ECMWF, checked by GFS. In RRFS's area, on a day RRFS covers too little of, ECMWF decides and RRFS's hours, where it has them, still check it. The date picker reaches as far as the longest-running model, 15 days out; that day only GFS reaches, so every site gets GFS alone, with no check model.
 
 Precipitation and gusts are reported for the hour *before* each timestamp, so flying hour h uses the larger of hour h and h+1. Everything else uses hour h.
 
@@ -97,7 +98,7 @@ These things produce warnings and lower the score:
 | Rule | Threshold |
 |---|---|
 | Storms coming | within 2 h before an hour with a precipitation no-go and CAPE ≥ 200 J/kg |
-| Other model sees storms (RRFS sees storms / ECMWF sees storms) | the check model has a precipitation no-go for this hour |
+| Check model sees storms (e.g. "GFS sees storms") | the check model has a precipitation no-go for this hour |
 | Overdevelopment risk | CAPE ≥ 500 J/kg |
 | Wind aloft | ≥ 25 mph |
 | Near max | launch wind within 2 mph of the site max |
@@ -126,7 +127,7 @@ The direction rules (outside the OK range, not ideal, and the ideal-direction sc
 
 If a launch has no ideal range, anywhere in its OK range counts as ideal. A single ideal heading (e.g. "Ideal 200") counts as ±15°.
 
-The nearby-wind check compares 10 m winds at the site's grid point (at its highest launch) and at points 5 mi N, E, S and W, within one model. It uses RRFS when it can, whichever model is primary, because ECMWF's ~9 km grid barely resolves 5 mi, and falls back to ECMWF. The check for wind 5 mi away outside the OK range uses the same four points and the same model. It compares each point's own wind with the launch's OK range, whatever the wind at launch, and only applies to launches with a curated OK range.
+The nearby-wind check compares 10 m winds at the site's grid point (at its highest launch) and at points 5 mi N, E, S and W, within one model. It uses the finest-grid model fetched for the site, whichever model is primary: RRFS where RRFS covers the site, because ECMWF's ~9 km grid barely resolves 5 mi, else ECMWF, and GFS on the last pickable day, when it's the only model. No other model's points stand in, so when that model has no wind for an hour (at the site or at every point 5 mi away), or Open-Meteo has no RRFS data for the site, the check is n/a. The check for wind 5 mi away outside the OK range uses the same four points and the same model. It compares each point's own wind with the launch's OK range, whatever the wind at launch, and only applies to launches with a curated OK range.
 
 **Gusts are not scored** at flying sites. Model gusts on light thermal days often run 10–14 mph over the mean wind, which says little about what you'll find at launch. Instead, an hour shows "⚠ high gusts possible" when the gust factor (each hour's gust minus that hour's 10 m wind, the larger of h and h+1) is at least 3× the site's gust-factor limit. That's 15 mph at the default limit of 5.
 
@@ -170,7 +171,7 @@ These produce warnings and lower the score:
 | Rule | Threshold |
 |---|---|
 | Storms coming | within 2 h before an hour with a precipitation no-go and CAPE ≥ 200 J/kg |
-| Other model sees storms (RRFS sees storms / ECMWF sees storms) | the check model has a precipitation no-go for this hour |
+| Check model sees storms (e.g. "GFS sees storms") | the check model has a precipitation no-go for this hour |
 | Overdevelopment risk | CAPE ≥ 500 J/kg |
 | High gusts possible | gust factor (each hour's gust minus that hour's 10 m wind, the larger of h and h+1) > 8 mph |
 | Near max | launch wind within 2 mph of the site max |
@@ -208,7 +209,7 @@ The check model **agrees** with the primary model for an hour when the check mod
 | High | the check model agrees on ≥ 75% of the hours it covers | 1.0 |
 | Medium | ≥ 40% | 0.85 |
 | Low | < 40% | 0.7 |
-| Primary model only ("ECMWF only" or "RRFS only") | the check model covers less than half the window | 0.85 |
+| Primary model only ("ECMWF only", "RRFS only" or "GFS only") | the check model covers less than half the window | 0.85 |
 
 Each launch gets its best window, and a site takes its best launch. Ties go to the earlier window and to the launch listed first. A site with no flyable window shows its most common no-go reason.
 

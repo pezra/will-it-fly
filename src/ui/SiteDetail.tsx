@@ -1,13 +1,12 @@
 import type { LaunchEvaluation } from "../core/recommendation/types";
-import { MODEL_LABEL } from "../core/scoring/hourEvaluator";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import type { ModelName } from "../core/forecast/forecastModels";
 import type { Site, SiteKind } from "../core/sites/site";
 import { BriefingSection } from "./BriefingSection";
 import { showsBriefing } from "./briefing";
 import { ResultBadge } from "./CallBadge";
 import { ForecastStatus } from "./ForecastStatus";
 import { HeldButton } from "./HeldButton";
-import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchFallbackNote, launchKindLabel, launchKindsLabel, limitsLine, miles, retryNotice, siteModel, sourceLabel } from "./format";
+import { arcsLabel, cautionLine, confidenceLabel, dayLabel, driveLabel, feet, idealLabel, launchKindLabel, launchKindsLabel, limitsLine, miles, modelFact, retryNotice, sourceLabel } from "./format";
 import { HourlyTable } from "./HourlyTable";
 import { listHref } from "./route";
 import { siteLookupNote } from "./siteLookup";
@@ -16,7 +15,15 @@ import type { TimeZone } from "../core/time";
 import { windowText } from "./timeZone";
 import type { Recommendations, RecommendationsState } from "./useRecommendations";
 
-function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluation: LaunchEvaluation; deviceZone: TimeZone }) {
+function LaunchSection({
+  site,
+  evaluation,
+  deviceZone,
+}: {
+  site: Site;
+  evaluation: LaunchEvaluation;
+  deviceZone: TimeZone;
+}) {
   const { launch, window } = evaluation;
   const kind = launchKindLabel(site, launch);
   return (
@@ -44,7 +51,6 @@ function LaunchSection({ site, evaluation, deviceZone }: { site: Site; evaluatio
             : `${windowText(window, deviceZone)}, ${confidenceLabel(window.confidence, evaluation.model)}`}
         </dd>
       </dl>
-      {evaluation.fellBack !== undefined && <p class="note">{launchFallbackNote(evaluation.fellBack)}</p>}
       <HourlyTable evaluation={evaluation} kind={site.kind} deviceZone={deviceZone} />
     </section>
   );
@@ -167,7 +173,7 @@ export function SiteDetail({
           </>
         )}
         <dt>Forecast model</dt>
-        <dd>{MODEL_LABEL[siteModel(rec, state.result.model)]}</dd>
+        <dd>{modelFact(rec, state.result.model)}</dd>
         {rec.driveTime !== undefined && (
           <>
             <dt>Drive time</dt>
@@ -230,7 +236,12 @@ export function SiteDetail({
         </p>
       )}
       {rec.launches.map((evaluation) => (
-        <LaunchSection key={evaluation.launch.id} site={site} evaluation={evaluation} deviceZone={recs.timeZone} />
+        <LaunchSection
+          key={evaluation.launch.id}
+          site={site}
+          evaluation={evaluation}
+          deviceZone={recs.timeZone}
+        />
       ))}
       {closedReason !== undefined && site.launches.length > 0 && (
         <section class="launch">

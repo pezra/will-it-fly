@@ -1,6 +1,6 @@
 import { useEffect } from "preact/hooks";
 import type { KeyValueStore } from "../core/keyValueStore";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import type { ModelName } from "../core/forecast/forecastModels";
 import type { SiteKind } from "../core/sites/site";
 import { MINUTES_PER_HOUR } from "../core/units";
 import { countURL, newPeriods } from "../core/usage";

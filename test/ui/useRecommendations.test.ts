@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ModelName } from "../../src/core/scoring/hourEvaluator";
+import type { ModelName } from "../../src/core/forecast/forecastModels";
 import type { RecommendationResult } from "../../src/core/recommendation/types";
 import type { SiteKind } from "../../src/core/sites/site";
 import type { FetchFailureKind } from "../../src/core/forecast/fetchFailure";

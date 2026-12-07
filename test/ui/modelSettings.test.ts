@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadDefaultModel, MODEL_SETTINGS_KEY, saveDefaultModel, switchModel } from "../../src/ui/modelSettings";
+import { loadDefaultModel, MODEL_SETTINGS_KEY, modelView, saveDefaultModel, switchModel } from "../../src/ui/modelSettings";
 import { mapStore } from "../support/builders";
 import { date } from "../support/time";
 
@@ -28,7 +28,7 @@ describe("loadDefaultModel and saveDefaultModel", () => {
   it.each([
     ["unquoted", "ecmwf"],
     ["upper case", '"ECMWF"'],
-    ["an unknown model", '"gfs"'],
+    ["an unknown model", '"icon"'],
     ["null", "null"],
     ["a number", "42"],
     ["an array", "[]"],
@@ -97,5 +97,32 @@ describe("switchModel", () => {
       },
     };
     expect(switchModel(store, { page: "list", mode: "flying" }, "rrfs")).toBe("#/?model=rrfs");
+  });
+});
+
+describe("modelView", () => {
+  const denver = { latitude: 39.74, longitude: -104.99 };
+  const losTanques = { latitude: 3.5, longitude: -76.5 };
+
+  it("lists every model, and uses the route's, near RRFS's area", () => {
+    expect(modelView("rrfs", denver)).toEqual({ effective: "rrfs", menu: ["rrfs", "ecmwf", "gfs"] });
+    expect(modelView("ecmwf", denver)).toEqual({ effective: "ecmwf", menu: ["rrfs", "ecmwf", "gfs"] });
+    expect(modelView("gfs", denver)).toEqual({ effective: "gfs", menu: ["rrfs", "ecmwf", "gfs"] });
+  });
+  it("hides RRFS outside its area and moves a chosen RRFS to the next model", () => {
+    expect(modelView("rrfs", losTanques)).toEqual({ effective: "ecmwf", menu: ["ecmwf", "gfs"] });
+    expect(modelView("gfs", losTanques)).toEqual({ effective: "gfs", menu: ["ecmwf", "gfs"] });
+  });
+  it("lists all and keeps the route's model with no start", () => {
+    expect(modelView("rrfs", undefined)).toEqual({ effective: "rrfs", menu: ["rrfs", "ecmwf", "gfs"] });
+    expect(modelView("gfs", undefined)).toEqual({ effective: "gfs", menu: ["rrfs", "ecmwf", "gfs"] });
+  });
+  it("writes neither the saved default nor anything else", () => {
+    const map = new Map<string, string>();
+    modelView("rrfs", losTanques);
+    expect(map.size).toBe(0);
+    const store = mapStore(map);
+    expect(loadDefaultModel(store)).toBe("rrfs");
+    expect(map.size).toBe(0);
   });
 });

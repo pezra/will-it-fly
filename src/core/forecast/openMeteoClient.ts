@@ -3,21 +3,20 @@ import { tryParseJSON } from "../json";
 import { offset } from "../sites/coordinate";
 import { elevationM } from "../sites/site";
 import type { Coordinate, Launch } from "../sites/site";
-import { MODEL_NAMES } from "../scoring/hourEvaluator";
-import type { ModelName } from "../scoring/hourEvaluator";
 import { isTimeZone } from "../time";
 import type { TimeZone } from "../time";
 import { PRESSURE_LEVELS } from "./models";
-import { inRrfsArea } from "./rrfsArea";
+import { FORECAST_MODELS, MODEL_NAMES, lastDayAhead, modelOrder, presentModels, ringModel } from "./forecastModels";
+import type { ForecastModel, ModelName, RequestKind } from "./forecastModels";
 import { sitePoints } from "./sitePoints";
 import type {
   DaylightDay,
   LaunchForecast,
   LevelData,
   ModelHour,
-  NeighborForecast,
   NeighborWind,
   PressureLevel,
+  SiteRing,
 } from "./models";
 
 export type OpenMeteoErrorKind = "api" | "http" | "unexpectedShape";
@@ -56,27 +55,36 @@ export interface TransportResponse {
 }
 export type Transport = (url: string) => Promise<TransportResponse>;
 
-/** One model's three response bodies, for a set of sites or one site's slice of them. */
+/** One model's response bodies, for a set of sites or one site's slice of them. */
 export interface ModelRaw {
   /** The surface variables at each site's points (see `sitePoints`). */
   surface: string;
   /** The pressure-level variables at the same points. */
   levels: string;
-  /** The neighbor ring winds. */
-  neighbors: string;
+  /** The neighbor ring winds. Absent when the model wasn't fetched with a ring (see `ringModel`). */
+  neighbors?: string;
 }
 
-/** One site's responses, per model. `rrfs` is absent for a site outside RRFS's area (see `siteModels`). */
-export interface ForecastRaw {
-  ecmwf: ModelRaw;
-  rrfs?: ModelRaw | undefined;
+/**
+ * One site's responses, per model: only the models fetched for it (see `siteModels`), less any that
+ * had no data.
+ */
+export type ForecastRaw = Partial<Record<ModelName, ModelRaw>>;
+
+/** What to fetch for one site. */
+export interface SiteRequest {
+  launches: readonly Launch[];
+  /** The models to fetch it with. */
+  models: readonly ModelName[];
+  /** The model, among `models`, to fetch its neighbor ring with. Undefined fetches no ring. */
+  ring: ModelName | undefined;
 }
 
-export interface FetchResult {
-  /** One per launch, site by site and in launch order within each. */
-  forecasts: LaunchForecast[];
-  /** One slice per site, in site order. */
-  raw: ForecastRaw[];
+/** One site's answer: its slice of each model's responses, and the models that had no data. */
+export interface FetchedSite {
+  raw: ForecastRaw;
+  /** The models Open-Meteo answered "No data is available" for (see `fetchForecasts`). */
+  noData: ModelName[];
 }
 
 export const DEFAULT_BASE_URL = "https://api.open-meteo.com";
@@ -84,36 +92,6 @@ export const NEIGHBOR_DISTANCE_M = 8047;
 export const NEIGHBOR_BEARINGS: readonly number[] = [0, 90, 180, 270];
 /** Center point plus N, E, S, W. */
 export const NEIGHBOR_POINTS_PER_SITE = 1 + NEIGHBOR_BEARINGS.length;
-
-export type RequestKind = keyof ModelRaw;
-
-/** How a model is requested from Open-Meteo. */
-interface OpenMeteoModel {
-  /** The Open-Meteo model id each request asks for. */
-  ids: Readonly<Record<RequestKind, string>>;
-  /** Whether its surface request also asks for sunrise and sunset. Exactly one model must, and every site has it. */
-  daylight: boolean;
-  /** Whether Open-Meteo may answer "No data is available" for a location outside its grid. */
-  mayLackData: boolean;
-}
-
-/**
- * Per-model request configuration. In `MODEL_NAMES` order, which is the order a load sends models'
- * requests in and the order their failures rank in. ECMWF's surface values come from `ecmwf_ifs` and
- * its pressure levels from `ecmwf_ifs025`.
- */
-const OPEN_METEO_MODELS: Readonly<Record<ModelName, OpenMeteoModel>> = {
-  ecmwf: {
-    ids: { surface: "ecmwf_ifs", levels: "ecmwf_ifs025", neighbors: "ecmwf_ifs" },
-    daylight: true,
-    mayLackData: false,
-  },
-  rrfs: {
-    ids: { surface: "ncep_rrfs_conus", levels: "ncep_rrfs_conus", neighbors: "ncep_rrfs_conus" },
-    daylight: false,
-    mayLackData: true,
-  },
-};
 
 const SURFACE_VARIABLES = [
   "temperature_2m",
@@ -148,19 +126,53 @@ interface Point {
   elevation: string;
 }
 
-/**
- * The models a site is fetched with: ECMWF everywhere, and RRFS too when every point the site sends
- * (its forecast points and its neighbor ring) is in RRFS's area, so a site never has RRFS for some
- * launches and not others.
- */
-export function siteModels(launches: readonly Launch[]): ModelName[] {
+/** Whether `model` covers every point the site sends: its forecast points and its neighbor ring. */
+export function coversSite(model: ModelName, launches: readonly Launch[]): boolean {
+  return coversPoints(FORECAST_MODELS[model], launches);
+}
+
+function coversPoints(model: ForecastModel, launches: readonly Launch[]): boolean {
   const points = [...sitePoints(launches).points.map((p) => p.coordinate), ...ringPoints(launches)];
-  return points.every(inRrfsArea) ? ["ecmwf", "rrfs"] : ["ecmwf"];
+  return points.every(model.covers);
+}
+
+/**
+ * Whether `model` is predicted to cover the days through `lastDate`, asked on the device's `today`:
+ * through today plus its `lastDayAhead`.
+ */
+function inRange(model: ForecastModel, lastDate: Temporal.PlainDate, today: Temporal.PlainDate): boolean {
+  return Temporal.PlainDate.compare(lastDate, today.add({ days: lastDayAhead(model) })) <= 0;
+}
+
+/**
+ * The models a site is fetched with when `chosen` is the pilot's choice and the fetch ends on
+ * `lastDate`: the first two in `modelOrder(chosen)` that cover every point the site sends (its
+ * forecast points and its neighbor ring, so a site never has a model for some launches and not
+ * others) and are in range for `lastDate`. When neither has `daylight`, the first covering one that
+ * has is added, so the site has a zone and daylight. When none is in range, the first covering model
+ * alone, with the same daylight top-up.
+ *
+ * `models` stands in for `FORECAST_MODELS` in tests, to reach branches no real model reaches.
+ */
+export function siteModels(
+  launches: readonly Launch[],
+  chosen: ModelName,
+  lastDate: Temporal.PlainDate,
+  today: Temporal.PlainDate,
+  models: Readonly<Record<ModelName, ForecastModel>> = FORECAST_MODELS,
+): ModelName[] {
+  const order = modelOrder(chosen);
+  const covering = order.filter((name) => coversPoints(models[name], launches));
+  const inRangePair = covering.filter((name) => inRange(models[name], lastDate, today)).slice(0, 2);
+  const pair = inRangePair.length === 0 ? covering.slice(0, 1) : inRangePair;
+  if (pair.length === 0 || pair.some((name) => models[name].daylight)) return pair;
+  const daylight = covering.find((name) => models[name].daylight);
+  return daylight === undefined ? pair : [...pair, daylight];
 }
 
 /**
  * One model's surface variables at each site's points (see `sitePoints`), site by site, each at its
- * own elevation. ECMWF's also has the daylight. `sites` holds each site's launches.
+ * own elevation. A `daylight` model's also has sunrise and sunset. `sites` holds each site's launches.
  */
 export function surfaceRequestURL(
   model: ModelName,
@@ -168,7 +180,7 @@ export function surfaceRequestURL(
   dates: ForecastDates,
   baseURL = DEFAULT_BASE_URL,
 ): string {
-  const config = OPEN_METEO_MODELS[model];
+  const config = FORECAST_MODELS[model];
   return makeURL(baseURL, forecastPoints(sites), SURFACE_VARIABLES, config.ids.surface, config.daylight, dates);
 }
 
@@ -179,7 +191,7 @@ export function levelsRequestURL(
   dates: ForecastDates,
   baseURL = DEFAULT_BASE_URL,
 ): string {
-  const { levels } = OPEN_METEO_MODELS[model].ids;
+  const { levels } = FORECAST_MODELS[model].ids;
   return makeURL(baseURL, forecastPoints(sites), LEVEL_HOURLY_VARIABLES, levels, false, dates);
 }
 
@@ -193,7 +205,7 @@ function forecastPoints(sites: readonly (readonly Launch[])[]): Point[] {
 }
 
 /** The site's neighbor ring: its highest launch (the "center"), then N, E, S, W. */
-function ringPoints(launches: readonly Launch[]): Coordinate[] {
+export function ringPoints(launches: readonly Launch[]): Coordinate[] {
   const center = sitePoints(launches).points[0].coordinate;
   return [center, ...NEIGHBOR_BEARINGS.map((bearing) => offset(center, bearing, NEIGHBOR_DISTANCE_M))];
 }
@@ -214,7 +226,7 @@ export function neighborRequestURL(
   baseURL = DEFAULT_BASE_URL,
 ): string {
   const points = sites.flatMap((launches) => ringPoints(launches).map((coord) => ({ coord, elevation: "nan" })));
-  const { neighbors } = OPEN_METEO_MODELS[model].ids;
+  const { neighbors } = FORECAST_MODELS[model].ids;
   return makeURL(baseURL, points, ["wind_speed_10m", "wind_direction_10m"], neighbors, false, dates);
 }
 
@@ -264,41 +276,57 @@ export interface FetchOptions {
   dates: ForecastDates;
 }
 
-/** One model's requests for its sites, as indexes into the load's sites, settled together. */
+/** One site of a `ModelUnit`. */
+interface UnitSite {
+  /** The site's index in the load's sites. */
+  index: number;
+  launches: readonly Launch[];
+  /** Whether this model is the site's ring model, so the neighbor request has its ring. */
+  ring: boolean;
+}
+
+/** One model's requests for its sites, settled together. */
 interface ModelUnit {
   model: ModelName;
-  indexes: number[];
-  sites: (readonly Launch[])[];
-  results: Readonly<Record<RequestKind, PromiseSettledResult<string>>>;
+  sites: UnitSite[];
+  /** `neighbors` is absent when none of the sites has this model as its ring model. */
+  results: {
+    surface: PromiseSettledResult<string>;
+    levels: PromiseSettledResult<string>;
+    neighbors?: PromiseSettledResult<string>;
+  };
 }
 
 /**
- * `sites` holds each site's launches. Sends a surface, a levels and a neighbor request per model, each
- * for the sites that model is fetched for (see `siteModels`), all at once, and cuts the responses into
- * one slice per site. The forecasts are as `parseSiteForecasts` reads the slices.
+ * Sends a surface and a levels request per model, each for the sites that ask for that model, and a
+ * neighbor request for the sites whose `ring` it is, all at once, and cuts the responses into one
+ * slice per site, in request order. A model that is no site's ring sends no neighbor request. The
+ * slices are not parsed here (see `parseSiteForecasts`), beyond checking their location counts.
  *
  * A model's requests whose failures are all "No data is available", for a model that may lack data
- * (RRFS), are dropped: its sites load with ECMWF only, as sites outside RRFS's area do.
+ * are dropped: its sites get no slice of it and list it in `noData`, and a site whose ring it
+ * was has no ring.
  *
  * Every request settles before this fails. If any got a 429 that's the error thrown, because the
  * 429 decides the hold, however the others failed. Otherwise the first failure in request order
- * (ECMWF's surface, levels and neighbors, then RRFS's) is thrown, a "no data" answer last.
+ * (each model's surface, levels and neighbors, in `MODEL_NAMES` order) is thrown, a "no data" answer
+ * last.
  */
 export async function fetchForecasts(
-  sites: readonly (readonly Launch[])[],
+  requests: readonly SiteRequest[],
   options: FetchOptions,
-): Promise<FetchResult> {
+): Promise<FetchedSite[]> {
   const baseURL = options.baseURL ?? DEFAULT_BASE_URL;
-  const siteModelNames = sites.map(siteModels);
   const units = await Promise.all(
     MODEL_NAMES.flatMap((model) => {
-      const indexes = sites.flatMap((_, i) => (siteModelNames[i]?.includes(model) === true ? [i] : []));
-      if (indexes.length === 0) return [];
-      return [fetchUnit(model, indexes, indexes.map((i) => sites[i] ?? []), options.transport, options.dates, baseURL)];
+      const sites = requests.flatMap((r, index): UnitSite[] =>
+        r.models.includes(model) ? [{ index, launches: r.launches, ring: r.ring === model }] : [],
+      );
+      return sites.length === 0 ? [] : [fetchUnit(model, sites, options.transport, options.dates, baseURL)];
     }),
   );
 
-  const dropped = units.filter((unit) => OPEN_METEO_MODELS[unit.model].mayLackData && isDroppable(unit));
+  const dropped = units.filter((unit) => FORECAST_MODELS[unit.model].mayLackData && isDroppable(unit));
   const kept = units.filter((unit) => !dropped.includes(unit));
   const reasons = kept.flatMap(rejections);
   if (reasons.length > 0) {
@@ -310,59 +338,56 @@ export async function fetchForecasts(
   }
 
   for (const unit of dropped) {
-    console.warn(`Open-Meteo has no ${unit.model.toUpperCase()} data for ${unit.sites.length} site(s); using ECMWF only`);
+    console.warn(`Open-Meteo has no ${FORECAST_MODELS[unit.model].label} data for ${unit.sites.length} site(s); using the other models`);
   }
 
-  const slices = new Map<ModelName, Map<number, ModelLocations>>();
-  for (const { model, indexes, sites: modelSites, results } of kept) {
-    const split = splitModel(model, { surface: bodyOf(results.surface), levels: bodyOf(results.levels), neighbors: bodyOf(results.neighbors) }, modelSites);
-    const bySite = new Map<number, ModelLocations>();
-    indexes.forEach((siteIndex, k) => {
+  const results = requests.map(() => ({ raw: {} as ForecastRaw, noData: [] as ModelName[] }));
+  for (const { model, sites, results: settled } of kept) {
+    const bodies: ModelRaw = { surface: bodyOf(settled.surface), levels: bodyOf(settled.levels) };
+    if (settled.neighbors !== undefined) bodies.neighbors = bodyOf(settled.neighbors);
+    const split = splitModel(model, bodies, sites.map((s) => s.launches), sites.map((s) => s.ring));
+    sites.forEach(({ index }, k) => {
       const slice = split[k];
-      if (slice === undefined) throw shape(`${model} has no slice for site ${siteIndex}`);
-      bySite.set(siteIndex, slice);
+      const result = results[index];
+      if (slice === undefined || result === undefined) throw shape(`${model} has no slice for site ${index}`);
+      result.raw[model] = modelRaw(slice);
     });
-    slices.set(model, bySite);
   }
-  const parts = sites.map((_, i) => {
-    const ecmwf = slices.get("ecmwf")?.get(i);
-    if (ecmwf === undefined) throw shape("a site has no ECMWF response");
-    return { ecmwf, rrfs: slices.get("rrfs")?.get(i) };
-  });
-  return {
-    forecasts: parts.flatMap(({ ecmwf, rrfs }, i) => siteForecasts(ecmwf, rrfs, sites[i] ?? [])),
-    raw: parts.map(({ ecmwf, rrfs }) =>
-      rrfs === undefined ? { ecmwf: modelRaw(ecmwf) } : { ecmwf: modelRaw(ecmwf), rrfs: modelRaw(rrfs) },
-    ),
-  };
+  for (const unit of dropped) {
+    for (const { index } of unit.sites) results[index]?.noData.push(unit.model);
+  }
+  return results;
 }
 
-/** Sends one model's three requests at once, in `REQUEST_URLS` order, and settles them as one. */
+/**
+ * Sends one model's requests at once, surface then levels then neighbors, and settles them as one:
+ * surface and levels for `sites`, and neighbors for the sites whose `ring` is set, if any.
+ */
 async function fetchUnit(
   model: ModelName,
-  indexes: number[],
-  sites: (readonly Launch[])[],
+  sites: UnitSite[],
   transport: Transport,
   dates: ForecastDates,
   baseURL: string,
 ): Promise<ModelUnit> {
-  const settled = await Promise.allSettled(
-    REQUEST_URLS.map(([, build]) => load(transport, build(model, sites, dates, baseURL))),
-  );
-  const results: Partial<Record<RequestKind, PromiseSettledResult<string>>> = {};
-  REQUEST_URLS.forEach(([kind], i) => {
-    const result = settled[i];
-    if (result !== undefined) results[kind] = result;
-  });
-  const { surface, levels, neighbors } = results;
-  if (surface === undefined || levels === undefined || neighbors === undefined) throw new Error("a request kind was not sent");
-  return { model, indexes, sites, results: { surface, levels, neighbors } };
+  const launches = sites.map((s) => s.launches);
+  const ringLaunches = sites.filter((s) => s.ring).map((s) => s.launches);
+  const settle = async (url: string): Promise<PromiseSettledResult<string>> => {
+    const [result] = await Promise.allSettled([load(transport, url)]);
+    return result;
+  };
+  const [surface, levels, neighbors] = await Promise.all([
+    settle(surfaceRequestURL(model, launches, dates, baseURL)),
+    settle(levelsRequestURL(model, launches, dates, baseURL)),
+    ringLaunches.length === 0 ? undefined : settle(neighborRequestURL(model, ringLaunches, dates, baseURL)),
+  ]);
+  return { model, sites, results: neighbors === undefined ? { surface, levels } : { surface, levels, neighbors } };
 }
 
 /** The unit's failures, in request order. */
 function rejections({ results }: ModelUnit): unknown[] {
   return [results.surface, results.levels, results.neighbors].flatMap((r) =>
-    r.status === "rejected" ? [r.reason as unknown] : [],
+    r?.status === "rejected" ? [r.reason as unknown] : [],
   );
 }
 
@@ -412,12 +437,18 @@ interface Location {
   timeZone: unknown;
 }
 
-/** One model's location objects, unchecked: a load's, or one site's (its points and its ring). */
+/**
+ * One model's location objects, unchecked: a load's, or one site's (its points and its ring).
+ * `neighbors` is absent when the model wasn't fetched with a ring.
+ */
 interface ModelLocations {
   surface: unknown[];
   levels: unknown[];
-  neighbors: unknown[];
+  neighbors?: unknown[];
 }
+
+/** One site's locations, per model present. */
+type SiteLocations = Partial<Record<ModelName, ModelLocations>>;
 
 function shape(detail: string, cause?: unknown): OpenMeteoError {
   return new OpenMeteoError("unexpectedShape", detail, cause === undefined ? undefined : { cause });
@@ -464,21 +495,30 @@ function rawLocations(body: string): unknown[] {
 }
 
 function modelLocations(raw: ModelRaw): ModelLocations {
-  return { surface: rawLocations(raw.surface), levels: rawLocations(raw.levels), neighbors: rawLocations(raw.neighbors) };
+  const locations: ModelLocations = { surface: rawLocations(raw.surface), levels: rawLocations(raw.levels) };
+  if (raw.neighbors !== undefined) locations.neighbors = rawLocations(raw.neighbors);
+  return locations;
 }
 
 /** The locations as the bodies of a response for exactly them. */
 function modelRaw({ surface, levels, neighbors }: ModelLocations): ModelRaw {
-  return { surface: JSON.stringify(surface), levels: JSON.stringify(levels), neighbors: JSON.stringify(neighbors) };
+  const raw: ModelRaw = { surface: JSON.stringify(surface), levels: JSON.stringify(levels) };
+  if (neighbors !== undefined) raw.neighbors = JSON.stringify(neighbors);
+  return raw;
 }
 
 /**
- * Throws unless `model`'s bodies have one surface and one levels location per point, and a ring per
- * site, where `pointCounts` holds each site's number of points.
+ * Throws unless `model`'s bodies have one surface and one levels location per point, and
+ * `ringCount` rings, where `pointCounts` holds each site's number of points.
  */
-function checkCounts(model: ModelName, pointCounts: readonly number[], { surface, levels, neighbors }: ModelLocations): void {
+function checkCounts(
+  model: ModelName,
+  pointCounts: readonly number[],
+  ringCount: number,
+  { surface, levels, neighbors = [] }: ModelLocations,
+): void {
   const pointCount = pointCounts.reduce((sum, n) => sum + n, 0);
-  const neighborCount = pointCounts.length * NEIGHBOR_POINTS_PER_SITE;
+  const neighborCount = ringCount * NEIGHBOR_POINTS_PER_SITE;
   if (surface.length !== pointCount || levels.length !== pointCount || neighbors.length !== neighborCount) {
     throw shape(
       `expected ${pointCount} surface, ${pointCount} levels and ${neighborCount} neighbor locations from ${model}, got ${surface.length}, ${levels.length} and ${neighbors.length}`,
@@ -488,22 +528,28 @@ function checkCounts(model: ModelName, pointCounts: readonly number[], { surface
 
 /**
  * Cuts one model's bodies for `sites` (each site's launches) into one slice per site, in order: each
- * site owns its next points (see `sitePoints`) and its ring. Each slice is a valid response for that
- * site alone.
+ * site owns its next points (see `sitePoints`), and each site `rings` marks owns the next ring of the
+ * neighbor body, which holds only those sites' rings. Each slice is a valid response for that site
+ * alone, with no `neighbors` for a site without a ring.
  */
-function splitModel(model: ModelName, raw: ModelRaw, sites: readonly (readonly Launch[])[]): ModelLocations[] {
-  const { surface, levels, neighbors } = modelLocations(raw);
+function splitModel(
+  model: ModelName,
+  raw: ModelRaw,
+  sites: readonly (readonly Launch[])[],
+  rings: readonly boolean[],
+): ModelLocations[] {
+  const { surface, levels, neighbors = [] } = modelLocations(raw);
   const pointCounts = sites.map((launches) => sitePoints(launches).points.length);
-  checkCounts(model, pointCounts, { surface, levels, neighbors });
+  checkCounts(model, pointCounts, rings.filter(Boolean).length, { surface, levels, neighbors });
   let start = 0;
+  let ring = 0;
   return pointCounts.map((n, i) => {
     const end = start + n;
-    const ring = i * NEIGHBOR_POINTS_PER_SITE;
-    const slice = {
-      surface: surface.slice(start, end),
-      levels: levels.slice(start, end),
-      neighbors: neighbors.slice(ring, ring + NEIGHBOR_POINTS_PER_SITE),
-    };
+    const slice: ModelLocations = { surface: surface.slice(start, end), levels: levels.slice(start, end) };
+    if (rings[i] === true) {
+      slice.neighbors = neighbors.slice(ring, ring + NEIGHBOR_POINTS_PER_SITE);
+      ring += NEIGHBOR_POINTS_PER_SITE;
+    }
     start = end;
     return slice;
   });
@@ -596,67 +642,97 @@ function ringWinds(model: ModelName, neighbors: readonly unknown[], site: Axis):
 }
 
 /**
- * One forecast per launch of one site, in launch order, from the site's slice (see `fetchForecasts`).
- * Each launch gets its point's series (see `sitePoints`) and the site's ring. Launches sharing a point
- * share the arrays, as a site's launches share the ring's. With no `rrfs`, the RRFS series are empty.
+ * One forecast per launch of one site, in launch order, from the site's slice (see `fetchForecasts`),
+ * whatever models it holds. `noData` lists the models fetched for the site that had no data. Each launch gets its point's series of each model (see `sitePoints`) and
+ * the site's ring. Launches sharing a point share the arrays, as a site's launches share the ring.
  *
- * The site's times are built once, from ECMWF's first point's hours in that point's zone, and every
- * series of the site with the same hours (its other points, RRFS's and the rings) shares those
- * `ZonedDateTime`s. A series with other hours, as across a zone line, gets its own, and is joined by
- * time as before. An RRFS point's hours are in its ECMWF point's zone, whatever zone its own cell
- * reports: the unix times are instants, and the two models' cells can fall either side of a zone line.
+ * The site's times, zone and daylight come from its reference model: the first model in
+ * `MODEL_NAMES` order with `daylight` among those present. Its first point's hours, in that point's
+ * zone, are built once, and every series of the site with the same hours (its other points, the other
+ * models' and the ring) shares those `ZonedDateTime`s. A series with other hours, as across a zone
+ * line, gets its own, and is joined by time as before. Another model's point is read in the reference
+ * model's point's zone, whatever zone its own cell reports: the unix times are instants, and two
+ * models' cells can fall either side of a zone line.
+ *
+ * The ring is the ring model's (see `ringModel`) among the models present. When that model has no
+ * neighbors in the slice, the site has no ring.
  */
-export function parseSiteForecasts(raw: ForecastRaw, launches: readonly Launch[]): LaunchForecast[] {
-  const rrfs = raw.rrfs === undefined ? undefined : modelLocations(raw.rrfs);
-  return siteForecasts(modelLocations(raw.ecmwf), rrfs, launches);
+export function parseSiteForecasts(
+  raw: ForecastRaw,
+  launches: readonly Launch[],
+  noData: readonly ModelName[] = [],
+): LaunchForecast[] {
+  const locations: SiteLocations = {};
+  for (const [model, bodies] of presentModels(raw)) locations[model] = modelLocations(bodies);
+  return siteForecasts(locations, launches, noData);
+}
+
+/** The model a site's times, zone and daylight come from: the first present that has `daylight`. */
+function referenceModel(present: readonly ModelName[]): ModelName | undefined {
+  return present.find((model) => FORECAST_MODELS[model].daylight);
 }
 
 function siteForecasts(
-  ecmwf: ModelLocations,
-  rrfs: ModelLocations | undefined,
+  locations: SiteLocations,
   launches: readonly Launch[],
+  noData: readonly ModelName[],
 ): LaunchForecast[] {
   const { points, pointOf } = sitePoints(launches);
-  checkCounts("ecmwf", [points.length], ecmwf);
-  if (rrfs !== undefined) checkCounts("rrfs", [points.length], rrfs);
+  const present = presentModels(locations);
+  for (const [model, modelLocs] of present) {
+    checkCounts(model, [points.length], modelLocs.neighbors === undefined ? 0 : 1, modelLocs);
+  }
+  const names = present.map(([model]) => model);
+  const reference = referenceModel(names);
+  const referenceLocs = reference === undefined ? undefined : locations[reference];
+  if (reference === undefined || referenceLocs === undefined) throw shape("a site has no model with daylight");
 
-  const first = pointForecast("ecmwf", ecmwf, 0, undefined);
+  const first = pointForecast(reference, referenceLocs, 0, undefined);
   const siteAxis = first.axis;
-  const ecmwfPoints = [first, ...points.slice(1).map((_, p) => pointForecast("ecmwf", ecmwf, p + 1, siteAxis))];
-  const rrfsPoints = rrfs === undefined ? undefined : ecmwfPoints.map(({ axis }, p) => pointForecast("rrfs", rrfs, p, axis, axis.zone));
+  const referencePoints = [
+    first,
+    ...points.slice(1).map((_, p) => pointForecast(reference, referenceLocs, p + 1, siteAxis)),
+  ];
+  const modelPoints = present.map(([model, modelLocs]): [ModelName, PointForecast[]] => [
+    model,
+    model === reference
+      ? referencePoints
+      : referencePoints.map(({ axis }, p) => pointForecast(model, modelLocs, p, axis, axis.zone)),
+  ]);
 
-  const [ecmwfCenter = [], ...ecmwfRing] = ringWinds("ecmwf", ecmwf.neighbors, siteAxis);
-  const [rrfsCenter = [], ...rrfsRing] = rrfs === undefined ? [] : ringWinds("rrfs", rrfs.neighbors, siteAxis);
-  const neighbors: NeighborForecast[] = NEIGHBOR_BEARINGS.map((bearingDeg, b) => ({
-    bearingDeg,
-    ecmwf: ecmwfRing[b] ?? [],
-    rrfs: rrfsRing[b] ?? [],
-  }));
-  const neighborCenter = { ecmwf: ecmwfCenter, rrfs: rrfsCenter };
-  const days = ecmwfPoints.map(({ axis, daily }) => daylightDays(daily, axis.zone));
+  const ring = siteRing(locations, names, siteAxis);
+  const days = referencePoints.map(({ axis, daily }) => daylightDays(daily, axis.zone));
 
   return launches.map((launch, i) => {
     const p = pointOf[i] ?? -1;
-    const point = ecmwfPoints[p];
     const pointDays = days[p];
     const pointElevationFt = points[p]?.elevationFt;
-    if (point === undefined || pointDays === undefined || pointElevationFt === undefined) {
+    if (referencePoints[p] === undefined || pointDays === undefined || pointElevationFt === undefined) {
       throw new Error(`launch ${launch.id} has no forecast point`);
     }
-    return {
-      launchID: launch.id,
-      pointElevationFt,
-      ecmwf: point.hours,
-      rrfs: rrfsPoints?.[p]?.hours ?? [],
-      neighborCenter,
-      neighbors,
-      days: pointDays,
-      inRrfsArea: rrfs !== undefined,
-    };
+    const series: Partial<Record<ModelName, ModelHour[]>> = {};
+    for (const [model, pointsOfModel] of modelPoints) {
+      const hours = pointsOfModel[p]?.hours;
+      if (hours !== undefined) series[model] = hours;
+    }
+    return { launchID: launch.id, pointElevationFt, series, ring, noData, days: pointDays };
   });
 }
 
-/** Sunrise and sunset, from ECMWF's surface response (the model with `daylight` set). */
+/** The site's ring from its ring model among `present`, or undefined when that model has no neighbors. */
+function siteRing(locations: SiteLocations, present: readonly ModelName[], siteAxis: Axis): SiteRing | undefined {
+  const model = ringModel(present);
+  const neighbors = model === undefined ? undefined : locations[model]?.neighbors;
+  if (model === undefined || neighbors === undefined) return undefined;
+  const [center = [], ...ring] = ringWinds(model, neighbors, siteAxis);
+  return {
+    model,
+    center,
+    neighbors: NEIGHBOR_BEARINGS.map((bearingDeg, b) => ({ bearingDeg, winds: ring[b] ?? [] })),
+  };
+}
+
+/** Sunrise and sunset, from the reference model's surface response (a model with `daylight` set). */
 function daylightDays(daily: SeriesMap | undefined, zone: TimeZone): DaylightDay[] {
   const rise = daily?.["sunrise"];
   const set = daily?.["sunset"];

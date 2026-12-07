@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
-import { MODEL_LABEL, MODEL_NAMES, isModelName } from "../core/scoring/hourEvaluator";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import { FORECAST_MODELS, isModelName } from "../core/forecast/forecastModels";
+import type { ModelName } from "../core/forecast/forecastModels";
 import { SITE_KINDS, isSiteKind } from "../core/sites/site";
 import type { SiteKind } from "../core/sites/site";
 import { radiusOptionLabel, startIdentity } from "./format";
@@ -18,16 +18,21 @@ const MODE_LABEL: Readonly<Record<SiteKind, string>> = { flying: "Fly", kiting: 
  * note), which is always open while there is no start. The panel remembers which start it was
  * opened for, so any change of start closes it with no effect, as in DayTitle. `routeDay` is the
  * route's day (undefined on the default day), which a mode change keeps. `model` is the route's
- * model and `setModel` switches it.
+ * model, which links keep, and `setModel` switches it; the menu offers `modelMenu` and shows
+ * `effectiveModel`.
  */
 export function TravelBar({
   travel,
   model,
+  effectiveModel,
+  modelMenu,
   setModel,
   routeDay,
 }: {
   travel: Travel;
   model: ModelName;
+  effectiveModel: ModelName;
+  modelMenu: readonly ModelName[];
   setModel: (model: ModelName) => void;
   routeDay: Temporal.PlainDate | undefined;
 }) {
@@ -84,7 +89,7 @@ export function TravelBar({
         </select>
         <select
           aria-label="Forecast model"
-          value={model}
+          value={effectiveModel}
           onChange={(event) => {
             const value = event.currentTarget.value;
             if (isModelName(value)) {
@@ -93,8 +98,8 @@ export function TravelBar({
             }
           }}
         >
-          {MODEL_NAMES.map((choice) => (
-            <option key={choice} value={choice}>{MODEL_LABEL[choice]}</option>
+          {modelMenu.map((choice) => (
+            <option key={choice} value={choice}>{FORECAST_MODELS[choice].label}</option>
           ))}
         </select>
       </div>

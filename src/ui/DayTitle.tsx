@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import type { ModelName } from "../core/forecast/forecastModels";
 import type { SiteKind } from "../core/sites/site";
 import { sameDay } from "../core/time";
 import { DayPicker } from "./DayPicker";

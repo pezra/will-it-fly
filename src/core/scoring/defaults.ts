@@ -130,10 +130,10 @@ export interface ScoringDefaults {
   checkMinCoverageShare: number;
   // Primary model
   /**
-   * With RRFS primary, a launch falls back to ECMWF when RRFS covers less than this share of the
-   * day's window hours.
+   * A model is a launch's primary model for the day only if it covers at least this share of the
+   * day's window hours; otherwise the next model in the priority order that does is.
    */
-  rrfsPrimaryMinDaylightShare: number;
+  primaryMinDaylightShare: number;
   // Window score weights
   oneHourRunWeight: number;
   twoHourRunWeight: number;
@@ -214,7 +214,7 @@ export const SCORING_DEFAULTS: Readonly<ScoringDefaults> = Object.freeze({
   mediumConfidenceMinShare: 0.4,
   checkMinCoverageShare: 0.5,
   // Primary model
-  rrfsPrimaryMinDaylightShare: 0.75,
+  primaryMinDaylightShare: 0.75,
   // Window score weights
   oneHourRunWeight: 0.6,
   twoHourRunWeight: 0.8,

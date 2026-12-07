@@ -1,5 +1,5 @@
 import type { SiteRecommendation } from "../core/recommendation/types";
-import type { ModelName } from "../core/scoring/hourEvaluator";
+import type { ModelName } from "../core/forecast/forecastModels";
 import type { TimeZone } from "../core/time";
 import { ResultBadge } from "./CallBadge";
 import { siteHref } from "./route";
