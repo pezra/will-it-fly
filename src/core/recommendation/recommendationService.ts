@@ -64,7 +64,10 @@ export interface RecommendationDeps {
   batchSize?: number | undefined;
 }
 
-/** Sites fetched in one batch: three requests per model. */
+/**
+ * Sites fetched in one batch. A batch sends a surface and a levels request for each model its sites
+ * need, and a neighbor request for each model that is some site's ring model.
+ */
 export const FETCH_BATCH_SITES = 10;
 
 /** How many days after today can be asked for. The global models run about 15 days out. */
@@ -260,10 +263,17 @@ function assemble(
   return { forecasts, day, fetchedAt, siteIds: new Set(loaded.keys()) };
 }
 
+/** A site in a fetched batch whose models didn't parse together, and why. */
+interface SiteFailure {
+  load: ToFetch;
+  error: unknown;
+}
+
 /**
  * Fetches each site's missing models for one batch, and loads the site from them and its fresh cached
- * ones into `loaded`, and the fetched models into `saves`. Throws if the fetch fails, or if the
- * batch's forecasts don't cover the day.
+ * ones into `loaded`, and the fetched models into `saves`. A site whose models don't parse together,
+ * or have no data, is neither loaded nor saved, and is returned. Throws if the fetch fails, if no
+ * site parses, or if the parsed sites' forecasts don't cover the day.
  */
 async function fetchBatch(
   batch: readonly ToFetch[],
@@ -272,7 +282,7 @@ async function fetchBatch(
   source: Source,
   loaded: Map<string, Usable>,
   saves: SiteForecastSave[],
-): Promise<void> {
+): Promise<SiteFailure[]> {
   // The ring shares its model's fetch time, so it is asked for only with that model.
   const requests = batch.map(({ site, missing, needed }) => {
     const ring = ringModel(needed);
@@ -283,7 +293,8 @@ async function fetchBatch(
     baseURL: deps.baseURL,
     dates: source.dates,
   });
-  const parts = batch.map((load, i) => {
+  const failures: SiteFailure[] = [];
+  const parts = batch.flatMap((load, i) => {
     const { raw, noData } = fetched[i] ?? { raw: {}, noData: [] };
     const models: CachedModels = {};
     for (const model of load.missing) {
@@ -292,11 +303,18 @@ async function fetchBatch(
       if (bodies !== undefined) models[model] = { ...fetch, raw: bodies };
       else if (noData.includes(model)) models[model] = { ...fetch, noData: true };
     }
-    // Every needed model not fetched is fresh in the cache.
-    const usable = parseModels({ ...load.cached, ...models }, load);
-    if (usable === undefined) throw new OpenMeteoError("unexpectedShape", "a site has no model with data");
-    return { load, models, usable };
+    try {
+      // Every needed model not fetched is fresh in the cache.
+      const usable = parseModels({ ...load.cached, ...models }, load);
+      if (usable === undefined) throw new OpenMeteoError("unexpectedShape", "a site has no model with data");
+      return [{ load, models, usable }];
+    } catch (error) {
+      failures.push({ load, error });
+      return [];
+    }
   });
+  const [first] = failures;
+  if (parts.length === 0 && first !== undefined) throw first.error;
   if (source.dayFor(parts.flatMap(({ usable }) => usable.forecasts)) === undefined) {
     throw new OpenMeteoError("unexpectedShape", "the forecast doesn't cover the target day");
   }
@@ -304,6 +322,7 @@ async function fetchBatch(
     loaded.set(load.site.id, usable);
     saves.push({ key: load.key, launches: load.site.launches, models });
   }
+  return failures;
 }
 
 /**
@@ -313,7 +332,8 @@ async function fetchBatch(
  * `onProgress` gets what has loaded so far, if anything has, and the ids still to fetch.
  *
  * A failed batch stops the load. Each site in it or a later batch falls back to a cached copy of
- * each model it needs, however old, or else is unloaded. With `cacheOnly`, every site to fetch is
+ * each model it needs, however old, or else is unloaded. A site in a fetched batch whose models don't
+ * parse together is treated the same way, and the load goes on. With `cacheOnly`, every site to fetch is
  * treated that way and nothing is fetched. When no site loads at all, the batch's error is rethrown,
  * or a `RateLimitHoldError` in cache-only mode.
  */
@@ -362,6 +382,21 @@ async function loadForecasts(
   // In request order, so the batches and the unloaded sites are nearest first.
   const queue = toFetch.sort((a, b) => priority(a.site) - priority(b.site));
   let failure: { error: unknown; rest: readonly ToFetch[] } | undefined;
+  let fallback: FetchFailureKind | undefined;
+  let unloadedKind: FetchFailureKind | undefined;
+  const unloadedIds: string[] = [];
+  // Loads the site from its cached models, however old, if it may fall back, or else unloads it.
+  const recover = (load: ToFetch, kind: FetchFailureKind): void => {
+    const usable = load.fallBack ? usableModels(load.cached, load, source) : undefined;
+    if (usable === undefined) {
+      unloadedIds.push(load.site.id);
+      unloadedKind = kind;
+    } else {
+      loaded.set(load.site.id, usable);
+      used.push(load.key);
+      fallback = kind;
+    }
+  };
   if (request.cacheOnly === true) {
     if (queue.length > 0) failure = { error: new RateLimitHoldError(), rest: queue };
   } else {
@@ -376,40 +411,35 @@ async function loadForecasts(
           onProgress({ ...partial, fallback: undefined, unloaded: undefined, rateLimitReason: undefined }, loading);
         }
       }
+      let failures: SiteFailure[];
       try {
-        await fetchBatch(rest.slice(0, size), deps, now, source, loaded, saves);
+        failures = await fetchBatch(rest.slice(0, size), deps, now, source, loaded, saves);
       } catch (error) {
         failure = { error, rest };
         break;
+      }
+      for (const { load, error } of failures) {
+        console.warn("A site's forecast didn't parse", error);
+        recover(load, fetchFailureKind(error));
       }
       if (start + size < queue.length) snapshot.commit({ saves, used, now, maxAge: defaults.cacheMaxAgeMs });
     }
   }
 
-  let fallback: FetchFailureKind | undefined;
-  let unloaded: Unloaded | undefined;
   let rateLimitReason: string | undefined;
   if (failure !== undefined) {
     const { error, rest } = failure;
     const kind = fetchFailureKind(error);
-    const unloadedIds: string[] = [];
-    for (const load of rest) {
-      const usable = load.fallBack ? usableModels(load.cached, load, source) : undefined;
-      if (usable === undefined) {
-        unloadedIds.push(load.site.id);
-      } else {
-        loaded.set(load.site.id, usable);
-        used.push(load.key);
-        fallback = kind;
-      }
-    }
+    for (const load of rest) recover(load, kind);
     if (loaded.size === 0) throw error;
     if (!(error instanceof RateLimitHoldError)) {
       console.warn("Forecast fetch failed, using what loaded", error);
     }
     if (kind === "rateLimited" && error instanceof OpenMeteoError) rateLimitReason = error.detail;
-    if (unloadedIds.length > 0) unloaded = { siteIds: unloadedIds, kind };
   }
+  // The kind is the last failure's: a failed batch's, when one stopped the load.
+  const unloaded: Unloaded | undefined =
+    unloadedIds.length > 0 && unloadedKind !== undefined ? { siteIds: unloadedIds, kind: unloadedKind } : undefined;
   snapshot.commit({ saves, used, now, maxAge: defaults.cacheMaxAgeMs });
 
   const assembled = assemble(ordered, loaded, source);

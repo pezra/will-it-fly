@@ -313,8 +313,8 @@ export function fallbackLine(
 
 /**
  * The site page's "Forecast model" text: the models behind the site's call, "ECMWF, checked by GFS"
- * or "ECMWF only". They are its best launch's pair, else the one pair every launch used (all of
- * them fell back, say), else `chosen` alone.
+ * or "ECMWF only". They are its best launch's pair, else the pairs its launches used, each once in
+ * launch order and joined with "; ", else (no launches) `chosen` alone.
  */
 export function modelFact(rec: SiteRecommendation, chosen: ModelName): string {
   const pairText = (model: ModelName, check: ModelName | undefined): string =>
@@ -326,11 +326,9 @@ export function modelFact(rec: SiteRecommendation, chosen: ModelName): string {
     const evaluation = rec.launches.find((l) => l.launch.id === bestId);
     return pairText(rec.best.model, evaluation?.check);
   }
-  const [first] = rec.launches;
-  if (first !== undefined && rec.launches.every((l) => l.model === first.model && l.check === first.check)) {
-    return pairText(first.model, first.check);
-  }
-  return pairText(chosen, undefined);
+  if (rec.launches.length === 0) return pairText(chosen, undefined);
+  const pairs = rec.launches.map((l) => pairText(l.model, l.check));
+  return [...new Set(pairs)].join("; ");
 }
 
 /** One column of the hourly table: what it shows, and which model's data it reads. */

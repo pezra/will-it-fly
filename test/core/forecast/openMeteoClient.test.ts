@@ -408,8 +408,13 @@ describe("OpenMeteoClient", () => {
       });
 
       it("usesTheFirstAreaCoveringModelAloneWhenNoneIsInRange", () => {
-        const models = { rrfs: fake(48, false, nowhere), ecmwf: fake(72, false), gfs: fake(48, true) };
+        const models = { rrfs: fake(48, false, nowhere), ecmwf: fake(72, true), gfs: fake(48, true) };
         expect(siteModels(boulder, "rrfs", plus(5), today, models)).toEqual(["ecmwf"]);
+      });
+
+      it("addsTheFirstDaylightModelWhenTheOneOutOfRangeHasNone", () => {
+        const models = { rrfs: fake(48, false, nowhere), ecmwf: fake(72, false), gfs: fake(48, true) };
+        expect(siteModels(boulder, "rrfs", plus(5), today, models)).toEqual(["ecmwf", "gfs"]);
       });
     });
   });

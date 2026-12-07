@@ -327,9 +327,14 @@ describe("modelFact", () => {
     );
     expect(modelFact(rec([evaluation("a", "ecmwf", undefined)]), "rrfs")).toBe("ECMWF only");
   });
-  it("is the chosen model only with no window and mixed launches, or none", () => {
-    expect(modelFact(rec([evaluation("a", "ecmwf", "gfs"), evaluation("b", "rrfs", "ecmwf")]), "rrfs")).toBe("RRFS only");
-    expect(modelFact(rec([evaluation("a", "ecmwf", "gfs"), evaluation("b", "ecmwf", undefined)]), "gfs")).toBe("GFS only");
+  it("lists each launch's pair once, in launch order, with no window and mixed launches", () => {
+    const mixed = [evaluation("a", "rrfs", "ecmwf"), evaluation("b", "ecmwf", "rrfs"), evaluation("c", "rrfs", "ecmwf")];
+    expect(modelFact(rec(mixed), "rrfs")).toBe("RRFS, checked by ECMWF; ECMWF, checked by RRFS");
+    expect(modelFact(rec([evaluation("a", "ecmwf", "gfs"), evaluation("b", "ecmwf", undefined)]), "gfs")).toBe(
+      "ECMWF, checked by GFS; ECMWF only",
+    );
+  });
+  it("is the chosen model only with no launches", () => {
     expect(modelFact(rec([]), "ecmwf")).toBe("ECMWF only");
   });
 });

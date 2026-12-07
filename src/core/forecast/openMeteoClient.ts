@@ -152,7 +152,7 @@ function inRange(model: ForecastModel, lastDate: Temporal.PlainDate, today: Temp
  * forecast points and its neighbor ring, so a site never has a model for some launches and not
  * others) and are in range for `lastDate`. When neither has `daylight`, the first covering one that
  * has is added, so the site has a zone and daylight. When none is in range, the first covering model
- * alone.
+ * alone, with the same daylight top-up.
  *
  * `models` stands in for `FORECAST_MODELS` in tests, to reach branches no real model reaches.
  */
@@ -165,9 +165,9 @@ export function siteModels(
 ): ModelName[] {
   const order = modelOrder(chosen);
   const covering = order.filter((name) => coversPoints(models[name], launches));
-  const pair = covering.filter((name) => inRange(models[name], lastDate, today)).slice(0, 2);
-  if (pair.length === 0) return covering.slice(0, 1);
-  if (pair.some((name) => models[name].daylight)) return pair;
+  const inRangePair = covering.filter((name) => inRange(models[name], lastDate, today)).slice(0, 2);
+  const pair = inRangePair.length === 0 ? covering.slice(0, 1) : inRangePair;
+  if (pair.length === 0 || pair.some((name) => models[name].daylight)) return pair;
   const daylight = covering.find((name) => models[name].daylight);
   return daylight === undefined ? pair : [...pair, daylight];
 }

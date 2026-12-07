@@ -1300,6 +1300,50 @@ describe("getRecommendations in batches", () => {
     expect(result.rateLimitReason).toBe(daily);
   });
 
+  /** The recorded slice, with Butte's RRFS surface body unreadable. */
+  const butteRRFSCorrupt = (id: string): ForecastRaw => {
+    const slice = fixtureSlice(id);
+    const { rrfs = never() } = slice;
+    return id === BUTTE ? { ...slice, rrfs: { ...rrfs, surface: "not json" } } : slice;
+  };
+
+  it("aSiteWhoseModelsDontParseTogetherIsUnloadedAndTheRestOfItsBatchLoads", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cache = newCache();
+    // RRFS is fresh, so only ECMWF is fetched; Butte's fresh RRFS doesn't parse with it.
+    seedEach(cache, { ecmwf: NOW - 61 * MIN_MS, rrfs: NOW - 10 * MIN_MS }, butteRRFSCorrupt);
+    const stub = fixtureTransport();
+    const result = await getRecommendations(request({ model: "rrfs" }), deps(stub, cache));
+    expect(stub.urls).toEqual(modelURLs("ecmwf", ["surface", "levels"]));
+    expect(idsOf(result.sites)).toEqual([BOULDER, COPPER, GLENWOOD].sort());
+    expect(result.fallback).toBeUndefined();
+    expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "other" });
+    // The others' fetched ECMWF is saved; Butte's entry is left as it was.
+    expect(cachedTimes(cache)).toEqual(
+      openSites().map(({ id }) =>
+        id === BUTTE ? { ecmwf: NOW - 61 * MIN_MS, rrfs: NOW - 10 * MIN_MS } : { ecmwf: NOW, rrfs: NOW - 10 * MIN_MS },
+      ),
+    );
+  });
+
+  it("aSiteWhoseModelsDontParseTogetherDoesntStopTheNextBatch", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cache = newCache();
+    seedEach(cache, { ecmwf: NOW - 61 * MIN_MS, rrfs: NOW - 10 * MIN_MS }, butteRRFSCorrupt);
+    const order = [BOULDER, BUTTE, GLENWOOD];
+    const batches = [[BOULDER, BUTTE], [GLENWOOD]];
+    const stub = batchTransport(batches);
+    const result = await getRecommendations(request({ model: "rrfs", siteIds: order }), {
+      ...deps(stub, cache),
+      batchSize: 2,
+    });
+    expect(stub.sent).toEqual(batches);
+    expect(idsOf(result.sites)).toEqual([BOULDER, GLENWOOD].sort());
+    expect(result.fallback).toBeUndefined();
+    expect(result.unloaded).toEqual({ siteIds: [BUTTE], kind: "other" });
+    expect(cachedModels(cache, GLENWOOD)?.ecmwf?.fetchedAt.epochMilliseconds).toBe(NOW);
+  });
+
   it("a503OnBatch2IsAServerFailureWithNoReason", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const cache = newCache();
